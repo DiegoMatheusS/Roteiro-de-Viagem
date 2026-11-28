@@ -9,6 +9,7 @@ export function placeIconKind(kind:Place['kind'],name=''):Place['kind']{
   if(['park','other','attraction'].includes(kind)&&/^praca(?:\s|$)/.test(label))return 'square';
   // A specific category selected in the admin must always win over a name.
   if(kind!=='other'&&kind!=='attraction')return kind;
+  if(/^(?:(?:\d+[º°ª]?\s*)?(?:delegacia|distrito policial)|posto (?:da )?policial|posto (?:da )?policia|policia (?:civil|militar|rodoviaria|federal)|base (?:da )?policia)(?:\s|$)/.test(label))return 'police';
   if(/^parque(?:\s|$)/.test(label))return 'park';
   if(/^(teatro|theatro)(?:\s|$)/.test(label))return 'theatre';
   if(/^museu(?:\s|$)/.test(label))return 'museum';
