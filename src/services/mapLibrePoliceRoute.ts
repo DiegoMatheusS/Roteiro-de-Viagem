@@ -5,7 +5,6 @@ import { POLICE_ROUTE_BLUE, POLICE_ROUTE_RED, type PoliceRoute } from '../types/
 
 const SOURCE = 'role-police-route';
 const LAYERS = ['role-police-route-blue', 'role-police-route-red', 'role-police-station'];
-const POLICE_LINE_OFFSET = routeZoomStroke(8, 11, 16);
 const renderedRoutes = new WeakMap<MapLibreMap, PoliceRoute>();
 
 export function updatePoliceRoute(map: MapLibreMap, route?: PoliceRoute) {
@@ -34,18 +33,17 @@ export function updatePoliceRoute(map: MapLibreMap, route?: PoliceRoute) {
   if (source) source.setData(data);
   else {
     map.addSource(SOURCE, { type: 'geojson', data });
-    const before = map.getLayer('role-active-outline') ? 'role-active-outline' : undefined;
     map.addLayer({
       id: LAYERS[0], type: 'line', source: SOURCE, filter: ['==', ['geometry-type'], 'LineString'],
       layout: { 'line-cap': 'round', 'line-join': 'round' },
-      paint: { 'line-color': POLICE_ROUTE_BLUE, 'line-width': routeZoomStroke(4, 6, 8), 'line-offset': POLICE_LINE_OFFSET }
-    }, before);
+      paint: { 'line-color': POLICE_ROUTE_BLUE, 'line-width': routeZoomStroke(7, 11, 16), 'line-opacity': 1 }
+    });
     map.addLayer({
       id: LAYERS[1], type: 'line', source: SOURCE, filter: ['==', ['geometry-type'], 'LineString'],
       layout: { 'line-join': 'round' },
-      paint: { 'line-color': POLICE_ROUTE_RED, 'line-width': routeZoomStroke(2, 3, 4),
-        'line-dasharray': [2, 2], 'line-offset': POLICE_LINE_OFFSET }
-    }, before);
+      paint: { 'line-color': POLICE_ROUTE_RED, 'line-width': routeZoomStroke(4, 6, 9),
+        'line-dasharray': [2, 2], 'line-opacity': 1 }
+    });
     map.addLayer({
       id: LAYERS[2], type: 'circle', source: SOURCE, filter: ['==', ['geometry-type'], 'Point'],
       paint: { 'circle-color': POLICE_ROUTE_RED, 'circle-radius': 7,

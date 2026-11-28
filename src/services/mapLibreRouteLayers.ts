@@ -26,12 +26,14 @@ export interface RoleRouteOptions {
   navigationMode: boolean;
   blueRoute: boolean;
   theme?: MapTheme;
+  policeActive?: boolean;
 }
 
 const SOURCE = 'role-verified-routes';
 export const ROLE_TRAVELLED_ROUTE_COLOR='#64758f';
 export const ROLE_VIBRANT_ROUTE_COLOR='#006BFF';
 export const ROLE_ROUTE_DARK_OUTLINE='#112B50';
+export const SOS_BACKGROUND_ROUTE_OPACITY=0.22;
 
 /** Zoom-responsive strokes keep a long route readable in overview without
  * hiding road names. MapLibre evaluates this paint expression on zoom itself:
@@ -52,6 +54,7 @@ interface RouteRenderSnapshot {
   navigationMode:boolean;
   blueRoute:boolean;
   theme:MapTheme;
+  policeActive:boolean;
   progressKey:string|null;
   featureCount:number;
 }
@@ -236,11 +239,12 @@ export function updateRoleVectorRoutes(gl: MapLibreMap, options: RoleRouteOption
   const old=lastRender.get(gl);
   const theme=options.theme??'light';
   const night=theme==='dark';
+  const policeActive=Boolean(options.policeActive);
   if(existing && old && gl.getLayer(layers[2]) &&
     old.routePath===options.routePath && old.selectedRouteId===options.selectedRouteId &&
     old.modalityColor===options.modalityColor &&
     old.navigationMode===options.navigationMode && old.blueRoute===options.blueRoute &&
-    old.theme===theme &&
+    old.theme===theme && old.policeActive===policeActive &&
     old.progressKey===progressKey &&
     sameRouteOptions(old.alternatives,options.alternatives)){
     return old.featureCount;
@@ -259,12 +263,13 @@ export function updateRoleVectorRoutes(gl: MapLibreMap, options: RoleRouteOption
   const moveForNavigation=(role:Role)=>options.navigationMode&&role==='remaining';
   const addLine = (id: string, role: Role, color: string | ['get', 'color'],
     width: number | RouteZoomStroke, opacity: number,blur=0): void => {
-    const paint={'line-color':color,'line-width':width,'line-opacity':opacity,'line-blur':blur};
+    const paint={'line-color':color,'line-width':width,'line-opacity':policeActive?opacity*SOS_BACKGROUND_ROUTE_OPACITY:opacity,'line-blur':blur};
+    const policeBefore=gl.getLayer('role-police-route-blue')?'role-police-route-blue':undefined;
     if (gl.getLayer(id)) {
-      if(old?.theme!==theme||old?.navigationMode!==options.navigationMode)for(const [property,value] of Object.entries(paint))
+      if(old?.theme!==theme||old?.navigationMode!==options.navigationMode||old?.policeActive!==policeActive)for(const [property,value] of Object.entries(paint))
         gl.setPaintProperty(id,property as Parameters<MapLibreMap['setPaintProperty']>[1],value);
       if(old?.navigationMode!==options.navigationMode) {
-        if(moveForNavigation(role))gl.moveLayer(id);
+        if(moveForNavigation(role))gl.moveLayer(id,policeBefore);
         else if(before)gl.moveLayer(id,before);
       }
       return;
@@ -274,7 +279,7 @@ export function updateRoleVectorRoutes(gl: MapLibreMap, options: RoleRouteOption
       filter:['==',['get','role'],role],
       layout:{'line-cap':'round','line-join':'round'},
       paint
-    },moveForNavigation(role)?undefined:before);
+    },moveForNavigation(role)?policeBefore:before);
   };
   addLine(layers[0], 'alternative', night?'#304760':'#ffffff', routeZoomStroke(4,6,9), 0.86);
   addLine(layers[1], 'alternative', night?'#718299':'#64748b', routeZoomStroke(2,4,5), 0.78);
@@ -293,7 +298,7 @@ export function updateRoleVectorRoutes(gl: MapLibreMap, options: RoleRouteOption
     alternatives:options.alternatives.map(route=>({id:route.id,routePath:route.routePath})),
     selectedRouteId:options.selectedRouteId,modalityColor:options.modalityColor,
     navigationMode:options.navigationMode,blueRoute:options.blueRoute,
-    theme,
+    theme,policeActive,
     progressKey,featureCount:data.features.length});
   // Report features successfully supplied to the vector source for UI diagnostics.
   return data.features.length;

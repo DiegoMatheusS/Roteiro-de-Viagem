@@ -23,9 +23,7 @@ const options={
     WEB_PROXY_SECRET:'fixture-only-cloudflare-worker-secret-123456789',TOMTOM_TRAFFIC_API_KEY:'fixture-not-a-real-key'},
   outboundService(request){
     const url=new URL(request.url);
-    if(url.hostname==='overpass-api.de') return WorkerResponse.json({elements:[
-      {lat:-23.55,lon:-46.62,tags:{amenity:'police',name:'Delegacia de teste'}}
-    ]});
+    if(url.hostname==='overpass-api.de') throw new Error('SOS must not query Overpass');
     if(url.hostname==='router.project-osrm.org') return WorkerResponse.json({code:'Ok',routes:[{
       distance:1500,legs:[{distance:1500,duration:360}],
       geometry:{coordinates:[[-46.63,-23.55],[-46.62,-23.55]]}
@@ -56,11 +54,7 @@ try{
   let response=await request('/api/health');
   assert.equal(response.status,200,await response.text());
   response=await request('/api/sos/police-route',{originCoords:[-23.55,-46.63]});
-  assert.equal(response.status,200,await response.clone().text());
-  assert.deepEqual(await response.json(),{
-    station:{name:'Delegacia de teste',coords:[-23.55,-46.62]},
-    routePath:[[-23.55,-46.63],[-23.55,-46.62]],distanceKm:1.5
-  });
+  assert.equal(response.status,404,'banco vazio não busca delegacias externas');
   response=await request('/api/android/update?channel=debug');
   assert.equal(response.headers.get('Cache-Control'),'no-store');
   assert.deepEqual(await response.json(),{update:null});
