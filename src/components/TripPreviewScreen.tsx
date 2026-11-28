@@ -90,7 +90,7 @@ export function TripPreviewScreen({
         <Route size={16}/>Trajeto verificado
       </div>
       <div className="rdv-preview-map-stat">{distance} km · {minutes} min</div>
-      {onDragWaypoint && <p className="absolute left-3 top-[31%] z-20 rounded-xl border border-blue-200 bg-white/95 px-3 py-2 text-xs text-blue-800 shadow-md pointer-events-none">
+      {!circuit && onDragWaypoint && <p className="absolute left-3 top-[31%] z-20 rounded-xl border border-blue-200 bg-white/95 px-3 py-2 text-xs text-blue-800 shadow-md pointer-events-none">
         {mapEditing?'Recalculando pelas ruas…':'Toque na linha da rota e arraste a bolinha para mudar o trajeto'}
       </p>}
       <div className="rdv-preview-map-controls">
@@ -152,6 +152,7 @@ export function TripPreviewScreen({
         </button>}
         {visibleWarnings.map((warning,i)=><p className="rdv-preview-notice" key={i}>{warning}</p>)}
         {error && <p className="rdv-preview-notice" role="alert">{error}</p>}
+        {circuit && mapEditing && <p className="rdv-preview-notice" role="status">Recalculando pelas ruas…</p>}
         {mapEditError && <p className="rdv-preview-notice" role="alert">{mapEditError}</p>}
         <div className="rdv-preview-actions">
           <button type="button" onClick={onAdjust} className="rdv-preview-adjust">Ajustar</button>
