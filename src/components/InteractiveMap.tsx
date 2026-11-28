@@ -42,7 +42,7 @@ import type { NavigationPins, NavigationPinController } from '../services/mapLib
 import { arrowHeadingStyle } from '../services/gpsHeading';
 import { setGpsMarkerState,shouldShowDestinationPin } from '../services/gpsMarkerState';
 import {createGpsDisplayMotion} from '../services/gpsDisplayMotion';
-import { createHybridCameraPort, type CameraMode } from '../services/mapCameraController';
+import {NAVIGATION_ENTRY_ZOOM, createHybridCameraPort, type CameraMode } from '../services/mapCameraController';
 import {mapRouteFitKey,shouldFitMapRoute,shouldAutoFitRouteCamera} from '../services/mapRouteFit';
 import { bindManualMapZoom } from '../services/mapUserZoomGestures';
 import {createNavigationIdleFollow} from '../services/navigationIdleFollow';
@@ -380,9 +380,10 @@ const HybridInteractiveMap: React.FC<InteractiveMapProps & {resumeViewport?:MapF
     if (!mapContainerRef.current) return;
     if (mapInstanceRef.current) return;
 
+    const initialCenter=navigationMode?(userLiveCoords??userLastKnownCoords??originCoords):originCoords;
     const map = L.map(mapContainerRef.current, {
-      center: resumeViewport?.center || originCoords || [-14.2, -51.9],
-      zoom: resumeViewport?.zoom ?? (originCoords ? 11 : 4),
+      center: resumeViewport?.center || initialCenter || [-14.2, -51.9],
+      zoom: resumeViewport?.zoom ?? (initialCenter ? (navigationMode?NAVIGATION_ENTRY_ZOOM:11) : 4),
       minZoom: 1,
       zoomControl: false,
       // The convoy/detail map must retain immediate Leaflet zoom so a delayed
@@ -1678,8 +1679,8 @@ const HybridInteractiveMap: React.FC<InteractiveMapProps & {resumeViewport?:MapF
     const changed = !last || followRefreshRef.current || Math.abs(last[0] - target[0]) + Math.abs(last[1] - target[1]) > (motion?1e-9:0.000009);
     if (!changed) return;
     if (!last && !followSuspendedRef.current) {
-      // GPS first fix: keep initial reposition snappy, no cross-country flyover.
-      createHybridCameraPort(map).firstGpsFix(target);
+      const reducedMotion=window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ?? false;
+      createHybridCameraPort(map).firstGpsFix(target,reducedMotion);
     } else if (followUser && !followSuspendedRef.current) {
       const reducedMotion=window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ?? false;
       createHybridCameraPort(map).follow(target,reducedMotion,motion?.durationMs);
