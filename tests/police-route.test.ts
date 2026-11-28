@@ -11,26 +11,29 @@ import type { PoliceRoute } from '../src/types/policeRoute';
 test('SOS routes to the closest public police station by road and handles missing coverage', async () => {
   const origin = [-23.54, -46.61];
   const station = [-23.56, -46.61];
-  const tags = { amenity: 'police' };
   const calls: string[] = [];
-  let responseMode = 'stations';
+  let routingFails = false;
+  let externalCalls = 0;
   const db = openDatabase(':memory:');
+  const insert = db.prepare(`INSERT INTO stations(id,name,lat,lng,address,source_url,opening_hours,map_updated_at,kind,active,managed,description,website,phone)
+    VALUES(?,?,?,?,?,?,NULL,?,?,?,?,?,?,?)`);
+  const add = (id: string, name: string, lat: number, kind = 'police', active = 1, managed = 1) =>
+    insert.run(id,name,lat,-46.61,'Endereço','',new Date().toISOString(),kind,active,managed,'','','');
+  add('private','Unidade desativada',-23.541,'police',0);
+  add('external','Unidade não cadastrada pelo admin',-23.541,'police',1,0);
+  add('restaurant','Restaurante',-23.541,'restaurant');
+  add('unreachable','Unidade sem acesso rodoviário',-23.542);
+  add('near','Unidade próxima em linha reta',-23.545);
+  add('best','Delegacia do teste',station[0]);
   const app = express();
   app.use(express.json());
   registerPoliceRoute(app, db, async (url, options) => {
     const target = String(url);
     if (options?.method === 'POST') {
-      assert.match(new URLSearchParams(String(options.body)).get('data')!, /\["amenity"="police"\]/);
-      if (responseMode === 'error') return new Response(null, { status: 503 });
-      const elements = responseMode === 'empty' ? [] : [
-        { lat: -23.541, lon: -46.61, tags: { ...tags, name: 'Base privada', access: 'private' } },
-        { lat: -23.542, lon: -46.61, tags: { ...tags, name: 'Unidade sem acesso rodoviário' } },
-        { lat: -23.545, lon: -46.61, tags: { ...tags, name: 'Unidade próxima em linha reta' } },
-        { center: { lat: station[0], lon: station[1] }, tags: { ...tags, name: 'Delegacia do teste' } },
-        { lat: -23.541, lon: -46.61, tags: { police: 'barracks' } }
-      ];
-      return Response.json({ elements });
+      externalCalls++;
+      return new Response(null, { status: 503 });
     }
+    if (routingFails) return new Response(null, { status: 503 });
     const [start, end] = new URL(target).pathname.split('/').at(-1)!.split(';');
     calls.push(end);
     const destination = end.split(',').map(Number);
@@ -57,10 +60,12 @@ test('SOS routes to the closest public police station by road and handles missin
       station: { name: 'Delegacia do teste', coords: station }, routePath: [origin, station], distanceKm: 2.8
     });
     assert.deepEqual(calls.sort(), ['-46.61,-23.542', '-46.61,-23.545', '-46.61,-23.56']);
-    responseMode = 'empty';
+    // A different origin avoids reusing the intentionally short-lived road cache.
+    routingFails = true;
+    assert.equal((await search([-23.5401,-46.61])).status, 503);
+    db.prepare("UPDATE stations SET active=0 WHERE kind='police'").run();
     assert.equal((await search()).status, 404);
-    responseMode = 'error';
-    assert.equal((await search()).status, 503);
+    assert.equal(externalCalls, 0, 'SOS never discovers external facilities');
   } finally {
     await new Promise<void>(resolve => server.close(() => resolve()));
     db.close();
