@@ -53,7 +53,7 @@ test('cadastro manual rejeita categoria, coordenadas e site inválidos', async (
   } finally { await f.close(); }
 });
 
-test('cadastros policiais ativos servem o SOS sem Overpass e a exclusão prevalece sobre o mapa externo', async () => {
+test('SOS usa somente cadastros policiais ativos, mesmo com mapa externo disponível', async () => {
   const manual = { ...draft, kind: 'police', name: 'Delegacia da Vila', lat: -23.542, lng: -46.66 };
   const imported = { type: 'node', id: 8901, lat: -23.55, lon: -46.66,
     tags: { amenity: 'police', name: 'Posto rodoviário do teste' } };
@@ -104,7 +104,7 @@ test('cadastros policiais ativos servem o SOS sem Overpass e a exclusão prevale
     assert.equal((await search()).body.station.name, imported.tags.name);
     assert.equal((await remove(importResult.body.id)).status, 200);
     assert.equal((await search()).status, 404);
-    assert.ok(discoveryCalls > 0, 'sem cadastro ativo, consulta a fonte externa');
+    assert.equal(discoveryCalls, 0, 'sem cadastro ativo, não consulta a fonte externa');
   } finally { await f.close(); }
 });
 
