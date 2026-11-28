@@ -31,7 +31,7 @@ import {bindMapMarkerActivation} from '../services/mapMarkerActivation';
 import { getCurrentDeviceLocation } from '../services/locationService';
 import { mapContributionIcon } from './mapContributionIcon';
 import { splitRouteAtPosition } from '../services/routeProgress';
-import { updateRoleVectorRoutes, clearRoleVectorRoutes, queryRoleVectorAlternative,ROLE_TRAVELLED_ROUTE_COLOR,ROLE_VIBRANT_ROUTE_COLOR,ROLE_ROUTE_DARK_OUTLINE } from '../services/mapLibreRouteLayers';
+import { updateRoleVectorRoutes, clearRoleVectorRoutes, queryRoleVectorAlternative,ROLE_TRAVELLED_ROUTE_COLOR,ROLE_VIBRANT_ROUTE_COLOR,ROLE_ROUTE_DARK_OUTLINE,SOS_BACKGROUND_ROUTE_OPACITY } from '../services/mapLibreRouteLayers';
 import {routeEditPoint} from '../services/mapRouteEditPoint';
 import { updateRoleVectorMilestones,clearRoleVectorMilestones } from '../services/mapLibreRouteMilestones';
 import {selectRouteMilestones} from '../services/routeMilestones';
@@ -960,7 +960,7 @@ const HybridInteractiveMap: React.FC<InteractiveMapProps & {resumeViewport?:MapF
           routePath,alternatives:routeAlternatives,selectedRouteId,
           modalityColor:(MODALITY_COLORS[routeModality] || MODALITY_COLORS.panoramica).primary,
           userLocation:userLiveCoords,
-          travelledDistanceKm,totalRouteKm,navigationMode,blueRoute,theme:appearanceTheme
+          travelledDistanceKm,totalRouteKm,navigationMode,blueRoute,theme:appearanceTheme,policeActive:Boolean(policeRoute)
         });
         if(featureCount>0){
           mapContainerRef.current?.setAttribute('data-role-vector-routes',String(featureCount));
@@ -992,7 +992,7 @@ const HybridInteractiveMap: React.FC<InteractiveMapProps & {resumeViewport?:MapF
       gl.off('idle',updateWhenStyleReady);
     };
   },[vectorRoutesReady,routePath,routeAlternatives,selectedRouteId,
-    routeModality,userLiveCoords,travelledDistanceKm,totalRouteKm,navigationMode,blueRoute,appearanceTheme]);
+    routeModality,userLiveCoords,travelledDistanceKm,totalRouteKm,navigationMode,blueRoute,appearanceTheme,policeRoute]);
 
   // Milestone dots are decoration only. Keep them in one native circle layer,
   // separate from GPS progress updates (which can arrive every second).
@@ -1236,14 +1236,15 @@ const HybridInteractiveMap: React.FC<InteractiveMapProps & {resumeViewport?:MapF
     group.clearLayers();
     if (vectorRoutesReady || !(navigationMode || blueRoute) || routePath.length<2) return;
     const progress=splitRouteAtPosition(routePath,userLiveCoords,travelledDistanceKm,totalRouteKm);
+    const opacityScale=policeRoute?SOS_BACKGROUND_ROUTE_OPACITY:1;
     if (progress.remaining.length>1) {
-      L.polyline(progress.remaining,{color:ROLE_ROUTE_DARK_OUTLINE,weight:19,opacity:0.96,lineCap:'round',lineJoin:'round'}).addTo(group);
-      L.polyline(progress.remaining,{color:ROLE_VIBRANT_ROUTE_COLOR,weight:14,opacity:1,lineCap:'round',lineJoin:'round'}).addTo(group);
+      L.polyline(progress.remaining,{color:ROLE_ROUTE_DARK_OUTLINE,weight:19,opacity:0.96*opacityScale,lineCap:'round',lineJoin:'round'}).addTo(group);
+      L.polyline(progress.remaining,{color:ROLE_VIBRANT_ROUTE_COLOR,weight:14,opacity:opacityScale,lineCap:'round',lineJoin:'round'}).addTo(group);
     }
     if (progress.travelled.length>1) {
-      L.polyline(progress.travelled,{color:ROLE_TRAVELLED_ROUTE_COLOR,weight:13,opacity:1,lineCap:'round',lineJoin:'round'}).addTo(group);
+      L.polyline(progress.travelled,{color:ROLE_TRAVELLED_ROUTE_COLOR,weight:13,opacity:opacityScale,lineCap:'round',lineJoin:'round'}).addTo(group);
     }
-  },[vectorRoutesReady,routePath,userLiveCoords,travelledDistanceKm,totalRouteKm,navigationMode,blueRoute,appearanceTheme]);
+  },[vectorRoutesReady,routePath,userLiveCoords,travelledDistanceKm,totalRouteKm,navigationMode,blueRoute,appearanceTheme,policeRoute]);
 
 
   // Stable MapLibre marker collections: do not replace other drivers' DOM
@@ -1429,6 +1430,7 @@ const HybridInteractiveMap: React.FC<InteractiveMapProps & {resumeViewport?:MapF
       bounds.push(destinationCoords);
     }
 
+    const opacityScale=policeRoute?SOS_BACKGROUND_ROUTE_OPACITY:1;
     // Desenha todas as alternativas abaixo do percurso ativo; toque numa linha para escolhê-la.
     // Usamos a geometria devolvida pelo OSRM, nunca uma linha reta estimada.
     if (!navigationMode && routeAlternatives.length > 1) {
@@ -1438,10 +1440,10 @@ const HybridInteractiveMap: React.FC<InteractiveMapProps & {resumeViewport?:MapF
           // In raster fallback Leaflet draws and selects the same OSRM path.
           // When MapLibre is ready, the click handler above queries its own
           // rendered features; there are no overlapping invisible Leaflet lines.
-          L.polyline(option.routePath, {color:'#ffffff',weight:9,opacity:.86,
+          L.polyline(option.routePath, {color:'#ffffff',weight:9,opacity:.86*opacityScale,
             lineCap:'round',lineJoin:'round',interactive:false}).addTo(group);
           const alternative=L.polyline(option.routePath,{
-            color:'#64748b',weight:5,opacity:.78,
+            color:'#64748b',weight:5,opacity:.78*opacityScale,
             lineCap:'round',lineJoin:'round',interactive:true,bubblingMouseEvents:false
           }).addTo(group);
           alternative.on('click',()=>selectRouteRef.current?.(option.id));
@@ -1456,12 +1458,12 @@ const HybridInteractiveMap: React.FC<InteractiveMapProps & {resumeViewport?:MapF
     const modalityStyle = MODALITY_COLORS[routeModality] || MODALITY_COLORS.panoramica;
     if (routePath && routePath.length > 1) {
       if (!vectorRoutesReady || !vectorRoutePaintReady) {
-      L.polyline(routePath, { color: appearanceTheme==='dark'?'#2265ac':'#ffffff', weight: 10, opacity: 0.96,
+      L.polyline(routePath, { color: appearanceTheme==='dark'?'#2265ac':'#ffffff', weight: 10, opacity: 0.96*opacityScale,
         lineCap: 'round', lineJoin: 'round' }).addTo(group);
       if (!(navigationMode || blueRoute)) {
-        L.polyline(routePath, { color: appearanceTheme==='dark'?'#2b91ff':modalityStyle.glow, weight: 7, opacity: 0.6,
+        L.polyline(routePath, { color: appearanceTheme==='dark'?'#2b91ff':modalityStyle.glow, weight: 7, opacity: 0.6*opacityScale,
           lineCap: 'round', lineJoin: 'round' }).addTo(group);
-        L.polyline(routePath, { color: appearanceTheme==='dark'?'#4ab8ff':modalityStyle.primary, weight: 5, opacity: 1,
+        L.polyline(routePath, { color: appearanceTheme==='dark'?'#4ab8ff':modalityStyle.primary, weight: 5, opacity: opacityScale,
           lineCap: 'round', lineJoin: 'round' }).addTo(group);
       }
       }
@@ -1656,7 +1658,8 @@ const HybridInteractiveMap: React.FC<InteractiveMapProps & {resumeViewport?:MapF
     vectorNavigationReady,
     vectorTripPinsReady,
     vectorRoutePaintReady,
-    appearanceTheme
+    appearanceTheme,
+    policeRoute
   ]);
 
   useEffect(() => {
