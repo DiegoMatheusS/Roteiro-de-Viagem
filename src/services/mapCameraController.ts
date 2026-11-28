@@ -4,6 +4,8 @@ export type CameraPoint = [number,number]; // [latitude, longitude]
 export type CameraMode = 'following'|'exploring';
 export const NAVIGATION_START_ZOOM=18.5;
 export const NAVIGATION_START_PITCH=55;
+export const NAVIGATION_ENTRY_ZOOM=15.5;
+export const NAVIGATION_ENTRY_MS=750;
 
 export function nextCameraMode(current:CameraMode,event:'drag'|'recenter'|'stop'):CameraMode {
   if(event==='drag')return 'exploring';
@@ -26,7 +28,7 @@ export interface CameraFitPadding {
 export interface CameraPort {
   zoom():number;
   stop():void;
-  firstGpsFix(point:CameraPoint):void;
+  firstGpsFix(point:CameraPoint,reducedMotion?:boolean):void;
   focus(point:CameraPoint,zoom:number,reducedMotion?:boolean):void;
   fitRoute(points:readonly CameraPoint[],padding:CameraFitPadding):void;
   recenter(point:CameraPoint,navigation:boolean,reducedMotion:boolean,restoreNavigationView?:boolean):void;
@@ -49,9 +51,9 @@ export function createHybridCameraPort(map:LeafletCamera):CameraPort {
   return {
     zoom:()=>map.getZoom(),
     stop:()=>{map.stop();},
-    firstGpsFix(point){
-      // The first live location must not animate from a distant map center.
-      map.setView(point,NAVIGATION_START_ZOOM,{animate:false});
+    firstGpsFix(point,reducedMotion=true){
+      if(reducedMotion)map.setView(point,NAVIGATION_START_ZOOM,{animate:false});
+      else map.flyTo(point,NAVIGATION_START_ZOOM,{duration:NAVIGATION_ENTRY_MS/1000,easeLinearity:0.3});
     },
     focus(point,zoom,reducedMotion=true){
       if(reducedMotion)map.setView(point,zoom,{animate:false});
@@ -120,9 +122,12 @@ export function createStandaloneMapLibreCameraPort(
     // The session invokes this once before a manual gesture starts. MapLibre
     // 6 does not forward an allowGestures argument on the public Map.stop().
     stop:()=>{pendingView=null;pendingZoom=undefined;map.stop();},
-    firstGpsFix(point){
-      pendingView=null;pendingZoom=undefined;
-      map.jumpTo({center:lngLat(point),zoom:NAVIGATION_START_ZOOM,...orientation(),...navigationView()});
+    firstGpsFix(point,reducedMotion=true){
+      pendingView=reducedMotion?null:navigationView();
+      pendingZoom=reducedMotion?undefined:NAVIGATION_START_ZOOM;
+      const view={center:lngLat(point),zoom:NAVIGATION_START_ZOOM,...orientation(),...navigationView()};
+      if(reducedMotion)map.jumpTo(view);
+      else map.easeTo({...view,duration:NAVIGATION_ENTRY_MS});
     },
     focus(point,zoom,reducedMotion=true){
       pendingZoom=undefined;
