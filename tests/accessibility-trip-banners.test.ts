@@ -67,3 +67,11 @@ test('resultados digitados aparecem sobre os painéis sem sofrer corte por rolag
   assert.match(map,/searchError&&<p role="alert"/);
   assert.doesNotMatch(map,/max-h-44 overflow-y-auto/);
 });
+
+test('rolês por km ou horas mantêm edição sem aviso sobre o mapa',()=>{
+  const preview=source('src/components/TripPreviewScreen.tsx');
+  assert.match(preview,/trip\.planningLimits\?\.mode === 'km' \|\| trip\.planningLimits\?\.mode === 'hours'/);
+  assert.match(preview,/\{!circuit && onDragWaypoint && <p className="absolute/);
+  assert.match(preview,/onDragWaypoint=\{mapEditing\?undefined:onDragWaypoint\}/);
+  assert.match(preview,/\{circuit && mapEditing && <p className="rdv-preview-notice" role="status">/);
+});
