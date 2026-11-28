@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { selectRoleVectorMarkers, toMarkerLngLat,rolePlaceMarkerKey,rolePlaceMarkerSignature } from '../src/services/vectorPlaceData';
 import type { FuelStation, FuelPrice } from '../src/types/fuel';
+import {placeIconKind} from '../src/services/placeIconKind';
 import type { Place } from '../src/types/admin';
 import type { RouteToll } from '../src/types/tolls';
 
@@ -129,4 +130,16 @@ test('ícones permanecem georreferenciados e sem nomes fixos abaixo',()=>{
  assert.match(controller,/\.setLngLat\(toMarkerLngLat\(entry\.coords\)\)/);
  assert.match(raster,/createLeafletPlaceMarkerController/);
  assert.match(controller,/root\.setAttribute\('aria-label'/);
+});
+
+test('delegacias e postos policiais usam escudo próprio e não estrela turística',()=>{
+ assert.equal(placeIconKind('police','Unidade de atendimento'),'police');
+ assert.equal(placeIconKind('attraction','Delegacia de Polícia Civil'),'police');
+ assert.equal(placeIconKind('other','Posto Policial Rodoviário'),'police');
+ assert.equal(placeIconKind('other','Polícia Militar'),'police');
+ assert.equal(placeIconKind('restaurant','Delegacia Grill'),'restaurant');
+ const icon=readFileSync(new URL('../src/components/mapPlaceIcon.ts',import.meta.url),'utf8');
+ assert.match(icon,/police: '<path/);
+ const list=readFileSync(new URL('../src/components/TouristCategoryIcon.tsx',import.meta.url),'utf8');
+ assert.match(list,/iconKind==='police'\?Shield/);
 });

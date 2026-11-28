@@ -7,7 +7,7 @@ import {EXPLORE_CATALOG} from '../catalogs/explore';
 const touristKinds = new Set<string>(TOURIST_PLACE_KINDS);
 const natureKinds = new Set(['park', 'square', 'waterfall', 'lake', 'nature_reserve', 'trail', 'beach', 'viewpoint']);
 const cultureKinds = new Set(['museum', 'theatre', 'historic']);
-const businessKinds=new Set(['restaurant','supermarket','shopping','inn','cafe','hotel','other']);
+const businessKinds=new Set(['police','restaurant','supermarket','shopping','inn','cafe','hotel','other']);
 const metropolitanCities = new Set(['São Paulo','Arujá','Barueri','Biritiba Mirim','Caieiras','Cajamar',
   'Carapicuíba','Cotia','Diadema','Embu das Artes','Embu-Guaçu','Ferraz de Vasconcelos',
   'Francisco Morato','Franco da Rocha','Guararema','Guarulhos','Itapecerica da Serra','Itapevi',
@@ -67,7 +67,7 @@ export function mergeExplorePlaces(
     }
   }
   for (const source of imported) {
-    if (!source.active || !(touristKinds.has(placeIconKind(source.kind,source.name))||businessKinds.has(source.kind)) ||
+    if (!source.active || !(touristKinds.has(placeIconKind(source.kind,source.name))||businessKinds.has(placeIconKind(source.kind,source.name))) ||
       !Number.isFinite(source.lat) || !Number.isFinite(source.lng) ||
       Math.abs(source.lat) > 90 || Math.abs(source.lng) > 180) continue;
     const place = sourceToExplore(source);

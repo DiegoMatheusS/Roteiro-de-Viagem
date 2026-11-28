@@ -1,12 +1,13 @@
 import {BedDouble,Building2,Coffee,Drama,Droplets,FerrisWheel,Flag,Footprints,
-  Landmark,MapPin,Mountain,Route,ShoppingBag,Trees,UtensilsCrossed,Waves} from 'lucide-react';
+  Landmark,MapPin,Mountain,Route,ShoppingBag,Trees,UtensilsCrossed,Waves,Shield} from 'lucide-react';
 import type {Place} from '../types/admin';
 import {placeIconKind} from '../services/placeIconKind';
 
 /** Match list pictograms to the category pins on both map engines. */
 export function TouristCategoryIcon({kind,name='',size=23}:{kind:string;name?:string;size?:number}){
   const iconKind=placeIconKind(kind as Place['kind'],name);
-  const Icon=iconKind==='park'||iconKind==='nature_reserve'?Trees:
+  const Icon=iconKind==='police'?Shield:
+    iconKind==='park'||iconKind==='nature_reserve'?Trees:
     iconKind==='square'?FerrisWheel:
     iconKind==='theatre'?Drama:
     iconKind==='museum'||iconKind==='historic'||iconKind==='landmark'?Landmark:

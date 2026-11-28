@@ -4,6 +4,7 @@ import {placeIconKind} from '../services/placeIconKind';
 
 // Pictogramas vetoriais. Nada de nomes interpolados em innerHTML ou emojis do sistema.
 const paths: Record<string, string> = {
+  police: '<path d="M12 2 21 6v6c0 4.5-3.8 8-9 10-5.2-2-9-5.5-9-10V6l9-4Z"/><path d="M8 12h8M9 12V9l3-2 3 2v3M9 15h6"/>',
   fuel: '<path d="M3 22V4a2 2 0 0 1 2-2h7a2 2 0 0 1 2 2v18M1 22h15M3 9h11M14 12h2a2 2 0 0 1 2 2v4a2 2 0 0 0 4 0V9l-3-3"/>',
   toll: '<path d="M4 21v-8h5v8M2 21h9M6 13V8l15-5v4L7 12M11 6l2 3m3-5 2 3M16 13v8m4-8v8"/>',
   theatre: '<path d="M2 3c3 2 6 2 9 0v7c0 3-2 5-4.5 6C4 15 2 13 2 10V3Z"/><path d="M4.3 7h.8m3.1 0H9M4.5 10c1 2 3 2 4 0M12.5 8c3 1.5 6 1.5 9-.5v7c0 3-2 5-4.5 6-2.5-1-4.5-3-4.5-6V8Z"/><path d="M14.5 12h.8m3.2 0h.8m-4.5 5c1-2 3-2 4 0"/>',
