@@ -59,6 +59,7 @@ test('cadastros policiais ativos servem o SOS sem Overpass e a exclusão prevale
     tags: { amenity: 'police', name: 'Posto rodoviário do teste' } };
   const osmReference = (id: number) => ({ reference: `https://www.openstreetmap.org/node/${id}`, expectedKind: 'police' });
   let providerUp = false;
+  let discoveryCalls = 0;
   const routedTo: number[] = [];
   const f = await fixture(async (url, options) => {
     if (options?.method === 'POST') {
@@ -70,6 +71,7 @@ test('cadastros policiais ativos servem o SOS sem Overpass e a exclusão prevale
       if (query.includes('node(8903)')) return Response.json({ elements: [
         { ...imported, id: 8903, tags: { ...imported.tags, access: 'private' } }
       ] });
+      discoveryCalls++;
       if (!providerUp) return new Response(null, { status: 503 });
       return Response.json({ elements: [imported, { type: 'node', id: 8904, lat: manual.lat, lon: manual.lng,
         tags: { amenity: 'police', name: 'DELEGACIA DA VILA' } }] });
@@ -94,6 +96,7 @@ test('cadastros policiais ativos servem o SOS sem Overpass e a exclusão prevale
     const route = await search();
     assert.equal(route.status, 200);
     assert.deepEqual(route.body.station, { name: manual.name, coords: [manual.lat, manual.lng] });
+    assert.equal(discoveryCalls, 0, 'uma rota local válida não consulta o Overpass');
     assert.deepEqual(routedTo.sort((a, b) => a - b), [imported.lat, manual.lat]);
     const remove = (id: string) => f.call(`/admin/places/${encodeURIComponent(id)}`, { confirmed: true }, f.cookie, 'DELETE');
     assert.equal((await remove(manualResult.body.id)).status, 200);
@@ -101,6 +104,7 @@ test('cadastros policiais ativos servem o SOS sem Overpass e a exclusão prevale
     assert.equal((await search()).body.station.name, imported.tags.name);
     assert.equal((await remove(importResult.body.id)).status, 200);
     assert.equal((await search()).status, 404);
+    assert.ok(discoveryCalls > 0, 'sem cadastro ativo, consulta a fonte externa');
   } finally { await f.close(); }
 });
 
