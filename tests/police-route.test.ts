@@ -72,13 +72,13 @@ test('SOS routes to the closest public police station by road and handles missin
   }
 });
 
-test('the two police strokes use the same offset and keep the original route layer', () => {
+test('the police route is centered, above the original route and removable', () => {
   const layers = new Map<string, { paint?: Record<string, unknown> }>([['role-active-outline', {}]]);
   const sources = new Map<string, unknown>();
   const map = {
     getLayer: (id: string) => layers.get(id),
     addLayer: (layer: { id: string; paint: Record<string, unknown> }, before?: string) => {
-      if (layer.id !== 'role-police-station') assert.equal(before, 'role-active-outline');
+      assert.equal(before, undefined, 'SOS must appear above the original route');
       layers.set(layer.id, layer);
     },
     removeLayer: (id: string) => layers.delete(id),
@@ -91,8 +91,10 @@ test('the two police strokes use the same offset and keep the original route lay
   updatePoliceRoute(map, route);
   const blue = layers.get('role-police-route-blue')?.paint;
   const red = layers.get('role-police-route-red')?.paint;
-  assert.ok(blue?.['line-offset']);
-  assert.deepEqual(red?.['line-offset'], blue['line-offset']);
+  assert.equal(blue?.['line-offset'], undefined);
+  assert.equal(red?.['line-offset'], undefined);
+  assert.equal(blue?.['line-opacity'], 1);
+  assert.equal(red?.['line-opacity'], 1);
   assert.deepEqual(red?.['line-dasharray'], [2, 2]);
   assert.equal(layers.size, 4);
   updatePoliceRoute(map);
