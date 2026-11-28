@@ -159,4 +159,11 @@ test('rota azul vibrante cobre apenas nomes à frente e mantém rótulos do trec
   assert.equal(layers.get('role-remaining-glow')?.paint['line-opacity'],0.96);
   assert.equal(layers.get('role-travelled-line')?.paint['line-color'],'#64758f');
   assert.equal(JSON.stringify(data),geometry);
+  updateRoleVectorRoutes(gl,{...options,theme:'light',policeActive:true});
+  assert.equal(layers.get('role-remaining-line')?.paint['line-opacity'],0.22);
+  assert.equal(layers.get('role-active-outline')?.paint['line-opacity'],0.65*0.22);
+  assert.equal(JSON.stringify(data),geometry,'SOS only fades the original route');
+  updateRoleVectorRoutes(gl,{...options,theme:'light',policeActive:false});
+  assert.equal(layers.get('role-remaining-line')?.paint['line-opacity'],1);
+  assert.equal(layers.get('role-active-outline')?.paint['line-opacity'],0.65);
 });
