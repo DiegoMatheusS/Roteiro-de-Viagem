@@ -179,3 +179,26 @@ test('roteiro considera pontos turísticos criados no cadastro administrativo', 
     db.close();
   }
 });
+
+test('prefere destino de viagem aprovado pelo Admin quando as duas rotas têm distância equivalente', async () => {
+  const db = openDatabase(':memory:');
+  const insert=db.prepare(`INSERT INTO stations(id,name,lat,lng,address,source_url,map_updated_at,kind,active,managed,description)
+    VALUES(?,?,?,?,?,?,?,?,1,1,?)`);
+  const add=(id:string,name:string,lat:number,lng:number,description:string)=>
+    insert.run(id,name,lat,lng,'Local verificado','https://www.openstreetmap.org/?mlat='+lat+'&mlon='+lng,new Date().toISOString(),'attraction',description);
+  add('admin:ordinary','Atração comum',0,0.06,'Atração.');
+  add('admin:curated','Destino turístico aprovado',0.06,0,'Destino de viagem. Confira visitação e acesso.');
+  const server=createApi({db,mapFetch:fakeMaps([])}).listen(0,'127.0.0.1');
+  await new Promise<void>(resolve=>server.once('listening',resolve));
+  const call=async(extra:Record<string,unknown>={})=>{
+    const response=await fetch(`http://127.0.0.1:${(server.address() as any).port}/api/routes/tourist`,{
+      method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode:'km',target:7,tripType:'one_way',originCoords:[0,0],interests:['historico'],...extra})});
+    assert.equal(response.status,200);return await response.json() as any;
+  };
+  try{
+    const preferred=await call();
+    assert.equal(preferred.stops[0].locationId,'admin:curated');
+    const excluded=await call({excludePlaceIds:['admin:curated']});
+    assert.equal(excluded.stops[0].locationId,'admin:ordinary');
+  }finally{await new Promise<void>(resolve=>server.close(()=>resolve()));db.close();}
+});

@@ -7,7 +7,7 @@ import { sampleRoutePath } from '../src/types/itinerary';
 import type { RouteStop } from '../src/types';
 
 type Interest = 'panoramico' | 'gastronomico' | 'museus' | 'historico' | 'natureza';
-type Candidate = { id: string; name: string; coords: Coordinates; category: RouteStop['category']; interest: Interest; sourceUrl: string; address: string };
+type Candidate = { id: string; name: string; coords: Coordinates; category: RouteStop['category']; interest: Interest; sourceUrl: string; address: string; curatedDestination?: boolean };
 const interests: Interest[] = ['panoramico', 'gastronomico', 'museus', 'historico', 'natureza'];
 
 function distanceKm(a: Coordinates, b: Coordinates): number {
@@ -19,6 +19,7 @@ function distanceKm(a: Coordinates, b: Coordinates): number {
 
 const adminTouristKinds: Record<string, { category: RouteStop['category']; interest: Interest }> = {
   waterfall: { category: 'parque', interest: 'natureza' },
+  lake: { category: 'parque', interest: 'natureza' },
   viewpoint: { category: 'mirante', interest: 'panoramico' },
   park: { category: 'parque', interest: 'natureza' },
   square: { category: 'parque', interest: 'natureza' },
@@ -136,12 +137,16 @@ export function registerTouristRoutes(app: Express, options: { db: FuelDatabase;
     const radiusM = Math.round(Math.max(4000, Math.min(50000, estimatedKm * (tripType === 'round_trip' ? 300 : 650))));
     // Pontos turísticos aprovados no Admin participam da geração, independentemente do Overpass.
     const localRadiusKm = Math.max(radiusM / 1000, Math.min(240, estimatedKm * (tripType === 'round_trip' ? 0.55 : 1)));
-    const adminCandidates: Candidate[] = nearbyPlaceRows(db, [origin], localRadiusKm)
-      .filter((row: any) => adminTouristKinds[row.kind] && row.name)
+    // Query each tourist kind before the SQL limit: thousands of unrelated
+    // facilities must not displace curated destinations in a large search.
+    const adminCandidates: Candidate[] = Object.keys(adminTouristKinds)
+      .flatMap(kind => nearbyPlaceRows(db, [origin], localRadiusKm, { kind: kind as NonNullable<NonNullable<Parameters<typeof nearbyPlaceRows>[3]>['kind']> }))
+      .filter((row: any) => row.name)
       .map((row: any) => ({
         id: row.id, name: row.name, coords: [row.lat, row.lng] as Coordinates,
         category: adminTouristKinds[row.kind].category, interest: adminTouristKinds[row.kind].interest,
-        address: row.address, sourceUrl: row.source_url
+        address: row.address, sourceUrl: row.source_url,
+        curatedDestination: Boolean(row.managed) && /^Destino de viagem\./i.test(String(row.description || '').trim())
       }))
       .filter(place => distanceKm(origin, place.coords) >= 0.05 || selectedPlaceIds.includes(place.id));
     // Grow a shared index from previously discovered OSM attractions, not private addresses.
@@ -205,19 +210,19 @@ export function registerTouristRoutes(app: Express, options: { db: FuelDatabase;
     const discoveredAt = new Date().toISOString();
     for (const place of osmCandidates) upsertPlace.run(place.id,place.name,place.address,
       place.coords[0],place.coords[1],place.sourceUrl,place.category,discoveredAt);
-    const candidates = [...new Map([...adminCandidates.filter(place => selected.has(place.interest)), ...localAttractions.filter(place => selected.has(place.interest)), ...osmCandidates]
+    const candidates = [...new Map([...osmCandidates, ...localAttractions.filter(place => selected.has(place.interest)), ...adminCandidates.filter(place => selected.has(place.interest))]
       .map((place: Candidate) => [place.id, place] as const)).values()];
     // Explicit choices are verified against our nearby catalog, never trusted coordinates from the client.
     const chosen=selectedPlaceIds.map(id=>adminCandidates.find(place=>place.id===id));
     if(chosen.some(place=>!place))throw new ApiError('Um dos pontos selecionados não está mais disponível nessa região.');
     // Spread shortlisted candidates across interests and directions instead of taking the first OSM results.
-    const idealDistance = Math.min(radiusM / 1000, estimatedKm * (tripType === 'round_trip' ? 0.27 : 0.72));
+    const idealDistance = Math.min(localRadiusKm, estimatedKm * (tripType === 'round_trip' ? 0.27 : 0.72));
     // New destinations first, then closest to the requested KM / time budget.
     // Previously completed routes remain eligible as a last resort.
     candidates.sort((a,b)=>{
       const score=(p:Candidate)=>
         Math.abs(distanceKm(origin,p.coords)-idealDistance)/Math.max(1,idealDistance) +
-        (visitedIds.has(p.id)?0.9:0);
+        (visitedIds.has(p.id)?0.9:0) - (p.curatedDestination?0.12:0);
       return score(a)-score(b) || a.id.localeCompare(b.id);
     });
     const shortlist: Candidate[] = [];
@@ -251,7 +256,7 @@ export function registerTouristRoutes(app: Express, options: { db: FuelDatabase;
         const score = Math.abs(ratio - 1) + (ratio > 1.1 ? (ratio - 1.1) * 0.5 : 0) +
           (points.length === 1 ? 0.07 : 0) +
           (points.some(place=>visitedIds.has(place.id)) ? 0.45 : 0) +
-          (oldRoute(path) ? 0.65 : 0);
+          (oldRoute(path) ? 0.65 : 0) - (points.some(place => place.curatedDestination) ? 0.05 : 0);
         if (!best || score < best.score) best = { selected: points, score, road, totalMinutes, path };
       } catch { /* Skip candidates unreachable using the real road router. */ }
     }
