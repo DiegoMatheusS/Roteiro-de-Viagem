@@ -306,3 +306,16 @@ test('bússola real gira a câmera parada, mas preserva centro contra deriva GPS
   session.update({...stationary,position:[-23.5502,-46.6302],bearing:95});
   assert.equal(seen.length,1,'leituras iguais da bússola não redesenham a câmera');
 });
+
+test('navigation waits for real GPS and passes motion preference to the entry animation',()=>{
+  const calls:unknown[][]=[];
+  const session=createNavigationCameraSession({zoom:()=>15.5,stop:()=>{},
+    firstGpsFix:(point,reduced)=>calls.push([point,reduced]),focus:()=>{},fitRoute:()=>{},recenter:()=>{},follow:()=>{}},()=>{});
+  session.update({...input,position:undefined});
+  assert.equal(calls.length,0);
+  session.update(input);session.update(input);
+  assert.deepEqual(calls,[[input.position,false]]);
+  session.update({...input,navigationMode:false});
+  session.update({...input,reducedMotion:true});
+  assert.deepEqual(calls[1],[input.position,true]);
+});

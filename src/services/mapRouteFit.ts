@@ -33,9 +33,8 @@ export function shouldFitMapRoute(
   return hasBounds && previous!==current;
 }
 
-/** During an active trip, updated routes should change the line, not take the
- * camera away from the driver. Before any GPS fix, framing the initial route
- * remains useful unless the user has already explored the map manually. */
-export function shouldAutoFitRouteCamera(navigationMode:boolean,hasGpsFix:boolean,exploring:boolean):boolean {
-  return !navigationMode || (!hasGpsFix && !exploring);
+/** Never frame the whole route during active navigation, even while waiting
+ * for GPS. Planning still shows the complete itinerary. */
+export function shouldAutoFitRouteCamera(navigationMode:boolean,_hasGpsFix:boolean,_exploring:boolean):boolean {
+  return !navigationMode;
 }

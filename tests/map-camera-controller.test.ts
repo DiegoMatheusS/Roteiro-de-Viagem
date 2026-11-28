@@ -259,3 +259,19 @@ test('a fresh GPS fix or turn during recenter still completes the driving tilt; 
   camera.stop();camera.follow([-23.555,-46.63],false);
   assert.equal('pitch' in calls.at(-1)!,false,'manual exploration cancels the pending restore');
 });
+
+test('first live fix animates directly into the close driving view on both renderers',()=>{
+  const calls:unknown[][]=[];
+  const surface={getZoom:()=>15.5,stop:()=>{},panTo:()=>{},fitBounds:()=>{},
+    setView:(...args:unknown[])=>calls.push(['setView',...args]),
+    flyTo:(...args:unknown[])=>calls.push(['flyTo',...args]),
+    jumpTo:(options:unknown)=>calls.push(['jumpTo',options]),
+    easeTo:(options:unknown)=>calls.push(['easeTo',options])};
+  const point:[number,number]=[-23.55,-46.63];
+  createHybridCameraPort(surface).firstGpsFix(point,false);
+  createStandaloneMapLibreCameraPort(surface).firstGpsFix(point,false);
+  createStandaloneMapLibreCameraPort(surface).firstGpsFix(point,true);
+  assert.deepEqual(calls[0],['flyTo',point,18.5,{duration:0.75,easeLinearity:0.3}]);
+  assert.deepEqual(calls[1],['easeTo',{center:[-46.63,-23.55],zoom:18.5,pitch:55,padding:{top:0,right:0,bottom:0,left:0},duration:750}]);
+  assert.equal(calls[2][0],'jumpTo');
+});

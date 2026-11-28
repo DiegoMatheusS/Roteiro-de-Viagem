@@ -9,7 +9,7 @@ import type {InteractiveMapProps} from './InteractiveMap';
 import {canRenderVectorMap,applyRoleVectorPalette} from '../services/mapVectorStyle';
 import {useMapAppearance} from '../hooks/useMapAppearance';
 import type {MapTheme} from '../services/mapAppearance';
-import {createStandaloneMapLibreCameraPort,orientMapLibreCamera,NAVIGATION_START_PITCH} from '../services/mapCameraController';
+import {createStandaloneMapLibreCameraPort,orientMapLibreCamera,NAVIGATION_ENTRY_ZOOM} from '../services/mapCameraController';
 import {createNavigationCameraSession} from '../services/navigationCameraSession';
 import {createNavigationIdleFollow} from '../services/navigationIdleFollow';
 import {createMapGestureUpdates} from '../services/mapGestureUpdates';
@@ -177,15 +177,18 @@ export default function StandaloneNavigationMap(props:InteractiveMapProps & {onU
       failed=true;latest.current.onUnavailable(styleRef.current,captureFallback?.());
     };
     try{
-      const origin=latest.current.originCoords;
+      const p=latest.current;
+      // Start locally, not at the route overview. A last known fix is only a
+      // visual starting point; navigation still waits for live GPS.
+      const origin=p.navigationMode?(p.userLiveCoords??p.userLastKnownCoords??p.originCoords):p.originCoords;
       map=new GlMap({container:container.current,
         style:needsInitialStyleRecovery
           ?{version:8,sources:{},layers:[{id:'role-local-loading',type:'background',
             paint:{'background-color':'#e5e7eb'}}]}
           :standaloneBaseStyle(activeStyle,activeTheme),
-        center:origin?[origin[1],origin[0]]:[-51.9,-14.2],zoom:origin?11:4,
+        center:origin?[origin[1],origin[0]]:[-51.9,-14.2],zoom:origin?(p.navigationMode?NAVIGATION_ENTRY_ZOOM:11):4,
         minZoom:1,maxZoom:TILE_PROVIDERS[activeStyle].maxZoom,bearing:0,
-        pitch:latest.current.navigationMode?NAVIGATION_START_PITCH:0,maxPitch:65,
+        pitch:0,maxPitch:65,
         // Preserve native pan, pinch zoom and two-finger rotation while exploring.
         // Camera following pauses on explicit gestures and resumes via GPS.
         dragRotate:true,pitchWithRotate:true,touchPitch:true,
@@ -436,7 +439,7 @@ export default function StandaloneNavigationMap(props:InteractiveMapProps & {onU
             fitted=key;
             const snapshot=camera.snapshot();
             // Keep the driver's camera or an explored viewport when a new
-            // itinerary arrives. A first route without GPS can still fit.
+            // itinerary arrives, even before the first live GPS fix.
             if(shouldAutoFitRouteCamera(!!p.navigationMode,
               !!p.userLiveCoords||!!snapshot.position,snapshot.mode==='exploring')){
               if(points.length>1)cameraPort.fitRoute(points,{topLeft:[36,70],

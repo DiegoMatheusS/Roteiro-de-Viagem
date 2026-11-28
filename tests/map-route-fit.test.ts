@@ -57,7 +57,7 @@ test('recalculating a route during navigation never steals camera control',()=>{
   assert.equal(shouldAutoFitRouteCamera(true,true,false),false,'valid GPS already owns the camera');
   assert.equal(shouldAutoFitRouteCamera(true,true,true),false,'manual camera exploration has priority');
   assert.equal(shouldAutoFitRouteCamera(true,false,true),false,'no GPS must not reset manual exploration');
-  assert.equal(shouldAutoFitRouteCamera(true,false,false),true,'initial route fits before the first GPS fix');
+  assert.equal(shouldAutoFitRouteCamera(true,false,false),false,'navigation never fits the whole route while waiting for GPS');
   assert.equal(shouldAutoFitRouteCamera(false,true,true),true,'planning a new itinerary still fits all routes');
   const native=readFileSync(new URL('../src/components/StandaloneNavigationMap.tsx',import.meta.url),'utf8');
   const fallback=readFileSync(new URL('../src/components/InteractiveMap.tsx',import.meta.url),'utf8');

@@ -111,7 +111,7 @@ export function createNavigationCameraSession(camera:CameraPort,onMode:(mode:Cam
         ((!stopped||input.bearingIsDevice===true||input.bearingIsRoad===true)&&input.bearing!==undefined&&input.bearing!==lastBearing);
       if(!exploring){
         if(!lastCameraPoint){
-          camera.firstGpsFix(point);
+          camera.firstGpsFix(point,input.reducedMotion);
           lastCameraPoint=[...point];lastBearing=input.bearing;
           // Establish the close navigation view once. A turn on this same
           // sample must not immediately replace the initial zoom/position.
