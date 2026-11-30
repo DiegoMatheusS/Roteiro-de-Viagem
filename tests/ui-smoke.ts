@@ -75,7 +75,8 @@ const stableGeolocationScript = `(() => {
 await context.addInitScript({ content:stableGeolocationScript });
 const page = await context.newPage();
 const adminBrowser = executablePath ? await chromium.launch({ headless: true, executablePath, args: ['--no-sandbox', '--disable-dev-shm-usage', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] }) : browser;
-const adminContext = await adminBrowser.newContext({ viewport: { width: 1365, height: 900 } });
+const adminGps = { latitude: -22.906846, longitude: -43.172896, accuracy: 4 };
+const adminContext = await adminBrowser.newContext({ viewport: { width: 1365, height: 900 }, permissions: ['geolocation'], geolocation: adminGps });
 const adminPage = await adminContext.newPage();
 adminPage.setDefaultTimeout(15000);
 page.setDefaultTimeout(15000);
@@ -999,6 +1000,45 @@ try {
   await adminPage.getByLabel('Nome', { exact: true }).fill('Restaurante revisado pela administração');
   await adminPage.getByRole('button', { name: 'Salvar cadastro', exact: true }).click();
   await adminPage.getByText('Dados salvos.', { exact: true }).waitFor();
+
+  await adminPage.route('https://tile.openstreetmap.org/**', route => route.fulfill({ contentType: 'image/png', body: blankMapTile }));
+  await adminPage.getByRole('button', { name: 'Adicionar estabelecimento', exact: true }).click();
+  const quickPlace = adminPage.getByRole('form', { name: 'Adicionar estabelecimento', exact: true });
+  await quickPlace.getByRole('status').filter({ hasText: 'Localização pelo GPS' }).waitFor();
+  await quickPlace.getByLabel('Categoria', { exact: true }).selectOption('hotel');
+  await quickPlace.getByLabel('Nome do estabelecimento', { exact: true }).fill('Hotel cadastrado pelo GPS');
+  await quickPlace.getByRole('button', { name: 'Salvar estabelecimento', exact: true }).click();
+  const hotelEditor = adminPage.getByRole('region', { name: 'Editar Hotel cadastrado pelo GPS', exact: true });
+  await hotelEditor.getByRole('button', { name: 'Cadastrar ou atualizar diária', exact: true }).click();
+  const hotel = db.prepare('SELECT id,lat,lng,address FROM stations WHERE name=?').get('Hotel cadastrado pelo GPS')!;
+  assert.deepEqual([hotel.lat, hotel.lng, hotel.address], [adminGps.latitude, adminGps.longitude, '']);
+  await hotelEditor.getByLabel('Valor da diária (R$)', { exact: true }).fill('195,50');
+  await hotelEditor.getByRole('button', { name: 'Publicar diária', exact: true }).click();
+  await hotelEditor.getByRole('status').filter({ hasText: 'Diária publicada.' }).waitFor();
+
+  await quickPlace.getByRole('button', { name: 'Marcar no mapa', exact: true }).click();
+  await quickPlace.getByRole('button', { name: 'Usar centro do mapa', exact: true }).waitFor();
+  const pinMap = quickPlace.getByLabel('Mapa para marcar estabelecimento', { exact: true });
+  await pinMap.locator('.leaflet-tile-loaded').first().waitFor();
+  await pinMap.click({ position: { x: 190, y: 95 } });
+  await quickPlace.getByRole('status').filter({ hasText: 'Ponto marcado no mapa' }).waitFor();
+  await quickPlace.getByLabel('Categoria', { exact: true }).selectOption('inn');
+  await quickPlace.getByLabel('Nome do estabelecimento', { exact: true }).fill('Pousada marcada no mapa');
+  await quickPlace.getByRole('button', { name: 'Salvar estabelecimento', exact: true }).click();
+  await adminPage.getByRole('region', { name: 'Editar Pousada marcada no mapa', exact: true }).waitFor();
+  const inn = db.prepare('SELECT lat,lng,address FROM stations WHERE name=?').get('Pousada marcada no mapa')!;
+  assert.notEqual(inn.lng, adminGps.longitude);
+  assert.equal(inn.address, '');
+
+  const rateUrl = `http://127.0.0.1:3000/api/places/${encodeURIComponent(String(hotel.id))}/nightly-rate`;
+  assert.equal((await page.request.post(rateUrl, { data: { price: 220.75 } })).status(), 201);
+  await adminPage.getByRole('button', { name: 'Solicitações', exact: true }).click();
+  await adminPage.getByRole('button', { name: /^Diárias de hospedagem/ }).click();
+  const lodgingReview = adminPage.locator('article').filter({ hasText: 'Hotel cadastrado pelo GPS' });
+  await lodgingReview.getByRole('button', { name: 'Aprovar diária', exact: true }).click();
+  await adminPage.getByRole('status').filter({ hasText: 'Diária aprovada.' }).waitFor();
+  assert.equal((await (await page.request.get(rateUrl)).json()).rate.price, 220.75);
+
   await page.goto('http://127.0.0.1:3000');
   if(!(await page.getByRole('button',{name:'Abrir menu'}).count())) await page.getByRole('button',{name:'Aba Perfil'}).click();
   await page.getByRole('button', { name: 'Abrir menu' }).click();

@@ -36,6 +36,17 @@ export function initializeDatabase(db:FuelDatabase){
   addColumns('photos', { observed_at: 'TEXT', content_hash: 'TEXT' });
   addColumns('prices', { approved_at: 'TEXT', approved_by: 'TEXT REFERENCES users(id)', supersedes_id: 'TEXT REFERENCES prices(id)' });
   db.exec(`
+    CREATE TABLE IF NOT EXISTS lodging_rates (
+      id TEXT PRIMARY KEY,
+      place_id TEXT NOT NULL REFERENCES stations(id),
+      user_id TEXT NOT NULL REFERENCES users(id),
+      price_cents INTEGER NOT NULL CHECK(price_cents > 0),
+      observed_at TEXT NOT NULL,
+      status TEXT NOT NULL CHECK(status IN ('pending','published','rejected'))
+    );
+    CREATE INDEX IF NOT EXISTS lodging_rates_current ON lodging_rates(place_id,status,observed_at DESC);
+    CREATE INDEX IF NOT EXISTS lodging_rates_queue ON lodging_rates(status,observed_at);
+    CREATE UNIQUE INDEX IF NOT EXISTS lodging_rates_pending ON lodging_rates(place_id,user_id,price_cents) WHERE status='pending';
     CREATE TABLE IF NOT EXISTS road_alerts (
       id TEXT PRIMARY KEY, user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
       kind TEXT NOT NULL CHECK(kind IN (${roadAlertKinds})),

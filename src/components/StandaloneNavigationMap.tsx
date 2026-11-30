@@ -85,7 +85,7 @@ export default function StandaloneNavigationMap(props:InteractiveMapProps & {onU
   const [courseMode,setCourseMode]=useState(Boolean(props.navigationMode));
   const courseModeRef=useRef(courseMode);courseModeRef.current=courseMode;
   const [station,setStation]=useState<{id:string;section:'prices'|'comments';mode?:'view'|'edit'}|null>(null);
-  const [place,setPlace]=useState<Place|null>(null);
+  const [place,setPlace]=useState<{place:Place;editNightlyRate:boolean}|null>(null);
   const [feedbackPlace,setFeedbackPlace]=useState<RoleVectorMarker|null>(null);
   const [toll,setToll]=useState<{id:string;section:'prices'|'comments';place:Place|null}|null>(null);
   const [alert,setAlert]=useState<RoadAlert|null>(null);
@@ -313,7 +313,10 @@ export default function StandaloneNavigationMap(props:InteractiveMapProps & {onU
     const markers=createRoleMaplibreMarkerController(map,{
       onStation:(id,section,mode)=>setStation({id,section,mode}),
       onToll:(id,section,entry)=>setToll({id,section,place:entry}),
-      onPlace:id=>setPlace(data.current.places.find(entry=>entry.id===id)??null),
+      onPlace:(id,mode)=>{
+        const place=data.current.places.find(entry=>entry.id===id);
+        if(place)setPlace({place,editNightlyRate:mode==='edit-nightly-rate'});
+      },
       ...(latest.current.onGoToPlace?{onGoToPlace:(entry:RoleVectorMarker)=>latest.current.onGoToPlace?.({id:entry.id,name:entry.name,coords:entry.coords})}:{}),
       onReport:setFeedbackPlace
     });
@@ -879,7 +882,7 @@ export default function StandaloneNavigationMap(props:InteractiveMapProps & {onU
       </div>}
     </div>}
     {station&&<FuelStationModal key={`${station.id}:${station.section}:${station.mode??'view'}`} stationId={station.id} initialSection={station.section} initialMode={station.mode} onClose={()=>setStation(null)}/>}
-    {place&&<PlaceModal place={place} onClose={()=>setPlace(null)}/>}
+    {place&&<PlaceModal {...place} onClose={()=>setPlace(null)}/>}
     {feedbackPlace&&<PlaceFeedbackModal key={feedbackPlace.id} place={feedbackPlace} onClose={()=>setFeedbackPlace(null)}/>}
     {toll&&selectedToll&&<TollModal key={`${toll.id}:${toll.section}`} toll={selectedToll} vehicleType={props.tollVehicleType||'car'} initialSection={toll.section} onClose={()=>setToll(null)}/>}
     {alert&&<MapRoadAlertDialog alert={alert} marker={alertMarker} busy={checking}

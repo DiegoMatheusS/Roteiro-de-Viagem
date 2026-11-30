@@ -1,9 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { fuelApi } from '../../services/fuelApi';
 import { PLACE_KINDS, TOURIST_PLACE_KINDS, type Place, type PageResult, type PriceHistory } from '../../types/admin';
+import { isLodgingKind } from '../../types/lodgingRates';
+import { LodgingRate } from '../LodgingRate';
 import { PriceEditor } from '../PriceEditor';
 import { buttonClass, inputClass, Pager, History, ConfirmAction } from './shared';
 import { ManualPlaceForm } from './ManualPlaceForm';
+import { QuickPlaceForm } from './QuickPlaceForm';
 import { TollTariffEditor } from './TollTariffEditor';
 
 const groups = [['general', 'Estabelecimentos e serviços'], ['tourist', 'Pontos turísticos'],
@@ -15,7 +18,7 @@ export function PlacesManager({ onChange }: { onChange: () => void }) {
   const [q, setQ] = useState(''), [kind, setKind] = useState(''), [reference, setReference] = useState('');
   const [selected, setSelected] = useState<Place | null>(null), [remove, setRemove] = useState<Place | null>(null);
   const [error, setError] = useState(''), [message, setMessage] = useState(''), [busy, setBusy] = useState(false);
-  const [mode, setMode] = useState<'manual' | 'osm'>('manual');
+  const [mode, setMode] = useState<'quick' | 'manual' | 'osm'>('manual');
   const [group, setGroup] = useState<(typeof groups)[number][0]>('general');
   const touristOnly = group === 'tourist', policeOnly = group === 'police';
   const kinds = placeKindsByLabel.filter(option => policeOnly ? option.id === 'police' :
@@ -29,8 +32,19 @@ export function PlacesManager({ onChange }: { onChange: () => void }) {
   useEffect(() => { load(1).catch(error => setError(error.message)); }, [group]);
   const act = async <T,>(path: string, body: unknown, method = 'POST'): Promise<T> => {
     setBusy(true); setError('');
-    try { const value = await fuelApi<T>(path, { method, body: JSON.stringify(body) }); await load(result.page); onChange(); return value; }
+    try {
+      const value = await fuelApi<T>(path, { method, body: JSON.stringify(body) });
+      await load(result.page).catch(error => setError(error.message));
+      onChange();
+      return value;
+    }
     catch (error) { setError((error as Error).message); throw error; } finally { setBusy(false); }
+  };
+  const savePlace = async (body: unknown) => {
+    setMessage('');
+    const place = await act<Place>('/admin/places', body);
+    setSelected(place);
+    setMessage(place.kind === 'police' ? 'Unidade policial cadastrada e disponível para o SOS.' : 'Local cadastrado e publicado no mapa.');
   };
   return <div className="space-y-5"><h2 className="text-xl font-bold">Cadastro de locais</h2>
     <p className="text-sm text-slate-500">{policeOnly ? 'O SOS consulta as unidades ativas com atendimento ao público.' : 'Gerencie estabelecimentos e atrações turísticas que aparecem no mapa e podem entrar nos roteiros.'}</p>
@@ -41,11 +55,20 @@ export function PlacesManager({ onChange }: { onChange: () => void }) {
       setGroup(id); setQ(''); setKind(''); setReference(''); setSelected(null); setError(''); setMessage(''); setMode('manual');
     }} className={`${buttonClass} ${group === id ? 'bg-emerald-700 text-white' : 'bg-white'}`}>{label}</button>)}</nav>
     {error && <p role="alert" className="bg-rose-50 text-rose-700 p-3 rounded-xl text-sm">{error}</p>}{message && <p role="status" className="bg-emerald-50 text-emerald-800 p-3 rounded-xl text-sm">{message}</p>}
-    <div className="flex flex-wrap gap-2"><button type="button" aria-pressed={mode === 'manual'} onClick={() => setMode('manual')} className={`${buttonClass} ${mode === 'manual' ? 'bg-slate-800 text-white' : 'bg-white'}`}>Cadastro manual</button><button type="button" aria-pressed={mode === 'osm'} onClick={() => setMode('osm')} className={`${buttonClass} ${mode === 'osm' ? 'bg-slate-800 text-white' : 'bg-white'}`}>Importar do OpenStreetMap</button></div>
-    {mode === 'manual' ? <ManualPlaceForm key={group} kinds={kinds}
+    <div className="flex flex-wrap gap-2">
+      <button type="button" disabled={busy} aria-pressed={mode === 'quick'} onClick={() => setMode('quick')}
+        className={`${buttonClass} ${mode === 'quick' ? 'bg-emerald-700 text-white' : 'bg-emerald-50 text-emerald-800'}`}>Adicionar estabelecimento</button>
+      <button type="button" disabled={busy} aria-pressed={mode === 'manual'} onClick={() => setMode('manual')}
+        className={`${buttonClass} ${mode === 'manual' ? 'bg-slate-800 text-white' : 'bg-white'}`}>Cadastro manual</button>
+      <button type="button" disabled={busy} aria-pressed={mode === 'osm'} onClick={() => setMode('osm')}
+        className={`${buttonClass} ${mode === 'osm' ? 'bg-slate-800 text-white' : 'bg-white'}`}>Importar do OpenStreetMap</button>
+    </div>
+    {mode === 'quick' && <QuickPlaceForm key={group} kinds={kinds} busy={busy} onSave={savePlace} />}
+    {mode === 'manual' && <ManualPlaceForm key={group} kinds={kinds}
       initialKind={policeOnly ? 'police' : touristOnly ? 'waterfall' : 'fuel'}
       heading={policeOnly ? 'Cadastrar unidade policial' : touristOnly ? 'Cadastrar ponto turístico' : 'Cadastrar local'}
-      busy={busy} onSave={async body => { const place = await act<Place>('/admin/places', body); setSelected(place); setMessage(place.kind === 'police' ? 'Unidade policial cadastrada e disponível para o SOS.' : 'Local cadastrado e publicado no mapa.'); }} /> : <form className="bg-white rounded-2xl border p-5 space-y-3" onSubmit={async event => { event.preventDefault(); try { const place = await act<Place>('/admin/places', { reference, expectedKind: policeOnly ? 'police' : undefined }); setReference(''); setSelected(place); setMessage(place.kind === 'police' ? 'Unidade policial cadastrada e disponível para o SOS.' : 'Estabelecimento verificado no mapa e cadastrado.'); } catch {} }}>
+      busy={busy} onSave={savePlace} />}
+    {mode === 'osm' && <form className="bg-white rounded-2xl border p-5 space-y-3" onSubmit={async event => { event.preventDefault(); try { const place = await act<Place>('/admin/places', { reference, expectedKind: policeOnly ? 'police' : undefined }); setReference(''); setSelected(place); setMessage(place.kind === 'police' ? 'Unidade policial cadastrada e disponível para o SOS.' : 'Estabelecimento verificado no mapa e cadastrado.'); } catch {} }}>
       <h3 className="font-bold">{policeOnly ? 'Importar unidade policial do OpenStreetMap' : 'Adicionar local real do OpenStreetMap'}</h3><label className="block text-xs font-semibold">{policeOnly ? 'Link da unidade policial no OpenStreetMap' : 'Link do estabelecimento no OpenStreetMap'}<input required value={reference} maxLength={300} onChange={e => setReference(e.target.value)} placeholder="https://www.openstreetmap.org/node/..." className={`${inputClass} mt-1`} /></label>
       <p className="text-xs text-slate-500">Abra o ponto no <a href="https://www.openstreetmap.org" target="_blank" rel="noopener noreferrer" className="underline text-emerald-700">OpenStreetMap</a> e copie seu link. O cadastro verifica a existência e a localização.</p><button disabled={busy} className={`${buttonClass} bg-emerald-600 border-emerald-600 text-white`}>Verificar e cadastrar</button>
     </form>}
@@ -77,5 +100,6 @@ function PlaceEditor({ place, busy, onSave, onPrice, onClose, onChange }: { plac
     </form>
     {place.kind === 'fuel' && <><History items={history} />{place.active && <details className="border-t pt-4"><summary className="cursor-pointer font-bold text-sm">Atualizar ou corrigir preços</summary><div className="mt-3"><PriceEditor busy={busy} onSubmit={async (prices, date) => { await onPrice(prices, date); await loadHistory(); setMessage('Preços publicados.'); }} /></div></details>}</>}
     {place.kind === 'toll' && place.active && <TollTariffEditor placeId={place.id} onChange={onChange} />}
+    {isLodgingKind(place.kind) && place.active && <LodgingRate placeId={place.id} admin />}
   </section>;
 }

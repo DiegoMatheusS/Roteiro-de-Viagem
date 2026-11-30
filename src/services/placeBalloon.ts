@@ -4,14 +4,15 @@ import type {PlaceRatingSummary} from '../types/placeFeedback';
 import type {RoleVectorMarker} from './vectorPlaceData';
 import {fuelApi} from './fuelApi';
 import {PLACE_KINDS} from '../types/admin';
+import {isLodgingKind,type LodgingRate} from '../types/lodgingRates';
 import {placeIconKind} from './placeIconKind';
-import {fuelBalloonRows} from './mapPriceLabels';
+import {fuelBalloonRows,nightlyRateLabel} from './mapPriceLabels';
 import '../role-place-balloon.css';
 
 export interface RoleMarkerActions {
   onStation:(id:string,section:'prices'|'comments',mode?:'view'|'edit')=>void;
   onToll:(id:string,section:'prices'|'comments',place:Place|null)=>void;
-  onPlace:(id:string)=>void;
+  onPlace:(id:string,mode?:'edit-nightly-rate')=>void;
   onGoToPlace?:(place:RoleVectorMarker)=>void;
   onReport:(entry:RoleVectorMarker)=>void;
 }
@@ -49,6 +50,7 @@ export function createPlaceBalloon(entry:RoleVectorMarker,actions:RoleMarkerActi
   const element=document.createElement('section');element.className='role-place-balloon';
   element.setAttribute('aria-label',`Detalhes de ${entry.name}`);
   const catalogAddress=entry.kind==='place'?entry.catalogAddress:undefined;
+  const lodging=entry.kind==='place'&&catalogAddress===undefined&&isLodgingKind(entry.category);
   // O título é informativo: tocar no nome não abre modais nem altera a navegação.
   const heading=document.createElement('h3');heading.className='role-place-balloon-name';
   heading.textContent=entry.name;
@@ -77,6 +79,13 @@ export function createPlaceBalloon(entry:RoleVectorMarker,actions:RoleMarkerActi
     const category=document.createElement('p');category.className='role-place-balloon-category';
     category.textContent=entry.kind==='toll'?(entry.priceLabel||'Tarifa não informada'):
       catalogAddress||PLACE_KINDS.find(kind=>kind.id===placeIconKind(entry.category,entry.name))?.label||'Estabelecimento';element.append(category);
+    if(lodging){
+      category.textContent='Carregando diária…';
+      void fuelApi<{rate:LodgingRate|null}>(`/places/${encodeURIComponent(entry.id)}/nightly-rate`,{signal:abort.signal})
+        .then(({rate})=>{
+          if(!disposed)category.textContent=rate?`Diária · ${nightlyRateLabel(rate.price)}`:'Diária não informada';
+        }).catch(()=>{if(!disposed)category.textContent='Diária indisponível';});
+    }
   }
   if(catalogAddress===undefined){
     const rating=document.createElement('div');
@@ -99,12 +108,13 @@ export function createPlaceBalloon(entry:RoleVectorMarker,actions:RoleMarkerActi
     go.addEventListener('click',()=>{close();actions.onGoToPlace?.(entry);});
     footer.append(go);
   }
-  if(entry.kind==='fuel'||entry.kind==='toll'){
+  if(entry.kind==='fuel'||entry.kind==='toll'||lodging){
     const contribute=document.createElement('button');contribute.type='button';
     contribute.className='role-place-balloon-contribute';
-    contribute.textContent=entry.kind==='fuel'?'Indicar preço':'Indicar tarifa';
+    contribute.textContent=entry.kind==='fuel'?'Indicar preço':entry.kind==='toll'?'Indicar tarifa':'Indicar diária';
     contribute.addEventListener('click',()=>{close();if(entry.kind==='fuel')actions.onStation(entry.id,'prices','edit');
-      else actions.onToll(entry.id,'prices',entry.place);});
+      else if(entry.kind==='toll')actions.onToll(entry.id,'prices',entry.place);
+      else actions.onPlace(entry.id,'edit-nightly-rate');});
     footer.append(contribute);
   }
   if(catalogAddress===undefined){

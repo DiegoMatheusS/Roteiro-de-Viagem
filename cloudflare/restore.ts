@@ -11,7 +11,7 @@ export const restoreTables = [
   'locations', 'geocoding_queries', 'user_saved_locations', 'user_route_cache',
   'shared_routes', 'traveler_states', 'photo_uploads', 'user_address_history',
   'convoys', 'convoy_members', 'toll_places', 'toll_entries', 'place_photo_cache',
-  'radar_cameras', 'radar_sync', 'address_index',
+  'radar_cameras', 'radar_sync', 'address_index', 'lodging_rates',
 ] as const;
 
 const radarTables = new Set<string>(['radar_cameras', 'radar_sync']);
@@ -42,7 +42,7 @@ export async function restoreFromR2(db: FuelDatabase, bucket: R2Bucket, key: str
   if (!object || object.size > maxBackupBytes) throw new Error('Arquivo de restauração ausente ou acima do limite.');
   const backup = await object.json<{format?: unknown; tables?: unknown}>();
   if (!backup || backup.format !== 'ruavo-sqlite-v1' || !Array.isArray(backup.tables) ||
-    backup.tables.length !== restoreTables.length)
+    ![restoreTables.length, restoreTables.length - 1].includes(backup.tables.length))
     throw new Error('Formato de restauração incompatível.');
   const tables = backup.tables;
 
@@ -56,6 +56,7 @@ export async function restoreFromR2(db: FuelDatabase, bucket: R2Bucket, key: str
     const keepCurrentRadars = Boolean(db.prepare('SELECT 1 FROM radar_cameras LIMIT 1').get());
     db.exec('PRAGMA defer_foreign_keys = ON');
     for (const [i, name] of restoreTables.entries()) {
+      if (name === 'lodging_rates' && i === tables.length) continue; // Backups made before nightly rates.
       const table = tables[i] as {name?: unknown; columns?: unknown; rows?: unknown} | null;
       if (!table || table.name !== name || !Array.isArray(table.columns) || !Array.isArray(table.rows))
         throw new Error(`Tabela ausente ou inválida no backup: ${name}.`);

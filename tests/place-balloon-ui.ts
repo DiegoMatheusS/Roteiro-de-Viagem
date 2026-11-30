@@ -21,7 +21,7 @@ try{
     await page.route(/^https:\/\//,route=>route.request().resourceType()==='image'?route.fulfill({body:tile,contentType:'image/png'}):route.abort());
     await page.route('https://tiles.openfreemap.org/**',route=>route.fulfill({json:{version:8,sources:{},layers:[{id:'background',type:'background',paint:{'background-color':'#eaf0ef'}}]}}));
     await page.route('https://*.tile.openstreetmap.org/**',route=>route.fulfill({body:tile,contentType:'image/png'}));
-    let submitted:any=null,attempts=0;
+    let submitted:any=null,attempts=0,nightlySubmission:unknown;
     await page.route('**/api/**',async route=>{
       const path=new URL(route.request().url()).pathname;
       if(path==='/api/auth/me')return route.fulfill({json:{user:{id:'balloon-user',displayName:'Teste',role:'user'}}});
@@ -29,8 +29,16 @@ try{
       if(path==='/api/places/search')return route.fulfill({json:{places:[base,
         {...base,id:'balloon-park',kind:'park',name:'Parque das árvores',lat:-23.5493,lng:-46.63},
         {...base,id:'balloon-theatre',kind:'theatre',name:'Teatro das máscaras',lat:-23.54985,lng:-46.63},
+        {...base,id:'balloon-hotel',kind:'hotel',name:'Hotel da viagem',lat:-23.55035,lng:theme==='light'?-46.6291:-46.62978},
         {...base,id:'balloon-square',kind:'square',name:'Praça da gangorra',lat:-23.5503,lng:-46.6306}]}});
       if(path==='/api/stations/balloon-fuel')return route.fulfill({json:{...base,prices:[price('gasolina_comum',5.899),price('etanol',3.799),price('diesel_s10',6.199)]}});
+      if(path==='/api/places/balloon-hotel/nightly-rate'){
+        if(route.request().method()==='POST'){
+          nightlySubmission=route.request().postDataJSON();
+          return route.fulfill({status:201,json:{message:'Diária enviada para revisão.'}});
+        }
+        return route.fulfill({json:{rate:{price:210.50,observedAt:'2026-11-29T15:00:00Z'}}});
+      }
       if(path.endsWith('/feedback')){
         if(route.request().method()==='POST'){
           submitted=route.request().postDataJSON();attempts++;
@@ -124,9 +132,20 @@ try{
     await pin.press('Enter');await balloon.waitFor();
     assert.equal(await page.evaluate(()=>{const event=new Event('rdv:close-overlay',{cancelable:true});window.dispatchEvent(event);return event.defaultPrevented;}),true);
     await balloon.waitFor({state:'hidden'});
+    await page.getByRole('button',{name:'Ver Hotel da viagem',exact:true}).press('Enter');
+    const hotelBalloon=page.getByRole('region',{name:'Detalhes de Hotel da viagem'});
+    await hotelBalloon.getByText(/R\$\s*210,50 por noite/).waitFor();
+    await hotelBalloon.getByRole('button',{name:'Indicar diária',exact:true}).click();
+    const hotel=page.getByRole('dialog',{name:'Estabelecimento',exact:true});
+    await hotel.getByLabel('Valor da diária (R$)',{exact:true}).fill('1.250,75');
+    await hotel.getByRole('button',{name:'Enviar para revisão',exact:true}).click();
+    await hotel.getByRole('status').filter({hasText:'Diária enviada para revisão.'}).waitFor();
+    await hotel.getByText(/R\$\s*210,50 por noite/).waitFor();
+    assert.deepEqual(nightlySubmission,{price:1250.75});
+    await hotel.getByRole('button',{name:'Fechar estabelecimento'}).click();
     assert.deepEqual(errors,[]);await page.close();
   }
-  console.log('Place balloons: fuel prices, rating stars, anchored tail, category icons, price editor and idempotent feedback passed in both engines and themes.');
+  console.log('Place balloons: fuel prices, hotel rates, rating stars, anchored tail, category icons, price editor and idempotent feedback passed in both engines and themes.');
 }catch(error){
   for(const context of browser.contexts())for(const page of context.pages()){
     console.error(await page.evaluate(()=>document.body.innerText.slice(0,1400)).catch(()=>''));
