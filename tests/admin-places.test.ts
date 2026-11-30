@@ -53,6 +53,82 @@ test('cadastro manual rejeita categoria, coordenadas e site inválidos', async (
   } finally { await f.close(); }
 });
 
+test('cadastro rápido usa o ponto do GPS ou do mapa sem exigir endereço', async () => {
+  const f = await fixture();
+  try {
+    const gps = { name: 'Hotel da Avenida', kind: 'hotel', lat: -23.55, lng: -46.63, positionSource: 'gps' };
+    const pin = { name: 'Padaria do Bairro', kind: 'other', lat: -23.556, lng: -46.636, positionSource: 'map' };
+    for (const draft of [gps, pin]) {
+      const created = await f.call('/admin/places', draft, f.cookie);
+      assert.equal(created.status, 201, JSON.stringify(created.body));
+      assert.equal(created.body.name, draft.name);
+      assert.equal(created.body.kind, draft.kind);
+      assert.deepEqual([created.body.lat, created.body.lng], [draft.lat, draft.lng]);
+      assert.equal(created.body.address, '');
+      assert.match(created.body.sourceUrl, /mlat=-23\.55/);
+    }
+    assert.equal((await f.call('/admin/places', gps, f.cookie)).status, 409);
+    assert.equal((await f.call('/admin/places', { ...pin, lat: null }, f.cookie)).status, 400);
+    const found = await f.call('/places/search', { points: [[gps.lat, gps.lng]] });
+    assert.deepEqual(found.body.places.map((place: any) => place.name).sort(), [gps.name, pin.name]);
+  } finally { await f.close(); }
+});
+
+test('diárias de hospedagem passam por revisão e preservam a cotação mais recente', async () => {
+  const f = await fixture();
+  try {
+    const hotel = (await f.call('/admin/places', { ...draft, kind: 'hotel' }, f.cookie)).body;
+    const inn = (await f.call('/admin/places', { ...draft, kind: 'inn' }, f.cookie)).body;
+    const fuel = (await f.call('/admin/places', draft, f.cookie)).body;
+    const traveler = await f.call('/auth/register', {
+      email: 'lodging@example.test', displayName: 'Viajante', password: 'test-password-long-123'
+    });
+    const placePath = `/places/${encodeURIComponent(hotel.id)}`;
+    const ratePath = `${placePath}/nightly-rate`;
+    const pending = () => f.call('/admin/lodging-rates', undefined, f.cookie);
+    const review = (id: string, action: string) => f.call(`/admin/lodging-rates/${id}/review`, { action }, f.cookie);
+    const contribute = (price: unknown) => f.call(ratePath, { price }, traveler.cookie);
+
+    assert.deepEqual((await f.call(ratePath)).body, { rate: null });
+    assert.equal((await f.call(ratePath, { price: 321.79 })).status, 401);
+    assert.equal((await f.call(`/places/${encodeURIComponent(fuel.id)}/nightly-rate`)).status, 404);
+    assert.equal((await f.call(`/admin${ratePath}`, { price: 321.79 }, traveler.cookie)).status, 403);
+    for (const price of [0, -1, '320', 321.799]) assert.equal((await contribute(price)).status, 400);
+
+    assert.equal((await contribute(321.79)).status, 201);
+    assert.equal((await contribute(321.79)).status, 201);
+    assert.deepEqual((await f.call(ratePath)).body, { rate: null });
+    assert.equal((await f.call('/admin/summary', undefined, f.cookie)).body.lodgingRates, 1);
+    const first = (await pending()).body.items;
+    assert.equal(first.length, 1);
+    assert.equal(first[0].price, 321.79);
+    assert.equal((await review(first[0].id, 'approve')).status, 200);
+    assert.deepEqual((await f.call(ratePath)).body, {
+      rate: { price: 321.79, observedAt: first[0].observedAt }
+    });
+
+    assert.equal((await contribute(500)).status, 201);
+    const rejected = (await pending()).body.items[0];
+    assert.equal((await review(rejected.id, 'reject')).status, 200);
+    assert.equal((await review(rejected.id, 'approve')).status, 404);
+    assert.equal((await f.call(ratePath)).body.rate.price, 321.79);
+
+    assert.equal((await contribute(330)).status, 201);
+    const older = (await pending()).body.items[0];
+    assert.equal((await f.call(`/admin${ratePath}`, { price: 425.75 }, f.cookie)).status, 201);
+    assert.equal((await review(older.id, 'approve')).status, 200);
+    assert.equal((await f.call(ratePath)).body.rate.price, 425.75);
+    assert.equal((await pending()).body.total, 0);
+    assert.equal((await f.call('/admin/summary', undefined, f.cookie)).body.prices, 0);
+
+    const innPath = `/places/${encodeURIComponent(inn.id)}/nightly-rate`;
+    assert.equal((await f.call(`/admin${innPath}`, { price: 150 }, f.cookie)).status, 201);
+    assert.equal((await f.call(innPath)).body.rate.price, 150);
+    assert.equal((await f.call(`/admin${placePath}`, { confirmed: true }, f.cookie, 'DELETE')).status, 200);
+    assert.equal((await f.call(ratePath)).status, 404);
+  } finally { await f.close(); }
+});
+
 test('SOS usa somente cadastros policiais ativos, mesmo com mapa externo disponível', async () => {
   const manual = { ...draft, kind: 'police', name: 'Delegacia da Vila', lat: -23.542, lng: -46.66 };
   const imported = { type: 'node', id: 8901, lat: -23.55, lon: -46.66,

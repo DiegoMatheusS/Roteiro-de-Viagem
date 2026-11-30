@@ -7,6 +7,7 @@ import { lookupMapPlace, validateCoordinates, nearbyPlaceRows, viewportPlaceRows
 import { distanceBetweenKm } from '../src/services/gpsTracking';
 import { validatePriceDraft } from '../src/services/fuelPriceRules';
 import { PLACE_KINDS, TOURIST_PLACE_KINDS, type Place, type PriceHistory } from '../src/types/admin';
+import { isLodgingKind, type LodgingRate } from '../src/types/lodgingRates';
 
 const pageArgs = (req: Request) => {
   const page = Number(req.query.page || 1);
@@ -27,6 +28,18 @@ const websiteUrl = (value: unknown) => {
 };
 const placeDto = (row: any): Place => ({ id: row.id, name: row.name, kind: row.kind, lat: row.lat, lng: row.lng, address: row.address,
   sourceUrl: row.source_url, description: row.description, website: row.website, phone: row.phone, active: Boolean(row.active), managed:Boolean(row.managed), openingHours: row.opening_hours || undefined });
+const pendingLodgingRates = `FROM lodging_rates r JOIN stations s ON s.id=r.place_id JOIN users u ON u.id=r.user_id
+  WHERE r.status='pending' AND s.active=1 AND s.kind IN ('hotel','inn')`;
+
+function nightlyRateCents(value: unknown): number {
+  const cents = typeof value === 'number' ? value * 100 : NaN;
+  const rounded = Math.round(cents);
+  if (!Number.isSafeInteger(rounded) || rounded <= 0 || Math.abs(cents - rounded) > 0.000001) {
+    throw new ApiError('Informe uma diária maior que zero, com até duas casas decimais.');
+  }
+  return rounded;
+}
+
 export function priceHistory(db: FuelDatabase, stationId: string): PriceHistory[] {
   return (db.prepare(`SELECT p.id,p.fuel_type,p.custom_label,p.price,p.observed_at,p.approved_at,p.status,u.display_name AS contributor,a.display_name AS reviewer
     FROM prices p JOIN users u ON u.id=p.user_id LEFT JOIN users a ON a.id=p.approved_by WHERE p.station_id=? ORDER BY p.created_at DESC,p.rowid DESC LIMIT 30`).all(stationId) as any[])
@@ -48,6 +61,9 @@ export function registerAdminRoutes(app: Express, options: { db: FuelDatabase; m
     if (!row || fuelOnly && row.kind !== 'fuel') throw new ApiError('Estabelecimento não encontrado.', 404);
     return row;
   };
+  const requireLodging = (id: string) => {
+    if (!isLodgingKind(activePlace(id).kind)) throw new ApiError('Hospedagem não encontrada.', 404);
+  };
   const pageResult = (req: Request, select: string, count: string, params: any[] = []) => {
     const { page, size, offset } = pageArgs(req);
     return { items: db.prepare(`${select} LIMIT ? OFFSET ?`).all(...params, size, offset), total: (db.prepare(count).get(...params) as any).count, page, pageSize: size };
@@ -68,6 +84,22 @@ export function registerAdminRoutes(app: Express, options: { db: FuelDatabase; m
     res.json({ places });
   });
   app.get('/api/places/:id', (req, res) => res.json(placeDto(activePlace(req.params.id))));
+  app.get('/api/places/:id/nightly-rate', (req, res) => {
+    requireLodging(req.params.id);
+    const rate = db.prepare(`SELECT price_cents / 100.0 AS price, observed_at AS observedAt
+      FROM lodging_rates WHERE place_id=? AND status='published' ORDER BY observed_at DESC,rowid DESC LIMIT 1`)
+      .get(req.params.id) as LodgingRate | undefined;
+    res.json({ rate: rate ?? null });
+  });
+  app.post('/api/places/:id/nightly-rate', auth, (req, res) => {
+    requireLodging(req.params.id);
+    const cents = nightlyRateCents(req.body.price);
+    limit(`lodging-rates:${user(res).id}`, 10, 600000);
+    db.prepare(`INSERT INTO lodging_rates(id,place_id,user_id,price_cents,observed_at,status)
+      VALUES(?,?,?,?,?,'pending') ON CONFLICT(place_id,user_id,price_cents) WHERE status='pending' DO NOTHING`)
+      .run(randomUUID(), req.params.id, user(res).id, cents, now());
+    res.status(201).json({ message: 'Diária enviada para revisão.' });
+  });
   app.get('/api/places/:id/comments', (req, res) => {
     activePlace(req.params.id);
     const params = [req.params.id, user(res)?.id || ''];
@@ -97,6 +129,7 @@ export function registerAdminRoutes(app: Express, options: { db: FuelDatabase; m
   app.get('/api/admin/summary', (_req, res) => {
     const count = (sql: string) => (db.prepare(sql).get() as any).count;
     res.json({ tolls: count("SELECT COUNT(*) AS count FROM toll_entries WHERE status='pending'"), photos: count("SELECT COUNT(*) AS count FROM photos ph JOIN stations s ON s.id=ph.station_id WHERE ph.status='pending' AND s.active=1"),
+      lodgingRates: count(`SELECT COUNT(*) AS count ${pendingLodgingRates}`),
       prices: count("SELECT COUNT(*) AS count FROM prices p JOIN stations s ON s.id=p.station_id WHERE p.status='pending_review' AND s.active=1"), places: count('SELECT COUNT(*) AS count FROM stations WHERE active=1'), users: count('SELECT COUNT(*) AS count FROM users WHERE deleted_at IS NULL'),
       comments: count("SELECT COUNT(*) AS count FROM comments WHERE status='pending'"), reports: count("SELECT COUNT(*) AS count FROM reports WHERE status='open'"),
       roadAlerts: count("SELECT COUNT(*) AS count FROM road_alerts WHERE status='pending' AND expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now')") });
@@ -112,6 +145,20 @@ export function registerAdminRoutes(app: Express, options: { db: FuelDatabase; m
     `SELECT p.id,p.station_id AS stationId,s.name AS stationName,s.address,p.fuel_type AS fuelType,p.custom_label AS customLabel,p.price,p.observed_at AS observedAt,p.photo_id AS photoId,p.status,u.display_name AS contributor
     FROM prices p JOIN stations s ON s.id=p.station_id JOIN users u ON u.id=p.user_id WHERE p.status='pending_review' AND s.active=1 ORDER BY p.created_at DESC,p.rowid DESC`,
     "SELECT COUNT(*) AS count FROM prices p JOIN stations s ON s.id=p.station_id WHERE p.status='pending_review' AND s.active=1")));
+  app.get('/api/admin/lodging-rates', (req, res) => res.json(pageResult(req,
+    `SELECT r.id,s.name AS placeName,u.display_name AS contributor,r.price_cents / 100.0 AS price,r.observed_at AS observedAt
+     ${pendingLodgingRates} ORDER BY r.observed_at ASC,r.rowid ASC`, `SELECT COUNT(*) AS count ${pendingLodgingRates}`)));
+  app.post('/api/admin/lodging-rates/:id/review', (req, res) => {
+    const { action } = req.body;
+    if (action !== 'approve' && action !== 'reject') throw new ApiError('Escolha uma ação válida.');
+    transaction(() => {
+      const result = db.prepare(`UPDATE lodging_rates SET status=? WHERE id IN (SELECT r.id ${pendingLodgingRates} AND r.id=?)`)
+        .run(action === 'approve' ? 'published' : 'rejected', req.params.id);
+      if (!result.changes) throw new ApiError('Diária pendente não encontrada.', 404);
+      audit(user(res).id, 'lodging_rates', req.params.id, action);
+    });
+    res.json({ message: action === 'approve' ? 'Diária aprovada.' : 'Diária rejeitada.' });
+  });
   app.get('/api/admin/places', (req, res) => {
     const q = text(String(req.query.q || ''), 100);
     const kind = String(req.query.kind || '');
@@ -136,7 +183,11 @@ export function registerAdminRoutes(app: Express, options: { db: FuelDatabase; m
     } else {
       if (!PLACE_KINDS.some(kind => kind.id === req.body.kind)) throw new ApiError('Escolha uma categoria válida.');
       const [[lat, lng]] = validate(() => validateCoordinates([[req.body.lat, req.body.lng]]));
-      const name = text(req.body.name, 150, true), address = text(req.body.address, 250, true);
+      const { positionSource } = req.body;
+      const positioned = positionSource === 'gps' || positionSource === 'map';
+      if (positionSource !== undefined && !positioned) throw new ApiError('Escolha uma localização válida.');
+      const name = text(req.body.name, 150, true);
+      const address = text(req.body.address ?? (positioned ? '' : undefined), 250, !positioned);
       place = { id: `admin:${randomUUID()}`, name, kind: req.body.kind, lat, lng, address,
         description: text(req.body.description || '', 1000), website: websiteUrl(req.body.website), phone: text(req.body.phone || '', 50),
         openingHours: text(req.body.openingHours || '', 200) || undefined, active: true,
@@ -184,6 +235,16 @@ export function registerAdminRoutes(app: Express, options: { db: FuelDatabase; m
   app.get('/api/admin/places/:id/history', (req, res) => {
     if (!db.prepare('SELECT id FROM stations WHERE id=?').get(req.params.id)) throw new ApiError('Estabelecimento não encontrado.', 404);
     res.json({ items: priceHistory(db, req.params.id) });
+  });
+  app.post('/api/admin/places/:id/nightly-rate', (req, res) => {
+    const cents = nightlyRateCents(req.body.price), observedAt = now(), id = randomUUID();
+    transaction(() => {
+      requireLodging(req.params.id);
+      db.prepare(`INSERT INTO lodging_rates(id,place_id,user_id,price_cents,observed_at,status) VALUES(?,?,?,?,?,'published')`)
+        .run(id, req.params.id, user(res).id, cents, observedAt);
+      audit(user(res).id, 'lodging_rates', id, 'approve_and_publish');
+    });
+    res.status(201).json({ message: 'Diária publicada.', rate: { price: cents / 100, observedAt } });
   });
   app.post('/api/admin/places/:id/tariffs', (req, res) => {
     const place = activePlace(req.params.id);
@@ -260,6 +321,7 @@ export function registerAdminRoutes(app: Express, options: { db: FuelDatabase; m
         db.prepare('DELETE FROM photos WHERE user_id=?').run(account.id);
         db.prepare('DELETE FROM votes WHERE user_id=?').run(account.id);
         db.prepare("UPDATE prices SET status='rejected' WHERE user_id=? AND status='pending_review'").run(account.id);
+        db.prepare("UPDATE lodging_rates SET status='rejected' WHERE user_id=? AND status='pending'").run(account.id);
         db.prepare("UPDATE comments SET body='',status='removed' WHERE user_id=?").run(account.id);
         db.prepare("UPDATE reports SET details='' WHERE user_id=?").run(account.id);
         db.prepare("UPDATE users SET email=?,display_name='Usuário excluído',password_hash='',role='user',deleted_at=?,blocked_at=? WHERE id=?").run(`${account.id}@deleted.invalid`, now(), now(), account.id);

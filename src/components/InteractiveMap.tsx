@@ -311,7 +311,11 @@ const HybridInteractiveMap: React.FC<InteractiveMapProps & {resumeViewport?:MapF
   const openToll = (id: string, section: 'prices' | 'comments' = 'prices', place: Place | null = null) => { setTollSection(section); setCatalogToll(place); setSelectedTollId(id); };
   const [selectedTollId,setSelectedTollId]=useState<string|null>(null);
   const selectedToll: RouteToll | undefined = tolls.find(t => t.id === selectedTollId) || (catalogToll && selectedTollId === catalogToll.id ? { id: catalogToll.id, name: catalogToll.name, coords: [catalogToll.lat, catalogToll.lng], sourceUrl: catalogToll.sourceUrl, passages: 1, price: null } : undefined);
-  const [selectedPlace, setSelectedPlace] = useState<Place | null>(null);
+  const [selectedPlace, setSelectedPlace] = useState<{ place: Place; editNightlyRate: boolean } | null>(null);
+  const openPlace: RoleMarkerActions['onPlace'] = (id, mode) => {
+    const place = places.find(item => item.id === id);
+    if (place) setSelectedPlace({ place, editNightlyRate: mode === 'edit-nightly-rate' });
+  };
   const [feedbackPlace,setFeedbackPlace]=useState<RoleVectorMarker|null>(null);
   // Keep the current data/actions available to async MapLibre initialization.
   // Changing one confirmed fuel price must not rebuild every other pin.
@@ -323,14 +327,14 @@ const HybridInteractiveMap: React.FC<InteractiveMapProps & {resumeViewport?:MapF
   const vectorPlaceActionsRef=useRef<RoleMarkerActions>({
     onStation:(id,section,mode)=>openStation(id,section,mode),
     onToll:(id,section,place)=>openToll(id,section,place),
-    onPlace:(id)=>{const place=places.find(item=>item.id===id);if(place)setSelectedPlace(place);},
+    onPlace:openPlace,
     onGoToPlace: onGoToPlace ? entry=>onGoToPlace({id:entry.id,name:entry.name,coords:entry.coords}) : undefined,
     onReport:setFeedbackPlace
   });
   vectorPlaceActionsRef.current={
     onStation:(id,section,mode)=>openStation(id,section,mode),
     onToll:(id,section,place)=>openToll(id,section,place),
-    onPlace:(id)=>{const place=places.find(item=>item.id===id);if(place)setSelectedPlace(place);},
+    onPlace:openPlace,
     onGoToPlace: onGoToPlace ? entry=>onGoToPlace({id:entry.id,name:entry.name,coords:entry.coords}) : undefined,
     onReport:setFeedbackPlace
   };
@@ -638,7 +642,7 @@ const HybridInteractiveMap: React.FC<InteractiveMapProps & {resumeViewport?:MapF
     const controller=createLeafletPlaceMarkerController(map,{
       onStation:(id,section,mode)=>vectorPlaceActionsRef.current.onStation(id,section,mode),
       onToll:(id,section,place)=>vectorPlaceActionsRef.current.onToll(id,section,place),
-      onPlace:id=>vectorPlaceActionsRef.current.onPlace(id),
+      onPlace:(id,mode)=>vectorPlaceActionsRef.current.onPlace(id,mode),
       ...(onGoToPlace?{onGoToPlace:(entry:RoleVectorMarker)=>vectorPlaceActionsRef.current.onGoToPlace?.(entry)}:{}),
       onReport:entry=>vectorPlaceActionsRef.current.onReport(entry)
     });
@@ -666,7 +670,7 @@ const HybridInteractiveMap: React.FC<InteractiveMapProps & {resumeViewport?:MapF
         controller=createRoleMaplibreMarkerController(gl,{
           onStation:(id,section,mode)=>vectorPlaceActionsRef.current.onStation(id,section,mode),
           onToll:(id,section,place)=>vectorPlaceActionsRef.current.onToll(id,section,place),
-          onPlace:id=>vectorPlaceActionsRef.current.onPlace(id),
+          onPlace:(id,mode)=>vectorPlaceActionsRef.current.onPlace(id,mode),
       ...(onGoToPlace?{onGoToPlace:(entry:RoleVectorMarker)=>vectorPlaceActionsRef.current.onGoToPlace?.(entry)}:{}),
           onReport:entry=>vectorPlaceActionsRef.current.onReport(entry)
         },()=>mapInstanceRef.current?.getZoom()??gl.getZoom(),
@@ -1714,7 +1718,7 @@ const HybridInteractiveMap: React.FC<InteractiveMapProps & {resumeViewport?:MapF
         }}/>
       {/* Postos são opcionais: falha na consulta não bloqueia a navegação nem cria avisos repetidos. */}
       {selectedToll && <TollModal key={`${selectedToll.id}:${tollSection}`} toll={selectedToll} vehicleType={tollVehicleType || 'car'} initialSection={tollSection} onClose={() => { setSelectedTollId(null); setCatalogToll(null); }} />}
-      {selectedPlace && <PlaceModal place={selectedPlace} onClose={() => setSelectedPlace(null)} />}
+      {selectedPlace && <PlaceModal {...selectedPlace} onClose={() => setSelectedPlace(null)} />}
       {feedbackPlace&&<PlaceFeedbackModal key={feedbackPlace.id} place={feedbackPlace} onClose={()=>setFeedbackPlace(null)}/>}
       {selectedStation && <FuelStationModal key={`${selectedStation}:${stationSection}:${stationMode}`} stationId={selectedStation} initialSection={stationSection} initialMode={stationMode} onClose={() => setSelectedStation(null)} />}
 

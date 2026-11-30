@@ -2,6 +2,7 @@ import type { FuelPrice, FuelStation } from '../types/fuel';
 import type { RouteToll } from '../types/tolls';
 
 const currency = (value: number) => value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+export const nightlyRateLabel = (price: number) => `${currency(price)} por noite`;
 const fuelShortName: Record<string, string> = {
   gasolina_comum: 'Gasolina',
   gasolina_aditivada: 'Aditivada',
