@@ -367,10 +367,17 @@ try {
     await navigationReporter.waitFor();
     if(choice.mode==='km'){
       let policeRequests = 0;
-      await guestPage.route('**/api/sos/police-route', route => {
+      let releaseStalledRoute!: () => void;
+      const stalledRoute = new Promise<void>(resolve => { releaseStalledRoute = resolve; });
+      await guestPage.route('**/api/sos/police-route', async route => {
         const { originCoords } = route.request().postDataJSON();
         assert.deepEqual(originCoords, [-23.551, -46.629]);
         if (++policeRequests === 1) return route.fulfill({ status: 404, json: { error: 'Nenhuma unidade na região.' } });
+        if (policeRequests === 2) {
+          await stalledRoute;
+          await route.abort().catch(() => {});
+          return;
+        }
         const station = { name: 'Delegacia do teste', coords: [-23.539, -46.619] };
         return route.fulfill({ json: { station, routePath: [originCoords, [-23.541, -46.619], station.coords], distanceKm: 2.4 } });
       });
@@ -379,7 +386,13 @@ try {
       const policeButton = sos.getByRole('button', { name: 'Rota até a polícia mais próxima' });
       await policeButton.click();
       await sos.getByRole('alert').filter({ hasText: 'Nenhuma unidade na região.' }).waitFor();
+      assert.equal(await guestPage.evaluate(() => (window as any).__activeGpsWatchers), 1,
+        'SOS must reuse the accurate navigation GPS fix');
       assert.equal(await navScreen.getAttribute('data-police-route'), 'false');
+      await policeButton.click();
+      await sos.getByRole('alert').filter({ hasText: 'A busca da rota policial demorou.' }).waitFor({ timeout: 10_000 });
+      assert.equal(await policeButton.isEnabled(), true, 'SOS must allow a retry when the request stalls');
+      releaseStalledRoute();
       await policeButton.click();
       await sos.waitFor({ state: 'hidden' });
       await navScreen.getByText('Delegacia do teste', { exact: true }).waitFor();
@@ -399,7 +412,7 @@ try {
       await navScreen.getByRole('button', { name: 'Remover rota policial' }).click();
       await policeLayer.waitFor({ state: 'hidden' });
       await originalRoute.waitFor();
-      assert.equal(policeRequests, 2);
+      assert.equal(policeRequests, 3);
       await navigationReporter.click();
       const reportMenu=guestPage.getByRole('menu',{name:'Escolher ocorrência'});
       const menuBounds=await reportMenu.boundingBox();

@@ -759,6 +759,7 @@ export default function App() {
         policeNavigation={sosTripId ? {
           tripId: sosTripId,
           route: visiblePoliceRoute,
+          position: ownsTracking && tracking.status === 'ready' ? tracking.position : null,
           onRouteChange: route => setPoliceRoute(route ? { tripId: sosTripId, route } : null)
         } : undefined}
       />

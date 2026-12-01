@@ -18,6 +18,8 @@ import {
   Copy 
 } from 'lucide-react';
 
+const POLICE_ROUTE_TIMEOUT_MS = 6_000;
+
 interface SosModalProps {
   emergencyContacts: EmergencyContact[];
   isOpen: boolean;
@@ -25,8 +27,13 @@ interface SosModalProps {
   policeNavigation?: {
     tripId: string;
     route?: PoliceRoute;
+    position: DeviceLocation | null;
     onRouteChange: (route: PoliceRoute | null) => void;
   };
+}
+
+function hasPreciseLocation(fix: DeviceLocation | null): fix is DeviceLocation {
+  return !!fix && isFreshGpsFix(fix.timestamp) && isFreshSosLocation(fix) && fix.accuracyMeters <= 150;
 }
 
 function PoliceRouteAction({ navigation, position, onClose }: {
@@ -38,11 +45,9 @@ function PoliceRouteAction({ navigation, position, onClose }: {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   useLayoutEffect(() => () => request.current?.abort(), []);
-  const hasPreciseLocation = (fix: DeviceLocation | null) =>
-    fix && isFreshGpsFix(fix.timestamp) && fix.accuracyMeters <= 150;
   const search = async () => {
     if (request.current) return;
-    if (!position || !hasPreciseLocation(position)) {
+    if (!hasPreciseLocation(position)) {
       setError('Aguarde uma localização recente e precisa do GPS.');
       return;
     }
@@ -50,6 +55,13 @@ function PoliceRouteAction({ navigation, position, onClose }: {
     request.current = controller;
     setError('');
     setLoading(true);
+    const timer = window.setTimeout(() => {
+      controller.abort();
+      request.current = null;
+      setLoading(false);
+      setError('A busca da rota policial demorou. Tente novamente.');
+    }, POLICE_ROUTE_TIMEOUT_MS);
+    controller.signal.addEventListener('abort', () => window.clearTimeout(timer), { once: true });
     try {
       const route = await fuelApi<PoliceRoute>('/sos/police-route', {
         method: 'POST',
@@ -66,6 +78,7 @@ function PoliceRouteAction({ navigation, position, onClose }: {
       if (!controller.signal.aborted) setError(error instanceof FuelApiError ? error.message :
         'Não foi possível traçar a rota policial. Confira a conexão e tente novamente.');
     } finally {
+      window.clearTimeout(timer);
       if (!controller.signal.aborted) {
         request.current = null;
         setLoading(false);
@@ -99,13 +112,16 @@ export const SosModal: React.FC<SosModalProps> = ({
   const [copiedLink, setCopiedLink] = useState(false);
   const [actionError,setActionError]=useState('');
   useModalScrollLock(isOpen);
-  const location = useDeviceLocation(isOpen, 'sos');
+  const trackingPosition = policeNavigation?.position ?? null;
+  const activePosition = hasPreciseLocation(trackingPosition) ? trackingPosition : null;
+  const location = useDeviceLocation(isOpen && !activePosition, 'sos');
 
   if (!isOpen) return null;
 
-  const canShare=location.status==='ready'&&isFreshSosLocation(location.position);
-  const handleShareLocationWhatsApp=async(phone?:string)=>{setActionError('');try{if(!canShare)return;await openSosLink(whatsAppSosUrl(location.position!,phone));}catch(e){setActionError((e as Error).message);}};
-  const handleCopyCoords=async()=>{setActionError('');try{if(!canShare)return;await copySosMessage(location.position!);setCopiedLink(true);setTimeout(()=>setCopiedLink(false),2500);}catch{setActionError('Não foi possível copiar. Tente abrir a mensagem no WhatsApp.');}};
+  const position = activePosition ?? (location.status === 'ready' ? location.position : null);
+  const canShare = !!position && isFreshSosLocation(position);
+  const handleShareLocationWhatsApp=async(phone?:string)=>{setActionError('');try{if(!canShare)return;await openSosLink(whatsAppSosUrl(position,phone));}catch(e){setActionError((e as Error).message);}};
+  const handleCopyCoords=async()=>{setActionError('');try{if(!canShare)return;await copySosMessage(position);setCopiedLink(true);setTimeout(()=>setCopiedLink(false),2500);}catch{setActionError('Não foi possível copiar. Tente abrir a mensagem no WhatsApp.');}};
 
   return (
     <div role="dialog" aria-modal="true" aria-label="SOS" className="fixed inset-0 z-60 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-900/80 backdrop-blur-sm animate-in fade-in">
@@ -130,11 +146,11 @@ export const SosModal: React.FC<SosModalProps> = ({
 
         <div className="p-6 overflow-y-auto space-y-5 text-xs">
           <div className="p-3 rounded-xl bg-slate-50 border border-slate-200" role="status">
-            {canShare ? `Localização obtida pelo GPS (precisão aproximada: ${Math.round(location.position!.accuracyMeters)} m).` : location.error || 'Buscando sua localização pelo GPS...'}
+            {canShare ? `Localização obtida pelo GPS (precisão aproximada: ${Math.round(position.accuracyMeters)} m).` : location.error || 'Buscando sua localização pelo GPS...'}
             {location.error && <button onClick={location.retry} className="block mt-2 text-rose-700 font-bold">Tentar novamente</button>}
           </div>
           {policeNavigation && <PoliceRouteAction key={policeNavigation.tripId} navigation={policeNavigation}
-            position={canShare ? location.position : null} onClose={onClose}/>}
+            position={position} onClose={onClose}/>}
           {/* Direct Public Emergency Hotlines in Brazil */}
           <div className="space-y-2">
             <span className="font-bold text-slate-800 uppercase tracking-wider block text-[10px]">

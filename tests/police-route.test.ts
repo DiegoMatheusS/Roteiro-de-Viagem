@@ -12,6 +12,10 @@ test('SOS routes to the closest public police station by road and handles missin
   const origin = [-23.54, -46.61];
   const station = [-23.56, -46.61];
   const calls: string[] = [];
+  let tableCalls = 0;
+  let cancelledTables = 0;
+  let cancelledRoutes = 0;
+  let tableAvailable = true;
   let routingFails = false;
   let externalCalls = 0;
   const db = openDatabase(':memory:');
@@ -23,22 +27,49 @@ test('SOS routes to the closest public police station by road and handles missin
   add('external','Unidade não cadastrada pelo admin',-23.541,'police',1,0);
   add('restaurant','Restaurante',-23.541,'restaurant');
   add('unreachable','Unidade sem acesso rodoviário',-23.542);
+  add('off-road','Unidade com encaixe do mapa fora do limite',-23.543);
   add('near','Unidade próxima em linha reta',-23.545);
   add('best','Delegacia do teste',station[0]);
   const app = express();
   app.use(express.json());
   registerPoliceRoute(app, db, async (url, options) => {
-    const target = String(url);
+    const target = new URL(String(url));
     if (options?.method === 'POST') {
       externalCalls++;
       return new Response(null, { status: 503 });
     }
     if (routingFails) return new Response(null, { status: 503 });
-    const [start, end] = new URL(target).pathname.split('/').at(-1)!.split(';');
+    const points = target.pathname.split('/').at(-1)!.split(';');
+    if (target.pathname.startsWith('/table/')) {
+      tableCalls++;
+      if (!tableAvailable) {
+        const signal = options!.signal!;
+        return new Promise<Response>((_, reject) => signal.addEventListener('abort', () => {
+          cancelledTables++;
+          reject(signal.reason);
+        }, { once: true }));
+      }
+      assert.equal(target.searchParams.get('sources'), '0');
+      assert.equal(target.searchParams.get('destinations'), '1;2;3;4');
+      assert.equal(target.searchParams.get('annotations'), 'distance');
+      assert.deepEqual(points.slice(1), ['-46.61,-23.542', '-46.61,-23.543', '-46.61,-23.545', '-46.61,-23.56']);
+      return Response.json({ code: 'Ok', distances: [[null, 400, 6600, 2800]],
+        sources: [{ distance: 0 }], destinations: [0, 380, 0, 0].map(distance => ({ distance })) });
+    }
+    const [start, end] = points;
+    assert.equal(target.searchParams.get('steps'), 'false');
     calls.push(end);
     const destination = end.split(',').map(Number);
+    if (tableAvailable && destination[1] === -23.542) {
+      const signal = options!.signal!;
+      return new Promise<Response>((_, reject) => signal.addEventListener('abort', () => {
+        cancelledRoutes++;
+        reject(signal.reason);
+      }, { once: true }));
+    }
     if (destination[1] === -23.542) return Response.json({ code: 'NoRoute' });
-    const distance = destination[1] === station[0] ? 2800 : 6600;
+    const distance = destination[1] === -23.543 ? 400 : destination[1] === station[0] ? 2800 : 6600;
+    if (destination[1] === -23.543) destination[1] -= 0.01;
     return Response.json({ code: 'Ok', routes: [{ distance, legs: [{ distance, duration: 400 }],
       geometry: { coordinates: [start.split(',').map(Number), destination] } }] });
   }, () => {});
@@ -59,10 +90,20 @@ test('SOS routes to the closest public police station by road and handles missin
     assert.deepEqual(await response.json(), {
       station: { name: 'Delegacia do teste', coords: station }, routePath: [origin, station], distanceKm: 2.8
     });
-    assert.deepEqual(calls.sort(), ['-46.61,-23.542', '-46.61,-23.545', '-46.61,-23.56']);
+    assert.deepEqual(calls, ['-46.61,-23.542', '-46.61,-23.56']);
+    assert.equal(tableCalls, 1);
+    assert.equal(cancelledRoutes, 1, 'a candidate that has no route cannot delay a verified result');
     // A different origin avoids reusing the intentionally short-lived road cache.
+    tableAvailable = false;
+    calls.length = 0;
+    const fallback = await search([-23.5401, -46.61]);
+    assert.equal(fallback.status, 200);
+    assert.deepEqual((await fallback.json()).station.coords, station);
+    assert.deepEqual(calls, ['-46.61,-23.542', '-46.61,-23.543', '-46.61,-23.545', '-46.61,-23.56']);
+    assert.equal(tableCalls, 2);
+    assert.equal(cancelledTables, 1, 'a stalled table should leave time to compare individual routes');
     routingFails = true;
-    assert.equal((await search([-23.5401,-46.61])).status, 503);
+    assert.equal((await search([-23.5402,-46.61])).status, 503);
     db.prepare("UPDATE stations SET active=0 WHERE kind='police'").run();
     assert.equal((await search()).status, 404);
     assert.equal(externalCalls, 0, 'SOS never discovers external facilities');
