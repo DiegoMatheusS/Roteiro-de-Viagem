@@ -95,7 +95,7 @@ test('statewide outdoor discovery reaches the coast and the west, with separate 
   const coast=filterExplorePlaces(all,'all','',origin,'coast');
   assert.ok(coast.some(place=>place.name==='Ilhabela'));
   assert.ok(coast.some(place=>place.name==='Rodovia Rio–Santos'));
-  assert.ok(coast.every(place=>['Santos','Ilhabela','Ubatuba','São Sebastião','Caraguatatuba','Cubatão','Bertioga','Iguape'].includes(place.city)));
+  assert.ok(coast.every(place=>['Santos','Ilhabela','Ubatuba','São Sebastião','Caraguatatuba','Cubatão','Bertioga','Iguape','Cananéia'].includes(place.city)));
   assert.ok(filterExplorePlaces(all,'waterfalls','').some(place=>place.name==='Cachoeira dos Pretos'));
   assert.ok(filterExplorePlaces(all,'waterfalls','').some(place=>place.name==='Cachoeira do Meu Deus'));
   assert.ok(filterExplorePlaces(all,'lakes','').some(place=>place.name==='Lago do Taboão'));
@@ -112,12 +112,31 @@ test('statewide outdoor discovery reaches the coast and the west, with separate 
 test('requested scenic roads appear once, including alternate names already catalogued',()=>{
   const roads=filterExplorePlaces(mergeExplorePlaces([]),'road','');
   const queries=['SP-312','Serra da Macaca','Gomeral','Serra de São Pedro','SP-123',
-    'Rio Santos','SP-125','SP-099','SP-160','SP-150','Mogi Bertioga','Estrada do Vinho',
+    'SP-125','SP-099','SP-160','SP-150','Mogi Bertioga','Estrada do Vinho',
     'Estrada das Cabras','Rota das Cavernas','Casemiro Teixeira'];
   for(const query of queries)assert.equal(filterExplorePlaces(roads,'road',query).length,1,query);
   assert.equal(new Set(fullCatalog.map(place=>place.id)).size,fullCatalog.length);
   assert.equal(filterExplorePlaces(roads,'road','Serra da Macaca')[0].id,'sp-estrada-parque-carlos-botelho');
   assert.equal(filterExplorePlaces(roads,'road','SP-312')[0].id,'sp-estrada-dos-romeiros');
+});
+
+test('locates the Mantiqueira, coast and Cuesta destinations by their travel names',()=>{
+  const places=mergeExplorePlaces([]);
+  const matches=(query:string,filter:Parameters<typeof filterExplorePlaces>[1]='all')=>
+    filterExplorePlaces(places,filter,query).map(place=>place.id);
+  assert.deepEqual(matches('SP 042','road'),['sp-estrada-campos-sao-bento']);
+  assert.deepEqual(matches('Pedra do Bau','parks'),['sp-pedra-do-bau']);
+  assert.deepEqual(matches('Estrada Velha de Santos','parks'),['sp-caminhos-do-mar']);
+  assert.deepEqual(matches('Estrada Velha de Santos','road'),[]);
+  assert.deepEqual(matches('Pico Agudo','nature'),['sp-pico-agudo']);
+  assert.deepEqual(matches('Rio Santos','road'),['sp-rodovia-riosantos','sp-rio-santos-ubatuba-sao-sebastiao']);
+  assert.deepEqual(matches('Rio Santos Ubatuba Sao Sebastiao','road'),['sp-rio-santos-ubatuba-sao-sebastiao']);
+  assert.deepEqual(matches('Maresias Boicucanga','nature'),['sp-trilha-praia-brava-boicucanga']);
+  assert.deepEqual(matches('Iguape Cananeia'),['sp-mirante-do-cristo-iguape','sp-centro-historico-cananeia']);
+  assert.deepEqual(matches('Pedra Bela Vista','nature'),['sp-pedra-bela-vista-socorro']);
+  assert.deepEqual(matches('Mirante das Tres Pedras','nature'),['sp-mirante-pedra-do-indio-botucatu']);
+  assert.deepEqual(matches('Cunha Paraty','road'),['sp-estrada-cunhaparaty']);
+  assert.deepEqual(matches('Parque dos Saltos'),['sp-parque-dos-saltos']);
 });
 
 test('racetracks have their own filter and Anhembi is found under its official name without GPS',()=>{
