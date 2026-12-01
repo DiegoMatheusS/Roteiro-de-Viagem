@@ -11,6 +11,7 @@ import {createRadarSync,type RadarSourceStore} from '../server/radars';
 import {durableSqlite} from './sqlite';
 import {edgeTrafficRedOnlyPng,sanitizeEdgePhoto,type PhotoImagesBinding} from './images';
 import {restoreFromR2} from './restore';
+import {seedCuratedDestinations} from '../server/curatedDestinations';
 import {isAndroidChannel,parseAndroidUpdatePolicy} from '../src/services/androidUpdatePolicy';
 
 interface Env{
@@ -94,6 +95,7 @@ const sources=(bucket:R2Bucket):RadarSourceStore=>({
 export class RuavoDatabase extends DurableObject<Env>{
   private runtime?:ReturnType<RuavoDatabase['openDatabase']>;
   private restoration?:Promise<void>;
+  private curatedDestinationsReady=false;
   private openDatabase(){
     let component:StartupComponent='database-storage';
     try{
@@ -150,6 +152,10 @@ export class RuavoDatabase extends DurableObject<Env>{
       component='database-restore';
       await this.restoreIfConfigured(runtime.db);
       component='database-http';
+      if(!this.curatedDestinationsReady){
+        seedCuratedDestinations(runtime.db);
+        this.curatedDestinationsReady=true;
+      }
       const context={waitUntil:(task:Promise<unknown>)=>this.ctx.waitUntil(task),passThroughOnException(){},props:{}};
       const server=createServer(runtime.api);
       try{

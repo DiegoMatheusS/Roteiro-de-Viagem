@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { openDatabase } from '../server/db';
 import { createApi } from '../server/app';
 import { lookupMapPlace } from '../server/maps';
+import {seedCuratedDestinations} from '../server/curatedDestinations';
 
 async function fixture(mapFetch: typeof fetch = async () => new Response('{"elements":[]}')) {
   const db = openDatabase(':memory:');
@@ -18,6 +19,76 @@ async function fixture(mapFetch: typeof fetch = async () => new Response('{"elem
   return { db, call, cookie: account.cookie, close: async () => { await new Promise<void>(resolve => server.close(() => resolve())); db.close(); } };
 }
 const draft = { name: 'Local cadastrado', kind: 'fuel', lat: -23.55, lng: -46.63, address: 'Endereço conferido, São Paulo/SP', description: 'Descrição do local', phone: '11999999999', website: 'https://example.test', openingHours: '24/7' };
+
+test('admin finds municipalities by UF and filters nearby registrations, including exact and alternate city spellings', async () => {
+  const f = await fixture();
+  try {
+    seedCuratedDestinations(f.db);
+    assert.equal((await f.call('/admin/places/municipalities?q=MG')).status, 401);
+    for (const q of ['São Tomé das Letras', 'sao thome das letras, mg']) {
+      const result = await f.call(`/admin/places/municipalities?q=${encodeURIComponent(q)}`, undefined, f.cookie);
+      assert.deepEqual(result.body.items.map((city: any) => [city.name, city.uf]), [['São Tomé das Letras', 'MG']]);
+    }
+    const namesakes = (await f.call('/admin/places/municipalities?q=Eldorado', undefined, f.cookie)).body.items;
+    assert.ok(namesakes.some((city: any) => city.uf === 'SP' && city.code === 3514809));
+    assert.ok(namesakes.some((city: any) => city.uf === 'MS' && city.code === 5003751));
+    assert.equal((await f.call('/admin/places/municipalities?q=Manaus%2C%20AM', undefined, f.cookie)).body.items[0].uf, 'AM');
+    const local = (await f.call('/admin/places?municipality=3165206', undefined, f.cookie)).body.items;
+    assert.deepEqual(local.map((place: any) => place.kind).sort(), ['city', 'fuel', 'fuel', 'hotel', 'hotel', 'inn', 'inn']);
+    const city = (await f.call('/addresses/search?q=sao%20thome%20das%20letras')).body.results[0];
+    assert.equal(city.id, 'ibge:3165206', 'the normal trip search prioritizes the city center');
+  } finally { await f.close(); }
+});
+
+test('tourism classification is editable, filters all regions and keeps the destination stops addressable', async () => {
+  const f = await fixture();
+  try {
+    seedCuratedDestinations(f.db);
+    const vacations = (await f.call('/places/tourism?purpose=vacation')).body.items;
+    assert.deepEqual(new Set(vacations.map((place: any) => place.name)), new Set(['São Tomé das Letras', 'Eldorado']));
+    const stops = (await f.call('/places/ibge%3A3165206/travel-support')).body.items;
+    assert.deepEqual(stops.map((place: any) => place.kind), ['hotel', 'hotel', 'inn', 'inn', 'fuel', 'fuel']);
+    assert.equal((await f.call('/admin/places', {...draft, tourismPurpose: 'vacation'}, f.cookie)).status, 400);
+    const path = '/admin/places/ibge%3A3165206';
+    const original = vacations.find((place: any) => place.id === 'ibge:3165206');
+    const edited = await f.call(path, {...original, tourismPurpose:'day_trip'}, f.cookie, 'PATCH');
+    assert.equal(edited.status, 200, JSON.stringify(edited.body));
+    const found = (await f.call('/admin/places?group=tourist&purpose=day_trip', undefined, f.cookie)).body.items;
+    assert.deepEqual(found.map((place: any) => place.id), ['ibge:3165206']);
+    assert.deepEqual((await f.call('/places/tourism?purpose=day_trip')).body.items.map((place: any) => place.id), ['ibge:3165206']);
+    seedCuratedDestinations(f.db);
+    assert.equal((await f.call('/places/ibge%3A3165206')).body.tourismPurpose, 'day_trip', 'restarting leaves admin edits intact');
+    assert.equal((await f.call(path, {confirmed:true}, f.cookie, 'DELETE')).status, 200);
+    seedCuratedDestinations(f.db);
+    assert.deepEqual((await f.call('/places/tourism?purpose=day_trip')).body.items, []);
+    assert.equal((await f.call('/places/ibge%3A3165206/travel-support')).status, 404);
+  } finally { await f.close(); }
+});
+
+test('regional map discovery only returns verified places of the selected category near the city', async () => {
+  const registered = {type:'node',id:13650332601,tags:{name:'Auto Posto São Thomé',amenity:'fuel'},lat:-21.7200867,lon:-44.9832655};
+  const fresh = {type:'node',id:9281,tags:{name:'Posto da consulta',amenity:'fuel'},lat:-21.72,lon:-44.981};
+  const f = await fixture(async (_url, init) => {
+    const query = (init?.body as URLSearchParams).get('data') ?? '';
+    if (query.includes('node(9281)')) return Response.json({ elements: [fresh] });
+    assert.match(query, /around:10000,-21\.7218,-44\.9849/);
+    assert.match(query, /"amenity"="fuel"/);
+    return Response.json({ elements: [registered, fresh, {...fresh,id:90,lat:-23.55,lon:-46.63},
+      {...fresh,id:91,tags:{...fresh.tags,access:'private'}}, {...fresh,id:92,tags:{name:'Hotel',tourism:'hotel'}}] });
+  });
+  try {
+    seedCuratedDestinations(f.db);
+    const data = {municipality:3165206,kind:'fuel'};
+    assert.equal((await f.call('/admin/places/discover', data)).status, 401);
+    const response = await f.call('/admin/places/discover', data, f.cookie);
+    assert.equal(response.status, 200, JSON.stringify(response.body));
+    assert.deepEqual(response.body.items.map((place: any) => [place.id, place.registered]),
+      [['osm:node:13650332601', true], ['osm:node:9281', false]]);
+    const saved = await f.call('/admin/places', {reference: response.body.items[1].sourceUrl, expectedKind:'fuel'}, f.cookie);
+    assert.equal(saved.status, 201, JSON.stringify(saved.body));
+    assert.equal(saved.body.name, fresh.tags.name);
+  } finally { await f.close(); }
+});
 
 test('admin cadastra todos os tipos solicitados e o app os encontra sem depender do provedor de mapas', async () => {
   const f = await fixture();

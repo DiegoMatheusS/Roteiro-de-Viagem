@@ -2,8 +2,9 @@ import React, { useEffect, useRef, useState } from 'react';
 import type L from 'leaflet';
 import { getCurrentDeviceLocation } from '../../services/locationService';
 import { TILE_PROVIDERS } from '../../services/mapStyles';
-import type { PLACE_KINDS } from '../../types/admin';
+import { isTouristPlace, type PLACE_KINDS } from '../../types/admin';
 import { buttonClass, inputClass } from './shared';
+import { TourismPurposeSelect } from './TourismPurposeSelect';
 import 'leaflet/dist/leaflet.css';
 
 type Coordinates = [number, number];
@@ -56,6 +57,7 @@ export function QuickPlaceForm({ kinds, busy, onSave }: {
   kinds: readonly (typeof PLACE_KINDS)[number][]; busy: boolean; onSave: (body: unknown) => Promise<void>;
 }) {
   const [name, setName] = useState(''), [kind, setKind] = useState('');
+  const [tourismPurpose, setTourismPurpose] = useState('');
   const [gps, setGps] = useState<Coordinates | null>(null);
   const [point, setPoint] = useState<Coordinates | null>(null);
   const [showMap, setShowMap] = useState(false);
@@ -80,8 +82,8 @@ export function QuickPlaceForm({ kinds, busy, onSave }: {
       setError('');
       try {
         const [lat, lng] = coords;
-        await onSave({ name: name.trim(), kind, lat, lng, positionSource: point ? 'map' : 'gps' });
-        setName(''); setKind(''); setShowMap(false);
+        await onSave({ name: name.trim(), kind, lat, lng, positionSource: point ? 'map' : 'gps', tourismPurpose: isTouristPlace(kind) ? tourismPurpose : '' });
+        setName(''); setKind(''); setTourismPurpose(''); setShowMap(false);
       } catch (error) { setError((error as Error).message); }
     }}>
     <h3 className="font-bold">Adicionar estabelecimento</h3>
@@ -109,6 +111,7 @@ export function QuickPlaceForm({ kinds, busy, onSave }: {
         <input required disabled={busy} maxLength={150} value={name} onChange={event => setName(event.target.value)} className={`${inputClass} mt-1`} />
       </label>
     </div>
+    {isTouristPlace(kind) && <TourismPurposeSelect value={tourismPurpose} onChange={setTourismPurpose} disabled={busy} />}
     {error && <p role="alert" className="text-sm text-rose-700">{error}</p>}
     <button disabled={busy || !coords || !kind || !name.trim()} className={`${buttonClass} bg-emerald-700 text-white`}>
       {busy ? 'Cadastrando…' : 'Salvar estabelecimento'}

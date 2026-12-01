@@ -62,8 +62,10 @@ export async function restoreFromR2(db: FuelDatabase, bucket: R2Bucket, key: str
         throw new Error(`Tabela ausente ou inválida no backup: ${name}.`);
       const targetColumns = db.prepare(`PRAGMA table_info(${quote(name)})`).all().map(column => column.name);
       const columns = new Set(table.columns);
-      if (columns.size !== table.columns.length || columns.size !== targetColumns.length ||
-        !targetColumns.every(column => columns.has(column)))
+      const requiredColumns = name === 'stations' && !columns.has('tourism_purpose')
+        ? targetColumns.filter(column => column !== 'tourism_purpose') : targetColumns;
+      if (columns.size !== table.columns.length || columns.size !== requiredColumns.length ||
+        !requiredColumns.every(column => columns.has(column)))
         throw new Error(`Colunas incompatíveis no backup: ${name}.`);
 
       // Keep a successful public sync already present in the destination.

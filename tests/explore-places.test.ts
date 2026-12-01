@@ -84,6 +84,16 @@ test('Explore includes registered businesses with their real category and a dedi
   assert.equal(filterExplorePlaces(result,'businesses','').length,1);
   assert.equal(filterExplorePlaces(result,'nature','').length,0);
 });
+test('Explore vacation and day-trip filters work with registrations in different states', () => {
+  const vacation: Place = {id:'minas',name:'São Tomé das Letras',kind:'city',lat:-21.72,lng:-44.98,
+    address:'São Tomé das Letras, MG',sourceUrl:'',description:'',website:'',phone:'',active:true,tourismPurpose:'vacation'};
+  const dayTrip: Place = {...vacation,id:'bahia',name:'Passeio na Bahia',address:'Salvador, BA',kind:'park',tourismPurpose:'day_trip'};
+  const places = mergeExplorePlaces([vacation, dayTrip], origin, []);
+  assert.deepEqual(filterExplorePlaces(places, 'vacation', '').map(place => place.id), ['minas']);
+  assert.deepEqual(filterExplorePlaces(places, 'day_trip', '').map(place => place.id), ['bahia']);
+  assert.equal(filterExplorePlaces(places, 'vacation', 'sao thome das letras', origin).length, 1);
+  assert.equal(filterExplorePlaces(places, 'vacation', '', origin, 'inland').length, 0);
+});
 
 test('statewide outdoor discovery reaches the coast and the west, with separate water and park filters',()=>{
   const all=mergeExplorePlaces([],origin);

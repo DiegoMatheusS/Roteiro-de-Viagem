@@ -1,6 +1,7 @@
 import React, {useRef,useState,type CSSProperties,type PointerEvent} from 'react';
 import {ArrowLeft, Bookmark, Check, Expand, Minimize2, Navigation2, Play, RefreshCw, Route, RotateCcw} from 'lucide-react';
 import type {TripPlan, VehicleType} from '../types';
+import {TOURISM_PURPOSES} from '../types/admin';
 import {InteractiveMap} from './InteractiveMap';
 
 interface TripPreviewScreenProps {
@@ -17,6 +18,7 @@ interface TripPreviewScreenProps {
   onDragWaypoint?: (point:[number,number])=>void;
   mapEditing?:boolean;
   mapEditError?:string;
+  routeDetails?: React.ReactNode;
 }
 
 function formatDistance(distance:number):string {
@@ -31,7 +33,7 @@ function formatDuration(durationMinutes:number):string {
 /** Tela 3/7: visual do Figma, usando dados e geometria da rota verificada. */
 export function TripPreviewScreen({
   trip, vehicleType, isSaved, error, onClose, onAdjust, onStart, onSave,
-  onRegenerate, regenerating = false, onDragWaypoint, mapEditing=false, mapEditError=''
+  onRegenerate, regenerating = false, onDragWaypoint, mapEditing=false, mapEditError='', routeDetails
 }:TripPreviewScreenProps) {
   const [mapExpanded,setMapExpanded]=useState(false);
   const [panelSize,setPanelSize]=useState<'compact'|'normal'|'expanded'>('normal');
@@ -65,6 +67,7 @@ export function TripPreviewScreen({
   const subtitle=trip.isCircular?
     `${trip.originName} → retorno ao início`:
     `${trip.originName} → ${trip.destinationName}`;
+  const purpose=TOURISM_PURPOSES.find(item=>item.id===trip.tourismPurpose)?.label;
 
   return <div className="rdv-preview-overlay">
     <section role="dialog" aria-modal="true" aria-label="Visualizar viagem"
@@ -124,13 +127,14 @@ export function TripPreviewScreen({
         <div className="rdv-preview-title-row">
           <h2>{trip.title||trip.destinationName}</h2>
           <button type="button" aria-label={isSaved?'Rota salva':'Salvar rota'}
-            aria-pressed={isSaved} disabled={isSaved}
+            aria-pressed={isSaved} disabled={isSaved || mapEditing}
             title={isSaved?'Rota já salva':'Salvar rota nas minhas viagens'}
             onClick={onSave} className="rdv-preview-bookmark">
             {isSaved?<Check size={21}/>:<Bookmark size={21}/>}
           </button>
         </div>
         <p className="rdv-preview-subtitle">{subtitle}</p>
+        {purpose && <p className="w-fit rounded-full bg-blue-100 px-3 py-1 text-xs font-semibold text-blue-900">{purpose}</p>}
         <div className="rdv-preview-metrics">
           <div className="rdv-preview-metric">
             <strong>{distance} km</strong><span>distância total</span>
@@ -144,6 +148,7 @@ export function TripPreviewScreen({
           <RotateCcw size={15}/>
           {trip.isCircular?'Volta ao início':'Só ida'}{tollLabel?` · ${tollLabel}`:''}
         </p>
+        {routeDetails}
         {onRegenerate && <button type="button" aria-label="Gerar outra rota"
           disabled={regenerating} onClick={onRegenerate}
           className="flex items-center gap-2 rounded-xl border border-blue-200 bg-white px-3 py-2.5 text-[14px] font-semibold text-blue-700 shadow-sm disabled:opacity-60 w-fit">

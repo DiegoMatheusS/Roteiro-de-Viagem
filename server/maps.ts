@@ -74,10 +74,16 @@ export async function lookupMapPlace(reference: string, mapFetch: MapFetch = fet
   if (!response.ok) throw new Error('Não foi possível verificar o estabelecimento no mapa. Tente novamente.');
   const payload = await response.json() as any;
   const element = payload.elements?.find((item: any) => item.type === match[1] && item.id === Number(match[2]));
+  return parseMapPlace(element);
+}
+
+export function parseMapPlace(element: any): Place {
+  const type=element?.type, id=element?.id;
   const tags = element?.tags;
   const lat = element?.lat ?? element?.center?.lat;
   const lng = element?.lon ?? element?.center?.lon;
-  if (!tags || !Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180 || !(tags.amenity || tags.tourism || tags.leisure || tags.shop || tags.place === 'square' || tags.waterway === 'waterfall' || tags.barrier === 'toll_booth' || tags.highway === 'toll_gantry' || tags.natural === 'beach' || tags.historic)) throw new Error('Esse ponto não identifica um estabelecimento ou atração válida.');
+  if (!['node','way','relation'].includes(type) || !Number.isSafeInteger(id) || id <= 0 ||
+      !tags || !Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180 || !(tags.amenity || tags.tourism || tags.leisure || tags.shop || tags.place === 'square' || tags.waterway === 'waterfall' || tags.barrier === 'toll_booth' || tags.highway === 'toll_gantry' || tags.natural === 'beach' || tags.historic)) throw new Error('Esse ponto não identifica um estabelecimento ou atração válida.');
   if (tags.amenity === 'police' && (tags.access === 'private' || tags.access === 'no')) {
     throw new Error('O ponto deve ser uma unidade policial com atendimento ao público.');
   }
@@ -94,7 +100,7 @@ export async function lookupMapPlace(reference: string, mapFetch: MapFetch = fet
     : tags.tourism === 'viewpoint' ? 'viewpoint'
     : ['museum', 'gallery'].includes(tags.tourism) ? 'museum'
     : tags.amenity === 'theatre' ? 'theatre'
-    : kindOfScenicRoad(tags, match[1]) ? 'scenic_road'
+    : kindOfScenicRoad(tags, type) ? 'scenic_road'
     : tags.tourism === 'attraction' ? 'attraction'
     : tags.historic ? 'historic'
     : tags.leisure === 'nature_reserve' ? 'nature_reserve'
@@ -103,9 +109,9 @@ export async function lookupMapPlace(reference: string, mapFetch: MapFetch = fet
     : tags.natural === 'beach' ? 'beach'
     : tags.highway === 'path' ? 'trail'
     : 'other';
-  return { id: `osm:${match[1]}:${match[2]}`, kind, name: String(tags.name || tags.brand || tags.operator || 'Estabelecimento sem nome no mapa').slice(0, 150), lat, lng,
+  return { id: `osm:${type}:${id}`, kind, name: String(tags.name || tags.brand || tags.operator || 'Estabelecimento sem nome no mapa').slice(0, 150), lat, lng,
     address: [tags['addr:street'], tags['addr:housenumber'], tags['addr:city']].filter(Boolean).join(', ').slice(0, 250),
-    sourceUrl: `https://www.openstreetmap.org/${match[1]}/${match[2]}`, description: '', website: /^https?:\/\//.test(tags.website || '') ? String(tags.website).slice(0, 300) : '', phone: String(tags.phone || '').slice(0, 50),
+    sourceUrl: `https://www.openstreetmap.org/${type}/${id}`, description: '', website: /^https?:\/\//.test(tags.website || '') ? String(tags.website).slice(0, 300) : '', phone: String(tags.phone || '').slice(0, 50),
     active: true, openingHours: String(tags.opening_hours || '').slice(0, 200) || undefined };
 }
 
