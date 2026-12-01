@@ -1,10 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { Pencil, Trash2 } from 'lucide-react';
 import { fuelApi } from '../../services/fuelApi';
 import { PLACE_KINDS, TOURISM_PURPOSES, isTouristPlace, type Municipality, type Place, type PageResult, type PriceHistory } from '../../types/admin';
 import { isLodgingKind } from '../../types/lodgingRates';
 import { LodgingRate } from '../LodgingRate';
 import { PriceEditor } from '../PriceEditor';
-import { buttonClass, inputClass, Pager, History, ConfirmAction } from './shared';
+import { actionButtonClass, buttonClass, inputClass, Pager, History, AdminDialog, ConfirmAction } from './shared';
 import { ManualPlaceForm } from './ManualPlaceForm';
 import { QuickPlaceForm } from './QuickPlaceForm';
 import { TollTariffEditor } from './TollTariffEditor';
@@ -62,7 +63,7 @@ export function PlacesManager({ onChange }: { onChange: () => void }) {
       setGroup(id); setQ(''); setKind(''); setReference(''); setPurpose(''); setReferencePurpose('');
       setSelected(null); setError(''); setMessage(''); setMode('manual');
     }} className={`${buttonClass} ${group === id ? 'bg-emerald-700 text-white' : 'bg-white'}`}>{label}</button>)}</nav>
-    {error && <p role="alert" className="bg-rose-50 text-rose-700 p-3 rounded-xl text-sm">{error}</p>}{message && <p role="status" className="bg-emerald-50 text-emerald-800 p-3 rounded-xl text-sm">{message}</p>}
+    {error && <p role="alert" className="bg-rose-50 text-rose-700 p-3 rounded-xl text-sm">{error}</p>}{message && !selected && <p role="status" className="bg-emerald-50 text-emerald-800 p-3 rounded-xl text-sm">{message}</p>}
     <RegionalPlaceSearch city={city} onCityChange={next => {
       latestLoad.current++;
       setCity(next); setQ(''); setError('');
@@ -104,14 +105,24 @@ export function PlacesManager({ onChange }: { onChange: () => void }) {
             {place.tourismPurpose && <p className="text-xs text-slate-500">{TOURISM_PURPOSES.find(item => item.id === place.tourismPurpose)?.label}</p>}
           </td>
           <td className="p-4">{place.active ? 'Ativo' : 'Excluído do mapa'}</td>
-          <td className="p-4 whitespace-nowrap"><button onClick={() => setSelected(place)} className="text-emerald-700 font-semibold mr-4">Editar</button>
-            {place.active && <button onClick={() => setRemove(place)} className="text-rose-700">Excluir</button>}</td>
+          <td className="p-4">
+            <div className="flex items-center gap-2 whitespace-nowrap">
+              <button type="button" disabled={busy} onClick={() => { setMessage(''); setSelected(place); }}
+                className={`${actionButtonClass} border-emerald-200 bg-white text-emerald-800 hover:bg-emerald-50`}>
+                <Pencil size={16} aria-hidden="true" /> Editar
+              </button>
+              {place.active && <button type="button" disabled={busy} onClick={() => setRemove(place)}
+                className={`${actionButtonClass} border-rose-200 bg-rose-50 text-rose-800 hover:bg-rose-100`}>
+                <Trash2 size={16} aria-hidden="true" /> Excluir
+              </button>}
+            </div>
+          </td>
         </tr>)}</tbody>
       </table>
       {!result.items.length && <p className="p-4 text-sm text-slate-500">Nenhum cadastro encontrado.</p>}
     </div>
     <Pager result={result} onPage={page => load(page).catch(error => setError(error.message))} />
-    {selected && <PlaceEditor key={selected.id} place={selected} busy={busy} onChange={onChange} onClose={() => setSelected(null)} onSave={async body => { setMessage(''); const updated = await act<Place>(`/admin/places/${encodeURIComponent(selected.id)}`, body, 'PATCH'); setSelected(updated); if (updated.kind !== (body as { kind: Place['kind'] }).kind) throw new Error('Os demais dados foram salvos, mas este servidor ainda não permite trocar a categoria.'); setMessage('Cadastro atualizado.'); }} onPrice={async (prices, observedAt) => { await act(`/admin/stations/${encodeURIComponent(selected.id)}/prices`, { prices, observedAt, confirmed: true }); setMessage('Preços atualizados; o histórico anterior foi preservado.'); }} />}
+    {selected && <PlaceEditor key={selected.id} place={selected} busy={busy} notice={message} onChange={onChange} onClose={() => setSelected(null)} onSave={async body => { setMessage(''); const updated = await act<Place>(`/admin/places/${encodeURIComponent(selected.id)}`, body, 'PATCH'); setSelected(updated); if (updated.kind !== (body as { kind: Place['kind'] }).kind) throw new Error('Os demais dados foram salvos, mas este servidor ainda não permite trocar a categoria.'); setMessage('Cadastro atualizado.'); }} onPrice={async (prices, observedAt) => { await act(`/admin/stations/${encodeURIComponent(selected.id)}/prices`, { prices, observedAt, confirmed: true }); setMessage('Preços atualizados; o histórico anterior foi preservado.'); }} />}
     {remove && <ConfirmAction title={remove.kind === 'police' ? 'Excluir unidade policial' : 'Excluir estabelecimento'}
       description={remove.kind === 'police'
         ? `Retirar o cadastro de ${remove.name} do mapa e do SOS? Você poderá reativá-lo depois.`
@@ -119,14 +130,21 @@ export function PlacesManager({ onChange }: { onChange: () => void }) {
       onClose={() => setRemove(null)} action={async () => { await act(`/admin/places/${encodeURIComponent(remove.id)}`, { confirmed: true }, 'DELETE'); if (selected?.id === remove.id) setSelected(null); setMessage(remove.kind === 'police' ? 'Cadastro policial desativado.' : 'Estabelecimento excluído do mapa.'); }} />}
   </div>;
 }
-function PlaceEditor({ place, busy, onSave, onPrice, onClose, onChange }: { place: Place; busy: boolean; onSave: (body: unknown) => Promise<void>; onPrice: (prices: any[], date: string) => Promise<void>; onClose: () => void; onChange: () => void }) {
+function PlaceEditor({ place, busy, notice, onSave, onPrice, onClose, onChange }: { place: Place; busy: boolean; notice: string; onSave: (body: unknown) => Promise<void>; onPrice: (prices: any[], date: string) => Promise<void>; onClose: () => void; onChange: () => void }) {
   const [draft, setDraft] = useState({ name: place.name, kind: place.kind, address: place.address, description: place.description, phone: place.phone, website: place.website, openingHours: place.openingHours || '', tourismPurpose: String(place.tourismPurpose ?? ''), active: place.active, hoursVerified: false });
   const [history, setHistory] = useState<PriceHistory[]>([]), [error, setError] = useState(''), [message, setMessage] = useState('');
   const [lat, setLat] = useState(String(place.lat)), [lng, setLng] = useState(String(place.lng));
   const loadHistory = () => fuelApi<{ items: PriceHistory[] }>(`/admin/places/${encodeURIComponent(place.id)}/history`).then(result => setHistory(result.items)).catch(error => setError(error.message));
   useEffect(() => { if (place.kind === 'fuel') loadHistory(); }, [place.id, place.kind]);
-  return <section aria-label={`Editar ${place.name}`} className="bg-white rounded-2xl border p-5 space-y-4"><div className="flex justify-between gap-3"><h3 className="font-bold">Editar: {place.name}</h3><button className="text-sm" onClick={onClose}>Fechar edição</button></div><p className="text-xs text-slate-500">{PLACE_KINDS.find(kind => kind.id === place.kind)?.label}</p><a href={place.sourceUrl} target="_blank" rel="noopener noreferrer" className="text-xs text-emerald-700 underline">Ver referência e localização no mapa</a>
-    {error && <p role="alert" className="text-sm text-rose-700">{error}</p>}{message && <p role="status" className="text-sm text-emerald-700">{message}</p>}
+  return <AdminDialog title={`Editar ${place.name}`} wide busy={busy} onClose={onClose}>
+    <section aria-label={`Editar ${place.name}`}>
+      <header className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-2 border-b bg-white p-4 sm:px-5">
+        <h3 className="text-lg font-bold">{place.name}</h3>
+        <button type="button" autoFocus disabled={busy} className={actionButtonClass} onClick={onClose}>Fechar edição</button>
+      </header>
+      <div className="space-y-4 p-4 sm:p-5">
+    <p className="text-xs text-slate-500">{PLACE_KINDS.find(kind => kind.id === place.kind)?.label}</p><a href={place.sourceUrl} target="_blank" rel="noopener noreferrer" className="text-xs text-emerald-700 underline">Ver referência e localização no mapa</a>
+    {error && <p role="alert" className="text-sm text-rose-700">{error}</p>}{(message || notice) && <p role="status" className="text-sm text-emerald-700">{message || notice}</p>}
     <form className="space-y-3" onSubmit={async event => { event.preventDefault(); setError(''); setMessage(''); try { if (!lat.trim() || !lng.trim()) throw new Error('Informe a localização do local.'); await onSave({ ...draft, tourismPurpose: isTouristPlace(draft.kind) ? draft.tourismPurpose : '', lat: Number(lat.replace(',', '.')), lng: Number(lng.replace(',', '.')) }); setMessage('Dados salvos.'); } catch (error) { setError((error as Error).message); } }}>
       <label className="block text-xs font-semibold">Categoria do local<select aria-label="Categoria do local" value={draft.kind} disabled={busy} onChange={event => setDraft(value => ({ ...value, kind: event.target.value as Place['kind'] }))} className={`${inputClass} mt-1`}>{placeKindsByLabel.map(option => <option key={option.id} value={option.id}>{option.icon} {option.label}</option>)}</select></label>
       {isTouristPlace(draft.kind) && <TourismPurposeSelect value={draft.tourismPurpose}
@@ -139,5 +157,7 @@ function PlaceEditor({ place, busy, onSave, onPrice, onClose, onChange }: { plac
     {place.kind === 'fuel' && <><History items={history} />{place.active && <details className="border-t pt-4"><summary className="cursor-pointer font-bold text-sm">Atualizar ou corrigir preços</summary><div className="mt-3"><PriceEditor busy={busy} onSubmit={async (prices, date) => { await onPrice(prices, date); await loadHistory(); setMessage('Preços publicados.'); }} /></div></details>}</>}
     {place.kind === 'toll' && place.active && <TollTariffEditor placeId={place.id} onChange={onChange} />}
     {isLodgingKind(place.kind) && place.active && <LodgingRate placeId={place.id} admin />}
-  </section>;
+      </div>
+    </section>
+  </AdminDialog>;
 }
