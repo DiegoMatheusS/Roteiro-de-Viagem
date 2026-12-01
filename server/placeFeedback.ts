@@ -2,10 +2,11 @@ import {runTransaction} from './database';
 import type {Express} from 'express';
 import {createHash,randomUUID} from 'node:crypto';
 import type {FuelDatabase} from './db';
-import {ApiError,auth,administrator,user,now} from './http';
+import {ApiError,auth,administrator,clientIp,user,now,validate} from './http';
 import {PLACE_FEEDBACK_QUESTIONS,type PlaceFeedbackDraft} from '../src/types/placeFeedback';
 import {PLACE_KINDS} from '../src/types/admin';
 import type {PlaceFeedbackMailQueue} from './placeFeedbackMail';
+import {validateCoordinates} from './maps';
 
 export function registerPlaceFeedbackRoutes(app:Express,db:FuelDatabase,
   limit:(key:string,max:number,ms:number)=>void,mail:PlaceFeedbackMailQueue,backgroundTask?:(task:Promise<unknown>)=>void){
@@ -60,4 +61,33 @@ export function registerPlaceFeedbackRoutes(app:Express,db:FuelDatabase,
     res.status(201).json({message:'Respostas enviadas.',...summary(target.id,actor)});
   });
   app.get('/api/admin/feedback-email',auth,administrator,(_req,res)=>res.json(mail.status()));
+  app.post('/api/place-suggestions',(req,res)=>{
+    const {submissionId,name:rawName,kind,address:rawAddress,coords}=req.body??{};
+    const name=typeof rawName==='string'?rawName.trim():'';
+    const address=typeof rawAddress==='string'?rawAddress.trim():'';
+    const category=PLACE_KINDS.find(value=>value.id===kind);
+    if(name.length<2||name.length>150||/[\r\n]/.test(name))throw new ApiError('Informe o nome do estabelecimento.');
+    if(!category)throw new ApiError('Escolha uma categoria.');
+    if(address.length>250||(!address&&coords==null))throw new ApiError('Informe o endereço ou a localização do estabelecimento.');
+    const location=coords==null?null:validate(()=>validateCoordinates([coords],1)[0]);
+    if(typeof submissionId!=='string'||!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(submissionId))
+      throw new ApiError('Identificação do envio inválida.');
+    const hash=createHash('sha256').update(JSON.stringify([name,kind,address,location])).digest('hex');
+    const existing=db.prepare('SELECT request_hash FROM place_suggestion_mail WHERE id=?').get(submissionId) as {request_hash:string}|undefined;
+    const message='Sugestão registrada para análise.';
+    if(existing){
+      if(existing.request_hash!==hash)throw new ApiError('Este envio já foi utilizado. Envie a sugestão novamente.',409);
+      res.json({message});return;
+    }
+    limit(`place-suggestion:${clientIp(req)}`,3,10*60_000);
+    const stamp=now();
+    const body=[`Nome: ${name}`,`Categoria: ${category.label}`,address?`Endereço: ${address}`:'',
+      ...(location?[`Coordenadas: ${location.join(', ')}`,`Mapa: https://www.openstreetmap.org/#map=18/${location.join('/')}`]:[]),
+      `Recebido em: ${stamp}`].filter(Boolean).join('\n');
+    db.prepare(`INSERT INTO place_suggestion_mail(id,request_hash,subject,body,created_at,next_attempt_at) VALUES(?,?,?,?,?,?)`)
+      .run(submissionId,hash,'RUAVO: sugestão de estabelecimento',body,stamp,stamp);
+    const delivery=mail.flush().catch(()=>{});
+    backgroundTask?.(delivery);
+    res.status(201).json({message});
+  });
 }

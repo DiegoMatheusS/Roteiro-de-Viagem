@@ -244,6 +244,7 @@ export const ActiveTripModal: React.FC<ActiveTripModalProps> = ({
           centerOnUserRequest={centerRequest} tolls={rerouted?NO_MAP_ITEMS:trip.tolls??NO_MAP_ITEMS}
           tollVehicleType={vehicle.type}
           userLiveCoords={isGpsActive ? tracking.position?.coords:undefined}
+          priceReminderPosition={isGpsActive ? tracking.position : null}
           userLastKnownCoords={tracking.lastKnownPosition?.coords}
           userGpsAccuracyMeters={isGpsActive?tracking.position?.accuracyMeters:undefined}
           userGpsTimestamp={isGpsActive?tracking.position?.timestamp:undefined}

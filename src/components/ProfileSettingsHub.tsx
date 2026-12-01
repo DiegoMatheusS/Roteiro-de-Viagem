@@ -8,6 +8,7 @@ import type {MapAppearanceMode} from '../services/mapAppearance';
 import type {MapIconDensity} from '../services/mapIconDensity';
 import {clearAddressHistory} from '../services/addressMemory';
 import {OfflineRegionsPanel} from './OfflineRegionsPanel';
+import {PlaceSuggestionForm} from './PlaceSuggestionForm';
 
 type SettingsCategory='mapa'|'navegacao'|'alertas'|'aparencia'|'conta'|'privacidade';
 const categories=[
@@ -52,6 +53,7 @@ export function ProfileSettingsHub({profile,onUpdateProfile,accountLabel,onLogin
         <Icon size={18} strokeWidth={1.8} aria-hidden="true"/>{title}
       </button>)}
     </nav>
+    <PlaceSuggestionForm/>
     {category==='mapa'&&<div className="space-y-4" role="region" aria-label="Preferências do mapa">
       <section className="bg-white rounded-2xl p-4 border border-slate-200 space-y-3">
         <h3 className="text-sm font-extrabold text-slate-900">Quantidade de ícones</h3>
