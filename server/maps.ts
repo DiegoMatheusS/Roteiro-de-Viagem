@@ -174,14 +174,19 @@ export async function discoverStations(db: FuelDatabase, points: Coordinates[], 
 
 const routeCache = new Map<string, { time: number; result: { distanceKm: number; legsKm: number[]; legsSeconds: number[] | null; geometry: Coordinates[] | null; routeSteps: NavigationManeuver[] } }>();
 
-export async function roadRoute(points: Coordinates[], mapFetch: MapFetch = fetch, withGeometry = false) {
-  if (points.length < 2) throw new Error('Escolha origem e destino para comparar postos.');
+export function roadRoutingEndpoint(service: 'route' | 'table', points: Coordinates[]) {
   const coordinates = points.map(p => `${p[1]},${p[0]}`).join(';');
   const baseUrl = process.env.ROUTING_URL || 'https://router.project-osrm.org';
-  const key = `${baseUrl}:${coordinates}:${withGeometry}`;
+  return `${baseUrl}/${service}/v1/driving/${coordinates}`;
+}
+
+export async function roadRoute(points: Coordinates[], mapFetch: MapFetch = fetch, withGeometry = false,
+  { withSteps = withGeometry } = {}) {
+  if (points.length < 2) throw new Error('Escolha origem e destino para comparar postos.');
+  const key = `${roadRoutingEndpoint('route', points)}?overview=${withGeometry ? 'full&geometries=geojson' : 'false'}&steps=${withSteps}`;
   const cached = routeCache.get(key);
   if (cached && Date.now() - cached.time < 15 * 60000) return cached.result;
-  const response = await mapFetch(`${baseUrl}/route/v1/driving/${coordinates}?overview=${withGeometry ? 'full&geometries=geojson' : 'false'}&steps=${withGeometry ? 'true' : 'false'}`, { signal: AbortSignal.timeout(15000), headers: { 'User-Agent': 'RoteiroDeViagem/1.0' } });
+  const response = await mapFetch(key, { signal: AbortSignal.timeout(15000), headers: { 'User-Agent': 'RoteiroDeViagem/1.0' } });
   if (!response.ok) throw new Error('Cálculo de desvio indisponível.');
   const payload = await response.json() as any;
   const route = payload.routes?.[0];
@@ -191,7 +196,7 @@ export async function roadRoute(points: Coordinates[], mapFetch: MapFetch = fetc
     ? route.geometry.coordinates.map((p: number[]) => [p[1], p[0]] as Coordinates) : null;
   if (withGeometry && !geometry) throw new Error('O provedor não retornou o desenho rodoviário da rota.');
   let travelledMeters = 0;
-  const routeSteps: NavigationManeuver[] = withGeometry ? route.legs.flatMap((leg: any) => Array.isArray(leg.steps) ? leg.steps : [])
+  const routeSteps: NavigationManeuver[] = withSteps ? route.legs.flatMap((leg: any) => Array.isArray(leg.steps) ? leg.steps : [])
     .map((step: any) => {
       const currentKm = travelledMeters / 1000;
       travelledMeters += Number.isFinite(step.distance) ? step.distance : 0;

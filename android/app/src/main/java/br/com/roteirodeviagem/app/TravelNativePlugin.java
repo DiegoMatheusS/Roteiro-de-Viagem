@@ -33,6 +33,7 @@ import java.net.HttpURLConnection;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import org.json.JSONObject;
 
@@ -41,8 +42,9 @@ import org.json.JSONObject;
   @Permission(alias="notifications", strings={Manifest.permission.POST_NOTIFICATIONS})
 })
 public class TravelNativePlugin extends Plugin {
-  private final java.util.concurrent.ExecutorService io=Executors.newFixedThreadPool(3);
-  @Override protected void handleOnDestroy() { io.shutdown(); }
+  private final ExecutorService io=Executors.newFixedThreadPool(3);
+  private final ExecutorService policeIo=Executors.newSingleThreadExecutor();
+  @Override protected void handleOnDestroy() { io.shutdown(); policeIo.shutdown(); }
   private String origin() throws Exception {
     String origin = getConfig().getString("apiOrigin", "");
     URL url = new URL(origin);
@@ -50,16 +52,24 @@ public class TravelNativePlugin extends Plugin {
     return origin.replaceAll("/+$", "");
   }
   @PluginMethod public void request(PluginCall call) {
-    try { io.execute(() -> {
+    String path = call.getString("path", ""), method = call.getString("method", "GET");
+    boolean policeRoute = "/sos/police-route".equals(path) && "POST".equals(method);
+    ExecutorService executor = policeRoute ? policeIo : io;
+    try { executor.execute(() -> {
       HttpURLConnection connection = null;
       try {
-        String base = origin(), path = call.getString("path", ""), method = call.getString("method", "GET");
+        String base = origin();
         if (!path.startsWith("/") || path.startsWith("//") || path.contains("..") || !method.matches("GET|POST|PUT|PATCH|DELETE")) throw new Exception("Solicitação inválida.");
         URL url = new URL(base + "/api" + path); connection = (HttpURLConnection)url.openConnection();
         boolean checkingUpdate = method.equals("GET") && path.startsWith("/android/update?");
         connection.setInstanceFollowRedirects(false);
-        connection.setConnectTimeout(checkingUpdate ? 1500 : 15000);
-        connection.setReadTimeout(checkingUpdate ? 1500 : 30000);
+        if (policeRoute) {
+          connection.setConnectTimeout(2000);
+          connection.setReadTimeout(5000);
+        } else {
+          connection.setConnectTimeout(checkingUpdate ? 1500 : 15000);
+          connection.setReadTimeout(checkingUpdate ? 1500 : 30000);
+        }
         connection.setRequestMethod(method);
         String cookie = CookieManager.getInstance().getCookie(url.toString()); if (cookie != null) connection.setRequestProperty("Cookie", cookie);
         JSArray form = call.getArray("form"); String body = call.getString("body");

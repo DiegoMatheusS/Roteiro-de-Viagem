@@ -152,7 +152,9 @@ test('SOS usa somente cadastros policiais ativos, mesmo com mapa externo disponÃ
       return Response.json({ elements: [imported, { type: 'node', id: 8904, lat: manual.lat, lon: manual.lng,
         tags: { amenity: 'police', name: 'DELEGACIA DA VILA' } }] });
     }
-    const coords = new URL(String(url)).pathname.split('/').at(-1)!.split(';').map(point => point.split(',').map(Number));
+    const target = new URL(String(url));
+    if (target.pathname.startsWith('/table/')) return new Response(null, { status: 501 });
+    const coords = target.pathname.split('/').at(-1)!.split(';').map(point => point.split(',').map(Number));
     routedTo.push(coords[1][1]);
     const distance = coords[1][1] === manual.lat ? 900 : 1800;
     return Response.json({ code: 'Ok', routes: [{ distance, legs: [{ distance, duration: 60 }],

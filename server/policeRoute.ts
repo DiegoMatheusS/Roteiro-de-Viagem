@@ -1,14 +1,17 @@
 import type { Express } from 'express';
 import type { FuelDatabase } from './db';
 import { ApiError, asyncRoute, clientIp, validate } from './http';
-import { nearbyPlaceRows, roadRoute, validateCoordinates, type Coordinates, type MapFetch } from './maps';
+import { nearbyPlaceRows, roadRoute, roadRoutingEndpoint, validateCoordinates, type Coordinates, type MapFetch } from './maps';
 import { distanceBetweenKm } from '../src/services/gpsTracking';
 import { sampleRoutePath } from '../src/types/itinerary';
 import type { PoliceRoute } from '../src/types/policeRoute';
 
 const SEARCH_RADIUS_KM = 50;
 const MAX_CANDIDATES = 6;
-const ROUTE_TIMEOUT_MS = 5_000;
+const ROUTE_TIMEOUT_MS = 3_000;
+const TABLE_TIMEOUT_MS = 1_000;
+const MAX_ORIGIN_SNAP_KM = 0.5;
+const MAX_STATION_SNAP_KM = 0.35;
 type Station = PoliceRoute['station'];
 
 function selectPoliceStations(db: FuelDatabase, origin: Coordinates): Station[] {
@@ -29,6 +32,75 @@ function selectPoliceStations(db: FuelDatabase, origin: Coordinates): Station[] 
   return stations;
 }
 
+async function nearestStationByRoad(origin: Coordinates, stations: Station[], mapFetch: MapFetch) {
+  const endpoint = roadRoutingEndpoint('table', [origin, ...stations.map(station => station.coords)]);
+  const destinations = stations.map((_, index) => index + 1).join(';');
+  const response = await mapFetch(`${endpoint}?sources=0&destinations=${destinations}&annotations=distance`, {
+    signal: AbortSignal.timeout(TABLE_TIMEOUT_MS), headers: { 'User-Agent': 'RoteiroDeViagem/1.0' }
+  });
+  if (!response.ok) return null;
+  const table = await response.json() as {
+    code?: string;
+    distances?: (number | null)[][];
+    sources?: { distance?: number }[];
+    destinations?: { distance?: number }[];
+  };
+  const distances = table.distances?.[0];
+  const originSnap = table.sources?.[0]?.distance;
+  if (table.code !== 'Ok' || !Array.isArray(distances) || distances.length !== stations.length ||
+      typeof originSnap !== 'number' || !(originSnap >= 0 && originSnap <= MAX_ORIGIN_SNAP_KM * 1000) ||
+      table.destinations?.length !== stations.length) return null;
+  let closest: Station | null = null;
+  let shortestMeters = Infinity;
+  for (const [index, distance] of distances.entries()) {
+    const stationSnap = table.destinations[index]?.distance;
+    if (typeof distance !== 'number' || !(distance >= 0 && distance < shortestMeters) ||
+        typeof stationSnap !== 'number' || !(stationSnap >= 0 && stationSnap <= MAX_STATION_SNAP_KM * 1000)) continue;
+    closest = stations[index];
+    shortestMeters = distance;
+  }
+  return closest;
+}
+
+async function findPoliceRoute(origin: Coordinates, stations: Station[], mapFetch: MapFetch) {
+  const controller = new AbortController();
+  const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(ROUTE_TIMEOUT_MS)]);
+  const boundedFetch: MapFetch = (url, options) => mapFetch(url, {
+    ...options, signal: options?.signal ? AbortSignal.any([signal, options.signal]) : signal
+  });
+  const findRoute = async (station: Station): Promise<PoliceRoute | null> => {
+    if (signal.aborted) return null;
+    const road = await roadRoute([origin, station.coords], boundedFetch, true, { withSteps: false });
+    const path = road.geometry;
+    if (!path || distanceBetweenKm(path[0], origin) > MAX_ORIGIN_SNAP_KM ||
+        distanceBetweenKm(path[path.length - 1], station.coords) > MAX_STATION_SNAP_KM) return null;
+    return { station, distanceKm: road.distanceKm, routePath: sampleRoutePath(path, 2500) };
+  };
+  const pending = new Map<Station, Promise<PoliceRoute | null>>();
+  const routeFor = (station: Station) => {
+    const existing = pending.get(station);
+    if (existing) return existing;
+    const route = findRoute(station).catch(() => null);
+    pending.set(station, route);
+    return route;
+  };
+  try {
+    // While the table compares road distances, start the route for the closest straight-line candidate.
+    const firstRoute = routeFor(stations[0]);
+    if (stations.length === 1) return await firstRoute;
+    const nearest = await nearestStationByRoad(origin, stations, boundedFetch).catch(() => null);
+    if (nearest) {
+      const route = await routeFor(nearest);
+      if (route) return route;
+    }
+    // The table may be unavailable or its selected route may fail validation.
+    const routes = (await Promise.all(stations.map(routeFor))).filter(route => route !== null);
+    return routes.sort((a, b) => a.distanceKm - b.distanceKm)[0] ?? null;
+  } finally {
+    controller.abort();
+  }
+}
+
 export function registerPoliceRoute(app: Express, db: FuelDatabase, mapFetch: MapFetch,
   limit: (key: string, max: number, ms: number) => void) {
   app.post('/api/sos/police-route', asyncRoute(async (req, res) => {
@@ -36,21 +108,7 @@ export function registerPoliceRoute(app: Express, db: FuelDatabase, mapFetch: Ma
     limit(`sos-police-route:${clientIp(req)}`, 6, 60_000);
     const stations = selectPoliceStations(db, origin);
     if (!stations.length) throw new ApiError('Nenhuma delegacia ou posto policial cadastrado na região.', 404);
-    const timeout = AbortSignal.timeout(ROUTE_TIMEOUT_MS);
-    const boundedFetch: MapFetch = (url, options) => mapFetch(url, {
-      ...options, signal: options?.signal ? AbortSignal.any([timeout, options.signal]) : timeout
-    });
-    // Compare the registered candidates in parallel using actual road geometry.
-    const results = await Promise.allSettled(stations.map(async (station): Promise<PoliceRoute> => {
-      const road = await roadRoute([origin, station.coords], boundedFetch, true);
-      const path = road.geometry;
-      if (!path || distanceBetweenKm(path[0], origin) > 0.5 ||
-          distanceBetweenKm(path[path.length - 1], station.coords) > 0.35)
-        throw new Error('Rota policial inválida.');
-      return { station, distanceKm: road.distanceKm, routePath: sampleRoutePath(path, 2500) };
-    }));
-    const nearest = results.flatMap(result => result.status === 'fulfilled' ? [result.value] : [])
-      .sort((a, b) => a.distanceKm - b.distanceKm)[0];
+    const nearest = await findPoliceRoute(origin, stations, mapFetch);
     if (!nearest) throw new ApiError('Não foi possível traçar uma rota por estrada até uma unidade policial cadastrada. Tente novamente.', 503);
     res.json(nearest);
   }));
