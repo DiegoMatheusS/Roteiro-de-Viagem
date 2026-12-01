@@ -11,11 +11,11 @@ import {distanceBetweenKm} from '../services/gpsTracking';
 const cache=new Map<string,{places:Place[];until:number}>();
 const OK_TTL=120_000,FAILURE_TTL=30_000;
 type PlaceView={key:string;places:Place[]};
-type NearbyPlaceOptions={bounds?:PlaceBounds;refreshMs?:number;includeFuel?:boolean;keepNearbyWhileLoading?:boolean};
+type NearbyPlaceOptions={bounds?:PlaceBounds;refreshMs?:number;includeFuel?:boolean;keepNearbyWhileLoading?:boolean;kinds?:readonly Place['kind'][]};
 
 export function useNearbyPlaces(points:[number,number][],enabled:boolean,radiusKm=5,options?:NearbyPlaceOptions){
   const sampled=sampleRoutePath(points);
-  const key=JSON.stringify([radiusKm,sampled,options?.bounds,options?.includeFuel]);
+  const key=JSON.stringify([radiusKm,sampled,options?.bounds,options?.includeFuel,options?.kinds]);
   const initial=useMemo(()=>cache.get(key),[key]);
   const [view,setView]=useState<PlaceView>(()=>({key,places:initial?.places||[]}));
   const retainPreviousPlaces=()=>{
@@ -39,7 +39,7 @@ export function useNearbyPlaces(points:[number,number][],enabled:boolean,radiusK
       }
       const request=new AbortController();controller=request;
       fuelApi<{places:Place[]}>('/places/search',{
-        method:'POST',body:JSON.stringify({points:sampled,radiusKm,bounds:options?.bounds,includeFuel:options?.includeFuel}),signal:request.signal
+        method:'POST',body:JSON.stringify({points:sampled,radiusKm,bounds:options?.bounds,includeFuel:options?.includeFuel,kinds:options?.kinds}),signal:request.signal
       }).then(result=>{
         if(disposed||request.signal.aborted)return;
         const places=Array.isArray(result.places)?result.places:[];

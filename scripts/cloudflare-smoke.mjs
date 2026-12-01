@@ -13,6 +13,7 @@ const providerTile=new PNG({width:256,height:256});
 providerTile.data.set([215,30,37,255,42,174,65,255]);
 const providerPng=PNG.sync.write(providerTile);
 const trafficRequests=[];
+const suggestionDelivery=Promise.withResolvers();
 const options={
   modules:true,scriptPath:'cloudflare-dist/worker.js',compatibilityDate:'2026-11-19',compatibilityFlags:['nodejs_compat'],
   cf:false,host:'127.0.0.1',port:0,
@@ -21,8 +22,13 @@ const options={
   images:{binding:'IMAGES'},
   bindings:{NODE_ENV:'production',PUBLIC_APP_URL:publicOrigin,PARDAL_ENABLED:'0',
     WEB_PROXY_SECRET:'fixture-only-cloudflare-worker-secret-123456789',TOMTOM_TRAFFIC_API_KEY:'fixture-not-a-real-key'},
-  outboundService(request){
+  async outboundService(request){
     const url=new URL(request.url);
+    if(url.hostname==='api.resend.com'){
+      assert.equal(request.headers.get('Authorization'),'Bearer fixture-mail-key');
+      suggestionDelivery.resolve(await request.json());
+      return WorkerResponse.json({id:'fixture-delivery'});
+    }
     if(url.hostname==='overpass-api.de') throw new Error('SOS must not query Overpass');
     if(url.hostname==='router.project-osrm.org') return WorkerResponse.json({code:'Ok',routes:[{
       distance:1500,legs:[{distance:1500,duration:360}],
@@ -55,6 +61,10 @@ try{
   assert.equal(response.status,200,await response.text());
   response=await request('/api/sos/police-route',{originCoords:[-23.55,-46.63]});
   assert.equal(response.status,404,'banco vazio não busca delegacias externas');
+  const suggestion={submissionId:'dfac7073-0a1c-4d6a-934d-ff6da4fca6f4',name:'Hotel de teste no Worker',
+    kind:'hotel',address:'Cidade de teste - SP'};
+  response=await request('/api/place-suggestions',suggestion);
+  assert.equal(response.status,201,await response.clone().text());
   response=await request('/api/android/update?channel=debug');
   assert.equal(response.headers.get('Cache-Control'),'no-store');
   assert.deepEqual(await response.json(),{update:null});
@@ -85,11 +95,17 @@ try{
   await runtime.dispose();runtime=null;
   const debugUpdate={minVersionCode:853,downloadUrl:'https://ruavo-test.example/RUAVO-teste.apk'};
   const releaseUpdate={minVersionCode:54,downloadUrl:'https://play.google.com/store/apps/details?id=br.com.roteirodeviagem.app'};
-  await start({RUAVO_ANDROID_UPDATES:JSON.stringify({debug:debugUpdate,release:releaseUpdate})});
+  await start({RUAVO_ANDROID_UPDATES:JSON.stringify({debug:debugUpdate,release:releaseUpdate}),
+    RESEND_API_KEY:'fixture-mail-key',RDV_FEEDBACK_EMAIL_FROM:'ruavo@example.invalid'});
   assert.deepEqual(await (await request('/api/android/update?channel=debug')).json(),{update:debugUpdate});
   assert.deepEqual(await (await request('/api/android/update?channel=release')).json(),{update:releaseUpdate});
   response=await request('/api/auth/me',undefined,cookie);
   assert.equal((await response.json()).user.displayName,'Teste Worker','a conta e a sessão sobrevivem ao reinício');
+  const mailTimeout=AbortSignal.timeout(5000);
+  const mail=await Promise.race([suggestionDelivery.promise,new Promise((_,reject)=>
+    mailTimeout.addEventListener('abort',()=>reject(new Error('A sugestão persistida não chegou ao provedor simulado.')),{once:true}))]);
+  assert.deepEqual(mail.to,['contato@criabyte.com.br']);
+  assert.match(mail.text,/Hotel de teste no Worker/);
   assert.equal((await request('/api/auth/logout',{},cookie)).status,200);
   assert.equal((await (await request('/api/auth/me',undefined,cookie)).json()).user,null);
   await runtime.dispose();runtime=null;
@@ -103,7 +119,7 @@ try{
   assert.deepEqual(await (await request('/api/android/update?channel=debug')).json(),{update:debugUpdate},
     'a consulta de atualização funciona durante uma falha do banco');
   assert.equal((await request('/api/android/update?channel=release')).status,503);
-  console.log('PASS: Cloudflare runtime, SQLite persistence, registration/session, CSRF, admin roles, SOS route and traffic PNG delivery.');
+  console.log('PASS: Cloudflare runtime, SQLite persistence, registration/session, CSRF, admin roles, SOS route, traffic PNG and queued place suggestion.');
 }finally{
   if(runtime)await runtime.dispose();
   rmSync(folder,{recursive:true,force:true});

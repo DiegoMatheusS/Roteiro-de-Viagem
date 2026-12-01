@@ -25,6 +25,10 @@ interface Env{
   TOMTOM_TRAFFIC_API_KEY?:string;
   RDV_BOOTSTRAP_ADMIN_EMAIL?:string;
   RDV_BOOTSTRAP_ADMIN_HASH?:string;
+  RESEND_API_KEY?:string;
+  RDV_FEEDBACK_EMAIL_FROM?:string;
+  RDV_FEEDBACK_EMAIL_TO?:string;
+  RDV_PLACE_SUGGESTION_EMAIL_TO?:string;
   RUAVO_DATABASE_NAME?:string;
   RUAVO_RESTORE_OBJECT?:string;
   RUAVO_ANDROID_UPDATES?:string;
@@ -110,6 +114,8 @@ export class RuavoDatabase extends DurableObject<Env>{
       const api=createApi({db,migrateLocalPhotos:false,photoDirectory:'/tmp/ruavo-photos',
         sanitizePhoto:bytes=>sanitizeEdgePhoto(env.IMAGES as unknown as PhotoImagesBinding,bytes),
         backgroundTask:task=>ctx.waitUntil(task),
+        feedbackMail:{apiKey:env.RESEND_API_KEY,from:env.RDV_FEEDBACK_EMAIL_FROM,to:env.RDV_FEEDBACK_EMAIL_TO,
+          suggestionTo:env.RDV_PLACE_SUGGESTION_EMAIL_TO},
         traffic:{key:()=>env.TOMTOM_TRAFFIC_API_KEY||'',redOnlyPng:edgeTrafficRedOnlyPng,
           publicOrigin:req=>req.get('X-Ruavo-Api-Origin')||''},radarSourceStore:sourceStore});
       const radarSync=createRadarSync(db,{enabled:env.PARDAL_ENABLED!=='0',sourceStore});
@@ -133,10 +139,7 @@ export class RuavoDatabase extends DurableObject<Env>{
       const radar=db.prepare('SELECT next_attempt_at,next_check_at FROM radar_sync WHERE id=1').get() as {next_attempt_at:string;next_check_at:string|null};
       times.push(Math.max(Date.parse(radar.next_attempt_at),radar.next_check_at?Date.parse(radar.next_check_at):0));
     }
-    if(api.locals.feedbackMail.status().configured){
-      const mail=db.prepare('SELECT MIN(next_attempt_at) AS due FROM place_feedback_mail WHERE sent_at IS NULL').get() as {due:string|null};
-      if(mail.due)times.push(Date.parse(mail.due));
-    }
+    times.push(...api.locals.feedbackMail.nextDue());
     const due=times.filter(Number.isFinite);
     if(!due.length){await this.ctx.storage.deleteAlarm();return;}
     const next=Math.max(Date.now()+1000,Math.min(...due));

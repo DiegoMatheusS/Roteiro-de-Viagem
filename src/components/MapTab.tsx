@@ -229,6 +229,7 @@ export function MapTab(props: MapTabProps) {
       selectedRouteId={exploreRoute?.selectedId}
       onSelectRoute={id=>setExploreRoute(current=>current?{...current,selectedId:id}:current)} routeModality={trip?.modality} roadStyle blueRoute={!props.activeTrip}
       userLiveCoords={location.status === "ready" ? location.position?.coords : undefined}
+      priceReminderPosition={location.status === 'ready' ? location.position : null}
       userLastKnownCoords={location.lastKnownPosition?.coords}
       userGpsAccuracyMeters={location.status === 'ready'?location.position?.accuracyMeters:undefined}
        userHeadingDegrees={location.status === "ready" ? location.position?.headingDegrees : null}

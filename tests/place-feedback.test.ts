@@ -94,3 +94,35 @@ test('OSM squares keep their category instead of falling back to park or a gener
   const place=await lookupMapPlace('node/32',async()=>Response.json({elements:[{id:32,type:'node',lat:-23,lng:-46,lon:-46,tags:{place:'square',name:'Praça de teste'}}]}));
   assert.equal(place.kind,'square');
 });
+test('guests can suggest a place once and the stored request goes to the configured inbox', async () => {
+  const f = await fixture();
+  try {
+    const suggestion = { name: 'Pousada do Vale', kind: 'inn', address: '', coords: [-23.55, -46.63], submissionId: randomUUID() };
+    assert.equal((await f.call('/place-suggestions', { ...suggestion, coords: null })).status, 400);
+    assert.equal((await f.call('/place-suggestions', { ...suggestion, coords: [120, 30] })).status, 400);
+    assert.equal((await f.call('/place-suggestions', { ...suggestion, kind: 'invalid' })).status, 400);
+    assert.equal((await f.call('/place-suggestions', { ...suggestion, to: 'other@example.test' })).status, 201);
+    assert.equal((await f.call('/place-suggestions', suggestion)).status, 200);
+    assert.equal((await f.call('/place-suggestions', { ...suggestion, name: 'Outro nome' })).status, 409);
+    assert.equal((await f.call('/admin/feedback-email', undefined, f.admin.cookie)).body.suggestions.pending, 1);
+    assert.equal((await f.call('/places/search', { points: [suggestion.coords], kinds: ['inn', 'fuel'], radiusKm: 2 })).body.places.length, 1);
+    assert.equal((await f.call('/places/search', { points: [suggestion.coords], kinds: ['inn'], radiusKm: 2 })).body.places.length, 0);
+
+    const requests: { headers: Headers; body: { to: string[]; text: string; html?: string } }[] = [];
+    const mail = createPlaceFeedbackMailQueue(f.db, {
+      apiKey: 'mock-only', from: 'relatos@verified.example.test', to: 'reports@example.test', suggestionTo: 'contato@criabyte.com.br',
+      fetcher: async (_url, request) => {
+        requests.push({ headers: new Headers(request?.headers), body: JSON.parse(String(request?.body)) });
+        return Response.json({ id: 'mock-delivery' });
+      }
+    });
+    await Promise.all([mail.flush(), mail.flush()]);
+    assert.equal(requests.length, 1);
+    assert.deepEqual(requests[0].body.to, ['contato@criabyte.com.br']);
+    assert.match(requests[0].body.text, /Pousada do Vale[\s\S]*Categoria: Pousada[\s\S]*-23\.55, -46\.63/);
+    assert.equal(requests[0].body.html, undefined);
+    assert.equal(requests[0].headers.get('Idempotency-Key'), `place-suggestion/${suggestion.submissionId}`);
+    assert.equal(mail.status().suggestions.pending, 0);
+    mail.close();
+  } finally { await f.close(); }
+});

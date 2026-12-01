@@ -71,6 +71,13 @@ export function initializeDatabase(db:FuelDatabase){
       last_error TEXT NOT NULL DEFAULT ''
     );
     CREATE INDEX IF NOT EXISTS place_feedback_mail_pending ON place_feedback_mail(sent_at,next_attempt_at);
+    CREATE TABLE IF NOT EXISTS place_suggestion_mail (
+      id TEXT PRIMARY KEY, request_hash TEXT NOT NULL,
+      subject TEXT NOT NULL, body TEXT NOT NULL, created_at TEXT NOT NULL,
+      sent_at TEXT, attempts INTEGER NOT NULL DEFAULT 0, next_attempt_at TEXT NOT NULL,
+      last_error TEXT NOT NULL DEFAULT ''
+    );
+    CREATE INDEX IF NOT EXISTS place_suggestion_mail_pending ON place_suggestion_mail(sent_at,next_attempt_at);
     CREATE TABLE IF NOT EXISTS locations (id TEXT PRIMARY KEY, name TEXT NOT NULL, address TEXT NOT NULL, lat REAL NOT NULL, lng REAL NOT NULL, source_url TEXT NOT NULL, category TEXT NOT NULL, updated_at TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS geocoding_queries (id TEXT PRIMARY KEY, location_ids TEXT NOT NULL, updated_at TEXT NOT NULL);
     -- Public POIs continue in locations/stations. Personal selections must not enter the shared search index.

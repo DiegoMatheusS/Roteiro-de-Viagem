@@ -76,7 +76,11 @@ export function registerAdminRoutes(app: Express, options: { db: FuelDatabase; m
     // Catálogo turístico amplo: um único ponto por tela Explorar, limite de resultados.
     const viewport=req.body.bounds!==undefined;
     const points = validate(() => validateCoordinates(req.body.points, viewport?1:radiusKm > 10 ? 3 : 25));
-    const rows=viewport?validate(()=>viewportPlaceRows(db,req.body.bounds,req.body.includeFuel===true)):nearbyPlaceRows(db,points,radiusKm,{ excludeFuel: true });
+    const kinds = req.body.kinds as Place['kind'][] | undefined;
+    if (kinds !== undefined && (viewport || !Array.isArray(kinds) || !kinds.length ||
+      kinds.length > PLACE_KINDS.length || kinds.some(kind => !PLACE_KINDS.some(item => item.id === kind))))
+      throw new ApiError('Escolha categorias válidas para a busca por proximidade.');
+    const rows=viewport?validate(()=>viewportPlaceRows(db,req.body.bounds,req.body.includeFuel===true)):nearbyPlaceRows(db,points,radiusKm,{ excludeFuel: true, kinds });
     const places = rows
       .sort((a,b) => Number(b.managed) - Number(a.managed) ||
         distanceBetweenKm(points[0],[a.lat,a.lng]) - distanceBetweenKm(points[0],[b.lat,b.lng]))

@@ -27,8 +27,8 @@ export function viewportPlaceRows(db:FuelDatabase,value:unknown,includeManagedFu
 }
 
 export function nearbyPlaceRows(db: FuelDatabase, points: Coordinates[], radiusKm: number,
-  { excludeFuel = false, kind, includeInactive = false }: {
-    excludeFuel?: boolean; kind?: Place['kind']; includeInactive?: boolean;
+  { excludeFuel = false, kind, kinds, includeInactive = false }: {
+    excludeFuel?: boolean; kind?: Place['kind']; kinds?: readonly Place['kind'][]; includeInactive?: boolean;
   } = {}) {
   const params: number[] = [];
   const boxes = points.map(point => {
@@ -41,13 +41,14 @@ export function nearbyPlaceRows(db: FuelDatabase, points: Coordinates[], radiusK
   });
   // Distinct tourist search must exclude fuels BEFORE SQL LIMIT, or dense cities
   // can return only fuel stations and hide imported attractions.
-  const filter = kind ? ' AND kind=?' : excludeFuel ? " AND kind<>'fuel'" : '';
-  const orderByDistance = Boolean(kind) || excludeFuel;
+  const categories = kind ? [kind] : kinds ?? [];
+  const filter = categories.length ? ` AND kind IN (${categories.map(() => '?').join(',')})` : excludeFuel ? " AND kind<>'fuel'" : '';
+  const orderByDistance = categories.length > 0 || excludeFuel;
   const order = orderByDistance ? 'managed DESC, ABS(lat-?) + ABS(lng-?)' : 'managed DESC';
   const sortParams = orderByDistance ? [points[0][0], points[0][1]] : [];
   const activeFilter = includeInactive ? '1=1' : 'active=1';
   return (db.prepare(`SELECT * FROM stations WHERE ${activeFilter}${filter} AND (${boxes.join(' OR ')}) ORDER BY ${order} LIMIT 1000`)
-    .all(...(kind ? [kind] : []), ...params, ...sortParams) as any[])
+    .all(...categories, ...params, ...sortParams) as any[])
     .filter(place => points.some(point => distanceBetweenKm(point, [place.lat, place.lng]) <= radiusKm));
 }
 

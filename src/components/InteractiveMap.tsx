@@ -28,7 +28,8 @@ import {MapRoadAlertDialog} from './MapRoadAlertDialog';
 import {trackMapBalloon,type MarkerPopupAnchor} from '../services/mapMarkerPopup';
 import {mapPositionIsOnHighway,radarAlertsInView,RADAR_MIN_ZOOM} from '../services/mapRadarVisibility';
 import {bindMapMarkerActivation} from '../services/mapMarkerActivation';
-import { getCurrentDeviceLocation } from '../services/locationService';
+import { getCurrentDeviceLocation, type DeviceLocation } from '../services/locationService';
+import { PriceReminders } from './PriceReminders';
 import { mapContributionIcon } from './mapContributionIcon';
 import { splitRouteAtPosition } from '../services/routeProgress';
 import { updateRoleVectorRoutes, clearRoleVectorRoutes, queryRoleVectorAlternative,ROLE_TRAVELLED_ROUTE_COLOR,ROLE_VIBRANT_ROUTE_COLOR,ROLE_ROUTE_DARK_OUTLINE,SOS_BACKGROUND_ROUTE_OPACITY } from '../services/mapLibreRouteLayers';
@@ -97,6 +98,7 @@ export interface InteractiveMapProps {
   tollVehicleType?: 'car' | 'motorcycle';
   showRainLayer?: boolean;
   userLiveCoords?: [number, number];
+  priceReminderPosition?: DeviceLocation | null;
   /** Visual reference during signal loss; never a fresh fix for following. */
   userLastKnownCoords?:[number,number];
   userGpsAccuracyMeters?:number;
@@ -1814,8 +1816,12 @@ export const InteractiveMap:React.FC<InteractiveMapProps>=(props)=>{
     latestProps.current.onCameraModeChange?.(viewport?.mode??'following');
     setFallback(true);
   },[]);
-  if(fallback)return <HybridInteractiveMap {...mapProps} initialStyle={fallbackStyle??props.initialStyle} resumeViewport={fallbackViewport}/>;
-  return <React.Suspense fallback={<div className={props.className || 'w-full h-full'} role="status" aria-label="Carregando mapa"/>}>
-    <NativeNavigationMap {...mapProps} onUnavailable={onUnavailable}/>
-  </React.Suspense>;
+  return <>
+    {fallback ? <HybridInteractiveMap {...mapProps} initialStyle={fallbackStyle??props.initialStyle} resumeViewport={fallbackViewport}/> :
+      <React.Suspense fallback={<div className={props.className || 'w-full h-full'} role="status" aria-label="Carregando mapa"/>}>
+        <NativeNavigationMap {...mapProps} onUnavailable={onUnavailable}/>
+      </React.Suspense>}
+    {props.priceReminderPosition !== undefined && <PriceReminders position={props.priceReminderPosition}
+      tolls={props.tolls} vehicleType={props.tollVehicleType} navigating={props.navigationMode}/>}
+  </>;
 };
