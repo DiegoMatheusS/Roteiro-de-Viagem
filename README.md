@@ -2,7 +2,15 @@
 
 Aplicativo React/Vite para planejar passeios de carro e moto, com garagem, histórico, mapa, Comboio de Viagem e preços colaborativos de combustíveis.
 
-## Executar localmente
+## Distribuição mobile
+
+O RUAVO é distribuído como aplicativo instalado, não como aplicativo web público. Em produção, navegadores comuns (inclusive no celular) recebem apenas uma apresentação do RUAVO. Links de roteiros compartilhados continuam disponíveis para consulta, sem carregar a conta ou o planejador completo. O painel administrativo permanece em seu site separado e o Worker/API continua atendendo os clientes autorizados.
+
+A interface React e Capacitor continua compartilhada entre os ambientes de desenvolvimento e o aplicativo. O navegador local é mantido exclusivamente para desenvolvimento e testes automatizados. A detecção de plataforma não substitui autenticação e autorização da API. Android está implementado; iOS ainda exige projeto nativo, implementação dos plugins TravelNative e validação em aparelho real.
+
+Para publicar a mudança no endereço público, envie o novo artefato `roteiro-cloudflare-pages` ao Cloudflare Pages. Não desative o backend nem o proxy de roteiros compartilhados.
+
+## Executar localmente (desenvolvimento e testes)
 
 Requisito: Node.js **22.18 ou superior** (recomendado: Node.js 24).
 
