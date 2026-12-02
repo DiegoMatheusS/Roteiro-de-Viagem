@@ -70,16 +70,21 @@ jobs:
           api="${{ matrix.api }}"
           package="system-images;android-$api;google_apis;x86_64"
           image_dir="$ANDROID_HOME/system-images/android-$api/google_apis/x86_64"
-          for attempt in 1 2 3; do
-            echo "Instalando imagem Android API $api (tentativa $attempt/3)"
-            if sdkmanager --install "$package" --channel=0 && test -f "$image_dir/source.properties"; then
+          for attempt in 1 2 3 4; do
+            echo "Instalando imagem Android API $api (tentativa $attempt/4)"
+            if sdkmanager --install "$package" --channel=0 &&
+               test -f "$image_dir/source.properties" &&
+               test -s "$image_dir/system.img" &&
+               test -x "$ANDROID_HOME/emulator/emulator"; then
               echo "Imagem Android API $api instalada"
               exit 0
             fi
-            rm -rf "$image_dir"
-            if [ "$attempt" -lt 3 ]; then sleep 10; fi
+            # Hosted runners are disposable; remove incomplete SDK downloads
+            # so sdkmanager cannot retry a corrupt ZIP from its temporary cache.
+            rm -rf "$image_dir" "$ANDROID_HOME/.temp" "$HOME/.android/cache"
+            if [ "$attempt" -lt 4 ]; then sleep "$((20 * attempt))"; fi
           done
-          echo "Falha ao instalar imagem API $api após três tentativas" >&2
+          echo "Falha ao instalar imagem API $api após quatro tentativas" >&2
           exit 1
       - uses: reactivecircus/android-emulator-runner@v2
         with:
