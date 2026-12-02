@@ -789,7 +789,7 @@ const HybridInteractiveMap: React.FC<InteractiveMapProps & {resumeViewport?:MapF
       };
       const element=marker.getElement();
       if(element){
-        element.setAttribute('aria-label',`${roadAlertTitle(alert)}. ${alert.source==='pardal'?'Ver detalhes do radar':'Confirmar se ainda está no local'}`);
+        element.setAttribute('aria-label',`${roadAlertTitle(alert)}. ${alert.source?'Ver detalhes do radar':'Confirmar se ainda está no local'}`);
         const unbind=bindMapMarkerActivation(element,open);
         marker.once('remove',unbind);
       }else marker.on('click',open);

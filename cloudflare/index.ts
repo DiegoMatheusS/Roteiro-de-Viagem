@@ -8,6 +8,7 @@ import {createApi} from '../server/api';
 import {initializeDatabase} from '../server/schema';
 import {bootstrapInitialAdmin} from '../server/bootstrap-admin';
 import {createRadarSync,type RadarSourceStore} from '../server/radars';
+import {createOfficialRadarSync} from '../server/officialRadars';
 import {durableSqlite} from './sqlite';
 import {edgeTrafficRedOnlyPng,sanitizeEdgePhoto,type PhotoImagesBinding} from './images';
 import {restoreFromR2} from './restore';
@@ -23,6 +24,7 @@ interface Env{
   PUBLIC_ADMIN_URL?:string;
   PUBLIC_API_URL?:string;
   PARDAL_ENABLED?:string;
+  OFFICIAL_RADARS_ENABLED?:string;
   TOMTOM_TRAFFIC_API_KEY?:string;
   RDV_BOOTSTRAP_ADMIN_EMAIL?:string;
   RDV_BOOTSTRAP_ADMIN_HASH?:string;
@@ -121,7 +123,8 @@ export class RuavoDatabase extends DurableObject<Env>{
         traffic:{key:()=>env.TOMTOM_TRAFFIC_API_KEY||'',redOnlyPng:edgeTrafficRedOnlyPng,
           publicOrigin:req=>req.get('X-Ruavo-Api-Origin')||''},radarSourceStore:sourceStore});
       const radarSync=createRadarSync(db,{enabled:env.PARDAL_ENABLED!=='0',sourceStore});
-      return {db,api,radarSync};
+      const officialRadarSync=createOfficialRadarSync(db,{enabled:env.OFFICIAL_RADARS_ENABLED!=='0'});
+      return {db,api,radarSync,officialRadarSync};
     }catch(error){
       throw new DatabaseStartupError(component,error);
     }
@@ -135,12 +138,14 @@ export class RuavoDatabase extends DurableObject<Env>{
     });
     await this.restoration;
   }
-  private async schedule({db,api}:ReturnType<RuavoDatabase['openDatabase']>){
+  private async schedule({db,api,officialRadarSync}:ReturnType<RuavoDatabase['openDatabase']>){
     const times:number[]=[];
     if(this.env.PARDAL_ENABLED!=='0'){
       const radar=db.prepare('SELECT next_attempt_at,next_check_at FROM radar_sync WHERE id=1').get() as {next_attempt_at:string;next_check_at:string|null};
       times.push(Math.max(Date.parse(radar.next_attempt_at),radar.next_check_at?Date.parse(radar.next_check_at):0));
     }
+    const officialDue=officialRadarSync.nextDue();
+    if(officialDue!==null)times.push(officialDue);
     times.push(...api.locals.feedbackMail.nextDue());
     const due=times.filter(Number.isFinite);
     if(!due.length){await this.ctx.storage.deleteAlarm();return;}
@@ -179,7 +184,7 @@ export class RuavoDatabase extends DurableObject<Env>{
     if(this.ctx.id.toString()!==databaseId(this.env).toString())return;
     const runtime=this.runtime??=this.openDatabase();
     await this.restoreIfConfigured(runtime.db);
-    try{await runtime.radarSync.run();await runtime.api.locals.feedbackMail.flush();}
+    try{await Promise.all([runtime.radarSync.run(),runtime.officialRadarSync.run(),runtime.api.locals.feedbackMail.flush()]);}
     finally{await this.schedule(runtime);}
   }
 }

@@ -28,7 +28,7 @@ export function useViewportRoadAlerts(viewport:RoadAlertViewport|null){
     if(!key){setAlerts([]);return;}
     const controller=new AbortController();
     const [south,north,west,east]=key.split(',').map(Number);
-    const query=new URLSearchParams({south:String(south),north:String(north),west:String(west),east:String(east)});
+    const query=new URLSearchParams({south:String(south),north:String(north),west:String(west),east:String(east),officialRadars:'1'});
     const refresh=async()=>{
       try{
         const result=await fuelApi<{alerts:RoadAlert[]}>(`/road-alerts/map?${query}`,{signal:controller.signal});

@@ -37,7 +37,7 @@ export function MapRoadAlertDialog({ alert, marker, busy, error, message, onClos
     };
   }, [anchor, content]);
 
-  const imported = alert.source === 'pardal';
+  const imported = Boolean(alert.source);
   const dialog = <section role="dialog" aria-label="Confirmar ocorrência no mapa"
     className={anchor
       ? 'w-[min(285px,calc(100vw-32px))] max-h-[min(250px,55dvh)] overflow-y-auto rounded-2xl bg-white p-3'
