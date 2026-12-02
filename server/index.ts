@@ -5,8 +5,10 @@ import { openDatabase } from './db';
 import { createApi } from './app';
 import { bootstrapInitialAdmin } from './bootstrap-admin';
 import {startRadarUpdates} from './radars';
+import {seedCuratedDestinations} from './curatedDestinations';
 
 const db = openDatabase();
+seedCuratedDestinations(db);
 const bootstrap = bootstrapInitialAdmin(db, {
   email: process.env.RDV_BOOTSTRAP_ADMIN_EMAIL,
   passwordHash: process.env.RDV_BOOTSTRAP_ADMIN_HASH,

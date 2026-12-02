@@ -1,5 +1,7 @@
+import type {TourismPurpose} from './admin';
+
 export type ExploreCoords = [number, number];
-export type ExploreFilter = 'all' | 'near' | 'nature' | 'culture' | 'road' | 'cities' | 'waterfalls' | 'lakes' | 'parks' | 'racetracks' | 'businesses';
+export type ExploreFilter = 'all' | 'near' | 'nature' | 'culture' | 'road' | 'cities' | 'waterfalls' | 'lakes' | 'parks' | 'racetracks' | 'businesses' | TourismPurpose;
 export type ExploreArea = 'all' | 'metropolitan' | 'inland' | 'coast';
 
 export interface ExplorePlace {
@@ -18,4 +20,5 @@ export interface ExplorePlace {
   sourceUrl?: string;
   coordinateSource?: string;
   curated?: boolean;
+  tourismPurpose?: TourismPurpose;
 }

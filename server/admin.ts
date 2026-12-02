@@ -6,8 +6,10 @@ import { ApiError, auth, administrator, asyncRoute, now, user, validate, observa
 import { lookupMapPlace, validateCoordinates, nearbyPlaceRows, viewportPlaceRows, type MapFetch } from './maps';
 import { distanceBetweenKm } from '../src/services/gpsTracking';
 import { validatePriceDraft } from '../src/services/fuelPriceRules';
-import { PLACE_KINDS, TOURIST_PLACE_KINDS, type Place, type PriceHistory } from '../src/types/admin';
+import { PLACE_KINDS, TOURIST_PLACE_KINDS, TOURISM_PURPOSES, isTouristPlace, type Place, type PriceHistory } from '../src/types/admin';
 import { isLodgingKind, type LodgingRate } from '../src/types/lodgingRates';
+import { municipalityByCode } from './municipalities';
+import { REGION_RADIUS_KM, registerRegionalPlaces } from './regionalPlaces';
 
 const pageArgs = (req: Request) => {
   const page = Number(req.query.page || 1);
@@ -27,7 +29,19 @@ const websiteUrl = (value: unknown) => {
   return website;
 };
 const placeDto = (row: any): Place => ({ id: row.id, name: row.name, kind: row.kind, lat: row.lat, lng: row.lng, address: row.address,
-  sourceUrl: row.source_url, description: row.description, website: row.website, phone: row.phone, active: Boolean(row.active), managed:Boolean(row.managed), openingHours: row.opening_hours || undefined });
+  sourceUrl: row.source_url, description: row.description, website: row.website, phone: row.phone, active: Boolean(row.active), managed:Boolean(row.managed), openingHours: row.opening_hours || undefined,
+  tourismPurpose: row.tourism_purpose || undefined });
+const purposeId = (value: unknown) => {
+  if (value === undefined || value === '') return '';
+  const purpose = TOURISM_PURPOSES.find(option => option.id === value);
+  if (!purpose) throw new ApiError('Escolha uma classificação turística válida.');
+  return purpose.id;
+};
+const placePurpose = (kind: string, value: unknown) => {
+  const purpose = purposeId(value);
+  if (purpose && !isTouristPlace(kind)) throw new ApiError('Use a classificação somente em locais turísticos.');
+  return purpose;
+};
 const pendingLodgingRates = `FROM lodging_rates r JOIN stations s ON s.id=r.place_id JOIN users u ON u.id=r.user_id
   WHERE r.status='pending' AND s.active=1 AND s.kind IN ('hotel','inn')`;
 
@@ -87,7 +101,21 @@ export function registerAdminRoutes(app: Express, options: { db: FuelDatabase; m
       .slice(0, viewport?500:150).map(placeDto);
     res.json({ places });
   });
+  app.get('/api/places/tourism', (req, res) => {
+    const purpose = purposeId(req.query.purpose);
+    const items = db.prepare("SELECT * FROM stations WHERE active=1 AND tourism_purpose<>'' AND (?='' OR tourism_purpose=?) ORDER BY name,id LIMIT 250")
+      .all(purpose, purpose).map(placeDto);
+    res.json({ items });
+  });
   app.get('/api/places/:id', (req, res) => res.json(placeDto(activePlace(req.params.id))));
+  app.get('/api/places/:id/travel-support', (req, res) => {
+    const destination = activePlace(req.params.id);
+    const center: [number, number] = [destination.lat, destination.lng];
+    const items = (['hotel', 'inn', 'fuel'] as const).flatMap(kind => nearbyPlaceRows(db, [center], 8, { kind })
+      .sort((a, b) => distanceBetweenKm(center, [a.lat, a.lng]) - distanceBetweenKm(center, [b.lat, b.lng]))
+      .slice(0, 2).map(placeDto));
+    res.json({ items });
+  });
   app.get('/api/places/:id/nightly-rate', (req, res) => {
     requireLodging(req.params.id);
     const rate = db.prepare(`SELECT price_cents / 100.0 AS price, observed_at AS observedAt
@@ -130,6 +158,7 @@ export function registerAdminRoutes(app: Express, options: { db: FuelDatabase; m
 
   // UI visibility never substitutes for authorization on every administrative request.
   app.use('/api/admin', auth, administrator);
+  registerRegionalPlaces(app, db, limit, options.mapFetch);
   app.get('/api/admin/summary', (_req, res) => {
     const count = (sql: string) => (db.prepare(sql).get() as any).count;
     res.json({ tolls: count("SELECT COUNT(*) AS count FROM toll_entries WHERE status='pending'"), photos: count("SELECT COUNT(*) AS count FROM photos ph JOIN stations s ON s.id=ph.station_id WHERE ph.status='pending' AND s.active=1"),
@@ -167,9 +196,22 @@ export function registerAdminRoutes(app: Express, options: { db: FuelDatabase; m
     const q = text(String(req.query.q || ''), 100);
     const kind = String(req.query.kind || '');
     const touristOnly = req.query.group === 'tourist';
+    const purpose = purposeId(req.query.purpose);
     const params: (string | number)[] = [`%${q}%`, `%${q}%`, kind, kind];
-    const filter = touristOnly ? ` AND kind IN (${TOURIST_PLACE_KINDS.map(() => '?').join(',')})` : '';
+    let filter = touristOnly ? ` AND kind IN (${TOURIST_PLACE_KINDS.map(() => '?').join(',')})` : '';
     if (touristOnly) params.push(...TOURIST_PLACE_KINDS);
+    if (purpose) { filter += ' AND tourism_purpose=?'; params.push(purpose); }
+    if (req.query.municipality !== undefined) {
+      const city = municipalityByCode(Number(req.query.municipality));
+      if (!city) throw new ApiError('Escolha um município válido.');
+      const [lat, lng] = city.coords;
+      const latScale = 111.195, lngScale = latScale * Math.cos(lat * Math.PI / 180);
+      filter += ` AND lat BETWEEN ? AND ? AND lng BETWEEN ? AND ?
+        AND ((lat-?)*(lat-?)*? + (lng-?)*(lng-?)*?) <= ?`;
+      params.push(lat - REGION_RADIUS_KM / latScale, lat + REGION_RADIUS_KM / latScale,
+        lng - REGION_RADIUS_KM / lngScale, lng + REGION_RADIUS_KM / lngScale,
+        lat, lat, latScale ** 2, lng, lng, lngScale ** 2, REGION_RADIUS_KM ** 2);
+    }
     const where = "WHERE (name LIKE ? OR address LIKE ?) AND (?='' OR kind=?)" + filter;
     const result = pageResult(req, `SELECT * FROM stations ${where} ORDER BY active DESC,name,id`, `SELECT COUNT(*) AS count FROM stations ${where}`, params);
     result.items = result.items.map(placeDto) as any;
@@ -184,6 +226,7 @@ export function registerAdminRoutes(app: Express, options: { db: FuelDatabase; m
       if (req.body.expectedKind === 'police' && place.kind !== 'police') {
         throw new ApiError('Informe o link de uma delegacia ou posto policial com atendimento ao público.', 422);
       }
+      if (req.body.expectedKind && place.kind !== req.body.expectedKind) throw new ApiError('O local mudou de categoria no mapa.', 422);
     } else {
       if (!PLACE_KINDS.some(kind => kind.id === req.body.kind)) throw new ApiError('Escolha uma categoria válida.');
       const [[lat, lng]] = validate(() => validateCoordinates([[req.body.lat, req.body.lng]]));
@@ -201,9 +244,10 @@ export function registerAdminRoutes(app: Express, options: { db: FuelDatabase; m
     }
     const existing = db.prepare('SELECT id FROM stations WHERE id=?').get(place.id);
     if (existing) throw new ApiError('Este estabelecimento já está cadastrado. Use a busca para editar ou reativar.', 409);
+    const purpose = placePurpose(place.kind, req.body.tourismPurpose);
     transaction(() => {
-      db.prepare(`INSERT INTO stations(id,name,lat,lng,address,source_url,opening_hours,map_updated_at,kind,active,managed,description,website,phone)
-        VALUES(?,?,?,?,?,?,?,?,?,1,1,?,?,?)`).run(place.id, place.name, place.lat, place.lng, place.address, place.sourceUrl, place.openingHours || null, now(), place.kind, place.description, place.website, place.phone);
+      db.prepare(`INSERT INTO stations(id,name,lat,lng,address,source_url,opening_hours,map_updated_at,kind,active,managed,description,website,phone,tourism_purpose)
+        VALUES(?,?,?,?,?,?,?,?,?,1,1,?,?,?,?)`).run(place.id, place.name, place.lat, place.lng, place.address, place.sourceUrl, place.openingHours || null, now(), place.kind, place.description, place.website, place.phone, purpose);
       syncToll(place);
       audit(user(res).id, 'places', place.id, 'create');
     });
@@ -214,6 +258,7 @@ export function registerAdminRoutes(app: Express, options: { db: FuelDatabase; m
     if (!previous) throw new ApiError('Estabelecimento não encontrado.', 404);
     const kind = req.body.kind === undefined ? previous.kind : req.body.kind;
     if (!PLACE_KINDS.some(option => option.id === kind)) throw new ApiError('Escolha uma categoria válida.');
+    const purpose = placePurpose(kind, req.body.tourismPurpose ?? (isTouristPlace(kind) ? previous.tourism_purpose : ''));
     const name = text(req.body.name, 150, true), address = text(req.body.address, 250), description = text(req.body.description || '', 1000), phone = text(req.body.phone || '', 50), website = websiteUrl(req.body.website), hours = text(req.body.openingHours || '', 200);
     const [[lat, lng]] = validate(() => validateCoordinates([[req.body.lat === undefined ? previous.lat : req.body.lat, req.body.lng === undefined ? previous.lng : req.body.lng]]));
     const sourceUrl = previous.id.startsWith('admin:') ? `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lng}#map=17/${lat}/${lng}` : previous.source_url;
@@ -223,8 +268,8 @@ export function registerAdminRoutes(app: Express, options: { db: FuelDatabase; m
       if (duplicate) throw new ApiError('Já existe um cadastro ativo desse local nesta categoria. Use o cadastro existente.', 409);
     }
     transaction(() => {
-      db.prepare('UPDATE stations SET name=?,address=?,description=?,website=?,phone=?,opening_hours=?,hours_verified_at=?,active=?,lat=?,lng=?,source_url=?,kind=?,managed=1 WHERE id=?')
-        .run(name, address, description, website, phone, hours || null, req.body.hoursVerified === true && hours ? now() : previous.opening_hours === hours ? previous.hours_verified_at : null, Number(req.body.active), lat, lng, sourceUrl, kind, req.params.id);
+      db.prepare('UPDATE stations SET name=?,address=?,description=?,website=?,phone=?,opening_hours=?,hours_verified_at=?,active=?,lat=?,lng=?,source_url=?,kind=?,tourism_purpose=?,managed=1 WHERE id=?')
+        .run(name, address, description, website, phone, hours || null, req.body.hoursVerified === true && hours ? now() : previous.opening_hours === hours ? previous.hours_verified_at : null, Number(req.body.active), lat, lng, sourceUrl, kind, purpose, req.params.id);
       syncToll(placeDto(db.prepare('SELECT * FROM stations WHERE id=?').get(req.params.id)));
       audit(user(res).id, 'places', req.params.id, 'update', JSON.stringify({ before: { name: previous.name, kind: previous.kind, active: previous.active }, after: { name, kind, active: req.body.active } }));
     });

@@ -1,7 +1,9 @@
 import {useEffect,useMemo,useRef,useState,type CSSProperties,type PointerEvent} from 'react';
-import {Bookmark,ChevronRight,ChevronUp,Compass,Droplets,Flag,Landmark,LocateFixed,MapPin,Mic,Route,Search,Trees,Waves,X} from 'lucide-react';
+import {Bookmark,ChevronRight,ChevronUp,Compass,Droplets,Flag,Landmark,LocateFixed,MapPin,Mic,Route,Search,Trees,Waves,X,Luggage} from 'lucide-react';
 import type {TripPlan,Vehicle} from '../types';
 import type {ExploreArea,ExploreFilter,ExplorePlace} from '../types/explore';
+import type {Place} from '../types/admin';
+import {fuelApi} from '../services/fuelApi';
 import {EXPLORE_AREA_LABELS,exploreDistanceKm,filterExplorePlaces,mergeExplorePlaces} from '../services/explorePlaces';
 import {useDeviceLocation} from '../hooks/useDeviceLocation';
 import {useTouristDiscoveryAnchor} from '../hooks/useTouristDiscoveryAnchor';
@@ -10,8 +12,10 @@ import {useExplorePhotos} from '../hooks/useExplorePhotos';
 import {useGpsPermissionAction} from '../hooks/useGpsPermissionAction';
 import {InteractiveMap} from './InteractiveMap';
 import {TripPreviewScreen} from './TripPreviewScreen';
+import {DestinationStops} from './DestinationStops';
 import {ExplorePlacePhoto} from './ExplorePlacePhoto';
 import {fetchRouteChoices,choiceToTrip} from '../services/routeChoices';
+import {prepareRoadPreview} from '../services/itinerary';
 import {GUEST_NAVIGATION_VEHICLE} from '../services/guestNavigationVehicle';
 import '../role-explore-figma.css';
 
@@ -24,7 +28,8 @@ interface ToursTabProps {
 const PAGE_SIZE=20;
 const filterTitles:Record<ExploreFilter,string>={all:'Todos os passeios',near:'Perto de você',
   nature:'Natureza',culture:'Cultura',road:'Estradas',cities:'Cidades',
-  waterfalls:'Cachoeiras',lakes:'Lagos',parks:'Parques',racetracks:'Autódromos',businesses:'Estabelecimentos'};
+  waterfalls:'Cachoeiras',lakes:'Lagos',parks:'Parques',racetracks:'Autódromos',businesses:'Estabelecimentos',
+  vacation:'Para passear nas férias',day_trip:'Passeios comuns'};
 function isSaoPauloArea(coords:[number,number]) {
   return coords[0]>-23.9&&coords[0]<-23.2&&coords[1]>-47.05&&coords[1]<-46.2;
 }
@@ -53,12 +58,24 @@ export function ToursTab({currentVehicle,onStartTrip,onSaveTrip,savedTripIds}:To
   const touristOrigin=useTouristDiscoveryAnchor(origin);
   // A aba Explorar procura destinos de passeio, não apenas os 5 km do mapa de postos.
   const places=useNearbyPlaces(touristOrigin?[touristOrigin]:[],Boolean(touristOrigin),120);
+  const [classified,setClassified]=useState<Place[]>([]);
+  const [classifiedStatus,setClassifiedStatus]=useState<'loading'|'ready'|'unavailable'>('loading');
+  useEffect(()=>{
+    const controller=new AbortController();
+    void fuelApi<{items:Place[]}>('/places/tourism',{signal:controller.signal}).then(result=>{
+      if(!controller.signal.aborted){setClassified(result.items);setClassifiedStatus('ready');}
+    }).catch(()=>{if(!controller.signal.aborted)setClassifiedStatus('unavailable');});
+    return()=>controller.abort();
+  },[]);
   const [filter,setFilter]=useState<ExploreFilter>('all');
   const [area,setArea]=useState<ExploreArea>('all');
   const [query,setQuery]=useState('');
   const [visibleCount,setVisibleCount]=useState(PAGE_SIZE);
   const updateQuery=(value:string)=>{setQuery(value);setVisibleCount(PAGE_SIZE);};
-  const updateFilter=(value:ExploreFilter)=>{setFilter(value);setVisibleCount(PAGE_SIZE);};
+  const updateFilter=(value:ExploreFilter)=>{
+    setFilter(value);setVisibleCount(PAGE_SIZE);
+    if(value==='vacation'||value==='day_trip'){setArea('all');setCollapsed(false);}
+  };
   const updateArea=(value:ExploreArea)=>{
     setArea(value);setVisibleCount(PAGE_SIZE);
     if(filter==='near')setFilter('all');
@@ -66,10 +83,14 @@ export function ToursTab({currentVehicle,onStartTrip,onSaveTrip,savedTripIds}:To
   const [busyId,setBusyId]=useState<string|null>(null);
   const [error,setError]=useState('');
   const [preview,setPreview]=useState<TripPlan|null>(null);
+  const [previewDestination,setPreviewDestination]=useState<string|null>(null);
+  const [previewError,setPreviewError]=useState('');
   const [voiceError,setVoiceError]=useState('');
   const pending=useRef<AbortController|null>(null);
+  useEffect(()=>()=>pending.current?.abort(),[]);
 
-  const allPlaces=useMemo(()=>mergeExplorePlaces(places,touristOrigin),[places,touristOrigin?.[0],touristOrigin?.[1]]);
+  const allPlaces=useMemo(()=>mergeExplorePlaces([...classified,...places],touristOrigin),
+    [classified,places,touristOrigin?.[0],touristOrigin?.[1]]);
   const filtered=useMemo(()=>filterExplorePlaces(allPlaces,filter,query,touristOrigin,area),
     [allPlaces,filter,query,touristOrigin?.[0],touristOrigin?.[1],area]);
   const visible=filtered.slice(0,visibleCount);
@@ -78,7 +99,7 @@ export function ToursTab({currentVehicle,onStartTrip,onSaveTrip,savedTripIds}:To
   const regionLabel=touristOrigin&&isSaoPauloArea(touristOrigin)?'São Paulo, SP':touristOrigin?'Localização atual':'';
   const nearest=touristOrigin&&featured?Math.round(exploreDistanceKm(touristOrigin,featured.coords)):null;
 
-  const loadRoute=async(place:Pick<ExplorePlace,'id'|'name'|'coords'>,saveOnly=false,startNow=false)=>{
+  const loadRoute=async(place:Pick<ExplorePlace,'id'|'name'|'coords'|'tourismPurpose'>,saveOnly=false,startNow=false)=>{
     if(!origin){
       setError('Ative o GPS para calcular uma rota real a partir da sua localização.');
       setCollapsed(false);
@@ -89,20 +110,45 @@ export function ToursTab({currentVehicle,onStartTrip,onSaveTrip,savedTripIds}:To
     pending.current=controller;
     setBusyId(place.id);setError('');
     try{
-      const options=await fetchRouteChoices(origin,place.coords,controller.signal);
+      const vacation=place.tourismPurpose==='vacation';
+      const options=await fetchRouteChoices(origin,place.coords,controller.signal,vacation?'fast':'tourist');
       if(controller.signal.aborted)return;
       if(!options.length)throw new Error('Nenhuma rota rodoviária encontrada para este destino.');
-      const verified=choiceToTrip(options[0],currentVehicle||GUEST_NAVIGATION_VEHICLE,origin,{
+      const verified={...choiceToTrip(options[0],currentVehicle||GUEST_NAVIGATION_VEHICLE,origin,{
         name:place.name,coords:place.coords
-      });
+      }), tourismPurpose:place.tourismPurpose};
       if(saveOnly)onSaveTrip(verified);
-      else if(startNow)onStartTrip(verified);
-      else setPreview(verified);
+      else if(startNow&&!vacation)onStartTrip(verified);
+      else{
+        setPreviewDestination(vacation?place.id:null);
+        setPreviewError('');
+        setPreview(verified);
+      }
     }catch(err){
       if(!controller.signal.aborted){setError((err as Error).message);setCollapsed(false);}
     }finally{
       if(pending.current===controller){pending.current=null;setBusyId(null);}
     }
+  };
+  const closePreview=()=>{
+    pending.current?.abort();
+    setPreview(null);setPreviewDestination(null);setPreviewError('');
+  };
+  const toggleStop=async(place:Place)=>{
+    if(!preview||pending.current)return;
+    const controller=new AbortController();
+    pending.current=controller;
+    setBusyId(place.id);setPreviewError('');
+    const stops=preview.manualStops??[];
+    const nextStops=stops.some(stop=>stop.location.id===place.id)
+      ? stops.filter(stop=>stop.location.id!==place.id)
+      : [...stops,{id:crypto.randomUUID(),stayMinutes:0,location:{id:place.id,name:place.name,
+          coords:[place.lat,place.lng] as [number,number],category:place.kind}}];
+    try{
+      const next=await prepareRoadPreview({...preview,manualStops:nextStops},currentVehicle||GUEST_NAVIGATION_VEHICLE,controller.signal);
+      if(!controller.signal.aborted)setPreview(next);
+    }catch(error){if(!controller.signal.aborted)setPreviewError((error as Error).message);}
+    finally{if(pending.current===controller){pending.current=null;setBusyId(null);}}
   };
   const speechSearch=()=>{
     setVoiceError('');
@@ -123,7 +169,7 @@ export function ToursTab({currentVehicle,onStartTrip,onSaveTrip,savedTripIds}:To
     <header className="rdv-explore-header">
       <div className="rdv-explore-heading">
         <h1>Explorar</h1>
-        <select aria-label="Região de São Paulo" value={area}
+        <select aria-label="Região dos passeios" value={area}
           onChange={event=>updateArea(event.target.value as ExploreArea)}>
           {Object.entries(EXPLORE_AREA_LABELS).map(([value,label])=><option key={value} value={value}>{label}</option>)}
         </select>
@@ -141,10 +187,16 @@ export function ToursTab({currentVehicle,onStartTrip,onSaveTrip,savedTripIds}:To
           onClick={()=>updateFilter('all')} className={filter==='all'?'is-selected':''}>
           <Compass size={17} strokeWidth={1.6}/>Todos
         </button>
+        <button type="button" aria-pressed={filter==='vacation'}
+          onClick={()=>updateFilter('vacation')} className={filter==='vacation'?'is-selected':''}>
+          <Luggage size={17} strokeWidth={1.6}/>{filterTitles.vacation}
+        </button>
         <button type="button" aria-pressed={filter==='near'}
           onClick={()=>updateFilter('near')} className={filter==='near'?'is-selected':''}>
           <LocateFixed size={17} strokeWidth={1.7}/>Perto de mim
         </button>
+        <button type="button" aria-pressed={filter==='day_trip'}
+          onClick={()=>updateFilter('day_trip')} className={filter==='day_trip'?'is-selected':''}>Passeio comum</button>
         <button type="button" aria-pressed={filter==='nature'}
           onClick={()=>updateFilter('nature')} className={filter==='nature'?'is-selected':''}>
           <Trees size={17} strokeWidth={1.6}/>Natureza
@@ -183,7 +235,7 @@ export function ToursTab({currentVehicle,onStartTrip,onSaveTrip,savedTripIds}:To
     <div className="rdv-explore-map" aria-label="Mapa das redondezas">
       <InteractiveMap roadStyle initialStyle="light" userLiveCoords={origin}
         focusedCoords={mapFocus} focusedZoom={12.5} placeDensityMode="all"
-        onGoToPlace={place=>void loadRoute(place,false,true)}
+        onGoToPlace={place=>void loadRoute(allPlaces.find(item=>item.id===place.id)??place,false,true)}
         showFuelStations={false} className="w-full h-full"/>
       <button type="button" className="rdv-explore-map-gps" aria-label="Centralizar nas redondezas do GPS"
         onClick={centerOnGps}><LocateFixed size={22}/></button>
@@ -260,7 +312,9 @@ export function ToursTab({currentVehicle,onStartTrip,onSaveTrip,savedTripIds}:To
           onClick={()=>setVisibleCount(count=>count+PAGE_SIZE)}>Mostrar mais</button>}
         {filtered.length===0&&<div className="rdv-explore-empty">
           <Compass size={24} strokeWidth={1.5}/>
-          <strong>{query?'Nenhum passeio encontrado':'Nenhum passeio próximo cadastrado'}</strong>
+          <strong>{(filter==='vacation'||filter==='day_trip')&&classifiedStatus!=='ready'
+            ? classifiedStatus==='loading'?'Carregando destinos…':'Não foi possível carregar os destinos.'
+            : query||filter==='vacation'||filter==='day_trip'?'Nenhum passeio encontrado':'Nenhum passeio próximo cadastrado'}</strong>
           {query&&<button type="button" onClick={()=>{updateQuery('');updateFilter('all');}}>Limpar busca</button>}
         </div>}
       </div>
@@ -268,8 +322,11 @@ export function ToursTab({currentVehicle,onStartTrip,onSaveTrip,savedTripIds}:To
     </div>
     {preview&&<TripPreviewScreen key={preview.id} trip={preview}
       vehicleType={currentVehicle?.type||'motorcycle'} isSaved={savedTripIds.includes(preview.id)}
-      onClose={()=>setPreview(null)} onAdjust={()=>setPreview(null)}
+      onClose={closePreview} onAdjust={closePreview}
+      mapEditing={busyId!==null} mapEditError={previewError}
+      routeDetails={previewDestination&&<DestinationStops key={previewDestination} id={previewDestination}
+        stops={preview.manualStops??[]} busy={busyId!==null} onToggle={place=>void toggleStop(place)}/>}
       onSave={()=>onSaveTrip(preview)}
-      onStart={()=>{onStartTrip(preview);setPreview(null);}}/>}
+      onStart={()=>{onStartTrip(preview);closePreview();}}/>}
   </section>;
 }

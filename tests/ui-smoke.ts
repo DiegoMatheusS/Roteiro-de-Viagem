@@ -196,16 +196,16 @@ try {
   await exploring.getByRole('button',{name:'Cidades',exact:true}).click();
   assert.equal(await exploring.locator('.rdv-explore-route-row').count(),14);
   await exploring.getByRole('heading',{name:'Campos do Jordão',exact:true}).waitFor();
-  await exploring.getByLabel('Região de São Paulo').selectOption('inland');
+  await exploring.getByLabel('Região dos passeios').selectOption('inland');
   await exploring.getByRole('button',{name:'Todos',exact:true}).click();
   await exploring.getByPlaceholder('Buscar passeios').fill('bauru');
   await exploring.getByRole('heading',{name:'Jardim Botânico Municipal de Bauru',exact:true}).waitFor();
   await exploring.getByPlaceholder('Buscar passeios').fill('');
-  await exploring.getByLabel('Região de São Paulo').selectOption('coast');
+  await exploring.getByLabel('Região dos passeios').selectOption('coast');
   await exploring.getByPlaceholder('Buscar passeios').fill('rio santos');
   await exploring.getByRole('heading',{name:'Rodovia Rio–Santos',exact:true}).waitFor();
   await exploring.getByPlaceholder('Buscar passeios').fill('');
-  await exploring.getByLabel('Região de São Paulo').selectOption('all');
+  await exploring.getByLabel('Região dos passeios').selectOption('all');
   await exploring.getByRole('button',{name:'Cachoeiras',exact:true}).click();
   await exploring.getByRole('heading',{name:'Cachoeira dos Pretos',exact:true}).waitFor();
   await exploring.getByRole('button',{name:'Lagos',exact:true}).click();
@@ -927,6 +927,7 @@ try {
   });
   assert.equal(registeredPolice.status, 200);
   assert.equal((await registeredPolice.json() as any).station.name, 'Delegacia de teste do painel');
+  await adminPage.getByRole('button', { name: 'Fechar edição', exact: true }).click();
   await adminPage.getByRole('button', { name: 'Configurações', exact: true }).click();
   await adminPage.getByRole('heading', { name: 'Alterar senha', exact: true }).waitFor();
   await adminPage.getByRole('heading', { name: 'Alterar e-mail', exact: true }).waitFor();
@@ -1004,15 +1005,25 @@ try {
   await categoryEditor.getByRole('button', { name: 'Fechar edição', exact: true }).click();
   const revisedCategoryRow = adminPage.getByRole('row').filter({ hasText: 'Cachoeira cadastrada no painel' });
   await revisedCategoryRow.getByRole('cell', { name: 'Mirante', exact: true }).waitFor();
+  await adminPage.setViewportSize({ width: 390, height: 844 });
   await revisedCategoryRow.getByRole('button', { name: 'Editar', exact: true }).click();
+  const editDialog = adminPage.getByRole('dialog', { name: 'Editar Cachoeira cadastrada no painel', exact: true });
+  const editorInView = await editDialog.evaluate(dialog => {
+    const bounds = dialog.getBoundingClientRect();
+    return bounds.top >= 0 && bounds.bottom <= window.innerHeight && dialog.contains(document.activeElement);
+  });
+  assert.equal(editorInView, true, 'O editor abre no espaço visível do celular e recebe o foco');
   assert.equal(await categoryEditor.getByLabel('Categoria do local', { exact: true }).evaluate((element: HTMLSelectElement) => element.value), 'viewpoint');
-  await adminPage.getByRole('button', { name: 'Fechar edição', exact: true }).click();
+  await adminPage.keyboard.press('Escape');
+  await editDialog.waitFor({ state: 'hidden' });
+  await adminPage.setViewportSize({ width: 1365, height: 900 });
   await adminPage.getByRole('button', { name: 'Importar do OpenStreetMap', exact: true }).click();
   await adminPage.getByLabel('Link do estabelecimento no OpenStreetMap').fill('https://www.openstreetmap.org/node/456');
   await adminPage.getByRole('button', { name: 'Verificar e cadastrar', exact: true }).click();
   await adminPage.getByLabel('Nome', { exact: true }).fill('Restaurante revisado pela administração');
   await adminPage.getByRole('button', { name: 'Salvar cadastro', exact: true }).click();
   await adminPage.getByText('Dados salvos.', { exact: true }).waitFor();
+  await adminPage.getByRole('button', { name: 'Fechar edição', exact: true }).click();
 
   await adminPage.route('https://tile.openstreetmap.org/**', route => route.fulfill({ contentType: 'image/png', body: blankMapTile }));
   await adminPage.getByRole('button', { name: 'Adicionar estabelecimento', exact: true }).click();
@@ -1028,6 +1039,7 @@ try {
   await hotelEditor.getByLabel('Valor da diária (R$)', { exact: true }).fill('195,50');
   await hotelEditor.getByRole('button', { name: 'Publicar diária', exact: true }).click();
   await hotelEditor.getByRole('status').filter({ hasText: 'Diária publicada.' }).waitFor();
+  await hotelEditor.getByRole('button', { name: 'Fechar edição', exact: true }).click();
 
   await quickPlace.getByRole('button', { name: 'Marcar no mapa', exact: true }).click();
   await quickPlace.getByRole('button', { name: 'Usar centro do mapa', exact: true }).waitFor();
@@ -1039,9 +1051,27 @@ try {
   await quickPlace.getByLabel('Nome do estabelecimento', { exact: true }).fill('Pousada marcada no mapa');
   await quickPlace.getByRole('button', { name: 'Salvar estabelecimento', exact: true }).click();
   await adminPage.getByRole('region', { name: 'Editar Pousada marcada no mapa', exact: true }).waitFor();
-  const inn = db.prepare('SELECT lat,lng,address FROM stations WHERE name=?').get('Pousada marcada no mapa')!;
+  const inn = db.prepare('SELECT id,lat,lng,address FROM stations WHERE name=?').get('Pousada marcada no mapa')!;
   assert.notEqual(inn.lng, adminGps.longitude);
   assert.equal(inn.address, '');
+  await adminPage.getByRole('button', { name: 'Fechar edição', exact: true }).click();
+  const innRow = adminPage.getByRole('row').filter({ hasText: 'Pousada marcada no mapa' });
+  const deletePlace = innRow.getByRole('button', { name: 'Excluir', exact: true });
+  await adminPage.emulateMedia({ reducedMotion: 'no-preference' });
+  await deletePlace.hover();
+  await adminPage.mouse.down();
+  try {
+    await adminPage.waitForFunction(button => Number.parseFloat(getComputedStyle(button).scale) <= 0.96,
+      await deletePlace.elementHandle(), { timeout: 2000 });
+  } finally { await adminPage.mouse.up(); }
+  const deleteDialog = adminPage.getByRole('dialog', { name: 'Excluir estabelecimento', exact: true });
+  await deleteDialog.getByRole('button', { name: 'Cancelar', exact: true }).click();
+  await deleteDialog.waitFor({ state: 'hidden' });
+  assert.equal(db.prepare('SELECT active FROM stations WHERE id=?').get(inn.id)?.active, 1);
+  await deletePlace.click();
+  await deleteDialog.getByRole('button', { name: 'Confirmar exclusão', exact: true }).click();
+  await innRow.getByRole('cell', { name: 'Excluído do mapa', exact: true }).waitFor();
+  assert.equal(db.prepare('SELECT active FROM stations WHERE id=?').get(inn.id)?.active, 0);
 
   const rateUrl = `http://127.0.0.1:3000/api/places/${encodeURIComponent(String(hotel.id))}/nightly-rate`;
   assert.equal((await page.request.post(rateUrl, { data: { price: 220.75 } })).status(), 201);

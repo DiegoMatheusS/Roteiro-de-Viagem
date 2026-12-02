@@ -4,6 +4,7 @@ import {distanceBetweenKm} from './gpsTracking';
 export function normalizeAddressText(value:string):string {
   return value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase()
     .replace(/[^a-z0-9]+/g,' ').trim()
+    .replace(/\bsao thome(?= das letras\b|$)/g,'sao tome')
     .replace(/\b(av|avda)\b/g,'avenida').replace(/\br\b/g,'rua')
     .replace(/\brod\b/g,'rodovia').replace(/\bestr\b/g,'estrada').replace(/\bpca\b/g,'praca');
 }

@@ -20,10 +20,12 @@ const coastalCities = new Set(['Santos','São Vicente','Guarujá','Praia Grande'
   'Iguape','Ilha Comprida','Cananéia'].map(normalizeExploreText));
 
 export const EXPLORE_AREA_LABELS: Record<ExploreArea, string> = {
-  all:'Todo o estado',metropolitan:'Capital e Grande SP',inland:'Interior',coast:'Litoral'
+  all:'Todas as regiões',metropolitan:'Capital e Grande SP',inland:'Interior de SP',coast:'Litoral de SP'
 };
 
 export function exploreArea(place: ExplorePlace): Exclude<ExploreArea, 'all'> | undefined {
+  const state = /,\s*([A-Z]{2})(?:,\s*Brasil)?\s*$/.exec(place.address)?.[1];
+  if (state && state !== 'SP') return undefined;
   const city=normalizeExploreText(place.city);
   if(metropolitanCities.has(city))return 'metropolitan';
   if(coastalCities.has(city))return 'coast';
@@ -33,7 +35,8 @@ export function exploreArea(place: ExplorePlace): Exclude<ExploreArea, 'all'> | 
 
 export function normalizeExploreText(value: string): string {
   return value.normalize('NFD').replace(/[\u0300-\u036f]/g, '')
-    .toLocaleLowerCase('pt-BR').replace(/[^a-z0-9]+/g, ' ').trim();
+    .toLocaleLowerCase('pt-BR').replace(/[^a-z0-9]+/g, ' ').trim()
+    .replace(/\bsao thome(?= das letras\b|$)/g, 'sao tome');
 }
 
 export function exploreDistanceKm(from: ExploreCoords, to: ExploreCoords): number {
@@ -46,11 +49,11 @@ export function exploreDistanceKm(from: ExploreCoords, to: ExploreCoords): numbe
 function sourceToExplore(place: Place): ExplorePlace {
   const resolvedKind=placeIconKind(place.kind,place.name);
   const parts = place.address.split(',').map(part => part.trim()).filter(Boolean);
-  const city = parts.length > 1 ? parts[parts.length - 2] : parts[0] || '';
+  const city = resolvedKind === 'city' ? place.address : parts.length > 1 ? parts[parts.length - 2] : parts[0] || '';
   const category = businessKinds.has(resolvedKind)?PLACE_KINDS.find(type=>type.id===resolvedKind)!.label:resolvedKind === 'scenic_road' ? 'Estrada' :
-    cultureKinds.has(resolvedKind) || resolvedKind === 'landmark' ? 'Cultura' : 'Natureza';
+    resolvedKind === 'city' ? 'Cidade' : cultureKinds.has(resolvedKind) || resolvedKind === 'landmark' ? 'Cultura' : 'Natureza';
   return {id: place.id, name: place.name, coords: [place.lat, place.lng],
-    kind: resolvedKind, address: place.address, category, city, sourceUrl: place.sourceUrl};
+    kind: resolvedKind, address: place.address, category, city, sourceUrl: place.sourceUrl, tourismPurpose: place.tourismPurpose};
 }
 
 /** Prefer verified editorial photos without duplicating the same imported attraction. */
@@ -59,11 +62,11 @@ export function mergeExplorePlaces(
   catalog: readonly ExplorePlace[] = EXPLORE_CATALOG
 ): ExplorePlace[] {
   const result = [...catalog];
-  const names = new Map<string, ExplorePlace[]>();
-  for (const place of catalog) {
+  const names = new Map<string, number[]>();
+  for (const [index, place] of catalog.entries()) {
     for (const name of [place.name, ...(place.aliases || [])]) {
       const key = normalizeExploreText(name);
-      names.set(key, [...(names.get(key) || []), place]);
+      names.set(key, [...(names.get(key) || []), index]);
     }
   }
   for (const source of imported) {
@@ -71,11 +74,19 @@ export function mergeExplorePlaces(
       !Number.isFinite(source.lat) || !Number.isFinite(source.lng) ||
       Math.abs(source.lat) > 90 || Math.abs(source.lng) > 180) continue;
     const place = sourceToExplore(source);
-    const duplicates = names.get(normalizeExploreText(place.name)) || [];
-    if (duplicates.some(candidate => exploreDistanceKm(candidate.coords, place.coords) <= 2)) continue;
-    if (result.some(candidate => candidate.id === place.id)) continue;
+    const name = normalizeExploreText(place.name);
+    const duplicates = names.get(name) || [];
+    const sameId = result.findIndex(candidate => candidate.id === place.id);
+    const index = sameId >= 0 ? sameId : duplicates.find(candidate => exploreDistanceKm(result[candidate].coords, place.coords) <= 2);
+    if (index !== undefined) {
+      if (place.tourismPurpose) {
+        result[index] = { ...result[index], id: place.id, coords: place.coords, sourceUrl: place.sourceUrl,
+          tourismPurpose: place.tourismPurpose };
+      }
+      continue;
+    }
+    names.set(name, [...duplicates, result.length]);
     result.push(place);
-    names.set(normalizeExploreText(place.name), [...duplicates, place]);
   }
   return origin ? result.sort((a, b) => exploreDistanceKm(origin, a.coords) - exploreDistanceKm(origin, b.coords)) : result;
 }
@@ -98,6 +109,7 @@ export function filterExplorePlaces(
     if (filter === 'culture' && place.category !== 'Cultura' && !cultureKinds.has(place.kind)) return false;
     if (filter === 'road' && place.kind !== 'scenic_road' && place.category !== 'Estrada') return false;
     if (filter === 'cities' && place.kind !== 'city') return false;
+    if ((filter === 'vacation' || filter === 'day_trip') && place.tourismPurpose !== filter) return false;
     const text = normalizeExploreText([place.name, place.city, place.address, place.category, ...(place.aliases || [])].join(' '));
     return terms.every(term => text.includes(term));
   });

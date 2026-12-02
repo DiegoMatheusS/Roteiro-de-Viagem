@@ -132,6 +132,7 @@ export interface NavigationManeuver {
 export interface TripPlan {
   id: string;
   title: string;
+  tourismPurpose?: import('./admin').TourismPurpose;
   originName: string;
   originCoords: [number, number];
   destinationName: string;

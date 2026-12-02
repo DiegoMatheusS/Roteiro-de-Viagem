@@ -59,6 +59,9 @@ try{
   await start();
   let response=await request('/api/health');
   assert.equal(response.status,200,await response.text());
+  response=await request('/api/places/tourism?purpose=vacation');
+  assert.equal(response.status,200,await response.clone().text());
+  assert.deepEqual(new Set((await response.json()).items.map(place=>place.id)),new Set(['ibge:3165206','ibge:3514809']));
   response=await request('/api/sos/police-route',{originCoords:[-23.55,-46.63]});
   assert.equal(response.status,404,'banco vazio não busca delegacias externas');
   const suggestion={submissionId:'dfac7073-0a1c-4d6a-934d-ff6da4fca6f4',name:'Hotel de teste no Worker',

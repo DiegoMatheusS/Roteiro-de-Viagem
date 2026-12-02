@@ -1,12 +1,14 @@
 import React, { useState } from 'react';
-import { PLACE_KINDS } from '../../types/admin';
+import { PLACE_KINDS, isTouristPlace, type Municipality } from '../../types/admin';
 import { buttonClass, inputClass } from './shared';
+import { TourismPurposeSelect } from './TourismPurposeSelect';
 
-const blank = (kind: string) => ({ name: '', kind, address: '', lat: '', lng: '', phone: '', website: '', description: '', openingHours: '' });
+const blank = (kind: string) => ({ name: '', kind, address: '', lat: '', lng: '', phone: '', website: '', description: '', openingHours: '', tourismPurpose: '' });
 
-export function ManualPlaceForm({ busy, onSave, kinds, heading, initialKind }: {
+export function ManualPlaceForm({ busy, onSave, kinds, heading, initialKind, municipality }: {
   busy: boolean; onSave: (body: unknown) => Promise<void>;
   kinds: ReadonlyArray<(typeof PLACE_KINDS)[number]>; heading: string; initialKind: (typeof PLACE_KINDS)[number]['id'];
+  municipality?: Municipality;
 }) {
   const [draft, setDraft] = useState(() => blank(initialKind));
   const [error, setError] = useState(''), [confirmed, setConfirmed] = useState(false);
@@ -16,10 +18,16 @@ export function ManualPlaceForm({ busy, onSave, kinds, heading, initialKind }: {
     try {
       const lat = Number(draft.lat.replace(',', '.')), lng = Number(draft.lng.replace(',', '.'));
       if (!draft.lat.trim() || !draft.lng.trim() || !Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) throw new Error('Informe latitude e longitude válidas para o local.');
-      await onSave({ ...draft, lat, lng }); setDraft(blank(initialKind)); setConfirmed(false);
+      await onSave({ ...draft, lat, lng, tourismPurpose: isTouristPlace(draft.kind) ? draft.tourismPurpose : '' }); setDraft(blank(initialKind)); setConfirmed(false);
     } catch (error) { setError((error as Error).message); }
   }}>
     <h3 className="font-bold">{heading}</h3>
+    {municipality && <button type="button" className={buttonClass} disabled={busy} onClick={() => {
+      setDraft(current => ({ ...current, kind: 'city', name: municipality.name, address: `${municipality.name}, ${municipality.uf}`,
+        lat: String(municipality.coords[0]), lng: String(municipality.coords[1]) }));
+      setConfirmed(false);
+    }}>Usar {municipality.name}, {municipality.uf} como destino</button>}
+    {isTouristPlace(draft.kind) && <TourismPurposeSelect value={draft.tourismPurpose} onChange={value => update('tourismPurpose', value)} disabled={busy} />}
     <div className="grid md:grid-cols-2 gap-3">
       <label className="text-xs font-semibold">Tipo de local<select aria-label="Tipo de local" value={draft.kind} onChange={event => update('kind', event.target.value)} className={`${inputClass} mt-1`}>{kinds.map(kind => <option key={kind.id} value={kind.id}>{kind.icon} {kind.label}</option>)}</select></label>
       <label className="text-xs font-semibold">Nome do local<input required maxLength={150} value={draft.name} onChange={event => update('name', event.target.value)} placeholder="Nome do estabelecimento ou atração" className={`${inputClass} mt-1`} /></label>
