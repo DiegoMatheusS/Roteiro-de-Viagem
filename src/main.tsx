@@ -1,15 +1,28 @@
 import {createRoot} from 'react-dom/client';
-import App from './App.tsx';
 import './index.css';
 import 'leaflet/dist/leaflet.css';
 import { AuthProvider } from './contexts/AuthContext';
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { AndroidUpdateGate } from './components/AndroidUpdateGate';
+import { StartupMap } from './components/StartupMap';
+import { isNativeApp } from './services/nativeApp';
 
+// Do not load the full navigation interface in a production browser.
+const App = lazy(() => import('./App.tsx'));
 const SharedRoutePage = lazy(() => import('./components/SharedRoutePage'));
-// Only local development loads the admin UI for legacy smoke tests. The production
-// bundle tree-shakes this branch; Cloudflare returns 404 on the public /admin path.
+// Local browser sessions are still useful for the existing regression suite.
 const LocalTestAdminPage = import.meta.env.DEV ? lazy(() => import('./components/admin/AdminPage')) : null;
+
+function AppOnlyPage() {
+  return <main className="grid min-h-[100dvh] place-items-center bg-white px-6 py-12 text-center text-slate-900" aria-labelledby="mobile-only-title">
+    <div className="w-full max-w-sm">
+      <img src="/ruavo-logo.png" alt="RUAVO" width={112} height={112} className="mx-auto mb-6" />
+      <h1 id="mobile-only-title" className="text-2xl font-bold">RUAVO é um aplicativo para celular</h1>
+      <p className="mt-3 text-sm leading-relaxed text-slate-600">Abra o RUAVO instalado no seu celular para navegar, explorar destinos e planejar suas viagens.</p>
+      <p className="mt-5 text-xs text-slate-500">Muito além da rota.</p>
+    </div>
+  </main>;
+}
 
 function AppEntry() {
   const [route, setRoute] = useState(() => ({ path: window.location.pathname, hash: window.location.hash }));
@@ -19,13 +32,23 @@ function AppEntry() {
     window.addEventListener('popstate', refresh);
     return () => { window.removeEventListener('hashchange', refresh); window.removeEventListener('popstate', refresh); };
   }, []);
-  // A administração está em um site separado; nunca carregar o painel no app público.
+  // Native platform detection, not user-agent or viewport width.
+  const allowApp = import.meta.env.DEV || isNativeApp();
   if (/^\/admin(?:\/|$)/i.test(route.path)) {
-    if (LocalTestAdminPage) return <Suspense fallback={<p className="p-5">Carregando painel de testes...</p>}><LocalTestAdminPage /></Suspense>;
+    if (LocalTestAdminPage) return <AuthProvider><Suspense fallback={<p className="p-5">Carregando painel de testes...</p>}><LocalTestAdminPage /></Suspense></AuthProvider>;
     return <main className="min-h-screen bg-slate-50 flex items-center justify-center p-6"><p className="text-slate-700">Página não encontrada.</p></main>;
   }
-  if (route.hash.startsWith('#roteiro=')) return <Suspense fallback={<p className="p-5">Carregando roteiro...</p>}><SharedRoutePage /></Suspense>;
-  return <App />;
+  if (!allowApp) {
+    // Keep existing public share URLs usable as a read-only preview, never
+    // mount the traveler account, location or navigation application.
+    if (route.hash.startsWith('#roteiro=')) return <Suspense fallback={<p className="p-5">Carregando roteiro...</p>}><SharedRoutePage /></Suspense>;
+    return <AppOnlyPage />;
+  }
+  return <AndroidUpdateGate><AuthProvider>
+    {route.hash.startsWith('#roteiro=')
+      ? <Suspense fallback={<p className="p-5">Carregando roteiro...</p>}><SharedRoutePage /></Suspense>
+      : <Suspense fallback={<StartupMap />}><App /></Suspense>}
+  </AuthProvider></AndroidUpdateGate>;
 }
 
-createRoot(document.getElementById('root')!).render(<AndroidUpdateGate><AuthProvider><AppEntry /></AuthProvider></AndroidUpdateGate>);
+createRoot(document.getElementById('root')!).render(<AppEntry />);
