@@ -20,10 +20,17 @@ const options={
   durableObjects:{RUAVO_DATABASE:{className:'RuavoDatabase',useSQLite:true}},
   resourcePersistencePath:folder,r2Buckets:['RADAR_SOURCES'],
   images:{binding:'IMAGES'},
-  bindings:{NODE_ENV:'production',PUBLIC_APP_URL:publicOrigin,PARDAL_ENABLED:'0',
+  bindings:{NODE_ENV:'production',PUBLIC_APP_URL:publicOrigin,PARDAL_ENABLED:'0',OFFICIAL_RADARS_ENABLED:'0',
     WEB_PROXY_SECRET:'fixture-only-cloudflare-worker-secret-123456789',TOMTOM_TRAFFIC_API_KEY:'fixture-not-a-real-key'},
   async outboundService(request){
     const url=new URL(request.url);
+    if(url.hostname==='dersp.der.sp.gov.br')return new WorkerResponse(`<NewDataSet><radares>
+      <RAD_CODIGO>42</RAD_CODIGO><TipoRadar>Controlador</TipoRadar><rad_ativo>Ativo</rad_ativo>
+      <trc_em_operacao>true</trc_em_operacao><Latitude>-23,55</Latitude><Longitude>-46,625</Longitude>
+      <Rodovia>SP 055</Rodovia><Orientacao>Leste</Orientacao><rad_vel_regul>060/060 Km/h</rad_vel_regul>
+      </radares></NewDataSet>`);
+    if(['servicos.dnit.gov.br','dados.antt.gov.br','script.google.com'].includes(url.hostname))
+      return new WorkerResponse(null,{status:503});
     if(url.hostname==='api.resend.com'){
       assert.equal(request.headers.get('Authorization'),'Bearer fixture-mail-key');
       suggestionDelivery.resolve(await request.json());
@@ -56,9 +63,19 @@ const request=async(path,body,cookie='',origin=publicOrigin)=>{
   return response;
 };
 try{
-  await start();
+  await start({OFFICIAL_RADARS_ENABLED:'1'});
   let response=await request('/api/health');
   assert.equal(response.status,200,await response.text());
+  const radarMap='/api/road-alerts/map?south=-23.56&north=-23.54&west=-46.64&east=-46.61&officialRadars=1';
+  let radar;
+  const radarDeadline=Date.now()+7000;
+  do{
+    response=await request(radarMap);
+    assert.equal(response.status,200,await response.clone().text());
+    radar=(await response.json()).alerts.find(alert=>alert.source==='der-sp');
+    if(!radar)await new Promise(resolve=>setTimeout(resolve,250));
+  }while(!radar&&Date.now()<radarDeadline);
+  assert.equal(radar?.limitKmh,60,'the Durable Object alarm imports an official radar while other providers are unavailable');
   response=await request('/api/places/tourism?purpose=vacation');
   assert.equal(response.status,200,await response.clone().text());
   assert.deepEqual(new Set((await response.json()).items.map(place=>place.id)),new Set(['ibge:3165206','ibge:3514809']));

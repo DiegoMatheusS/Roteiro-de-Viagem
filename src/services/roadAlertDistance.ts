@@ -65,10 +65,10 @@ export function upcomingRoadAlert(
       distanceBetweenKm(position, [alert.lat, alert.lng]) <= ALERT_SEARCH_RADIUS_KM)
     .map(alert => {
       const found = nearestProgress([alert.lat, alert.lng], route, expected + 1,
-        alert.source==='pardal'?alert.directionDegrees:null);
+        alert.source?alert.directionDegrees:null);
       return { alert, distanceKm: found.alongKm - user.alongKm, lateralKm: found.distanceKm };
     })
-    .filter(item => item.lateralKm <= (item.alert.source==='pardal'?0.08:0.35) && item.distanceKm >= -0.15 && item.distanceKm <= 3)
+    .filter(item => item.lateralKm <= (item.alert.source?0.08:0.35) && item.distanceKm >= -0.15 && item.distanceKm <= 3)
     .sort((a,b) => a.distanceKm - b.distanceKm);
   return upcoming[0] ? { alert: upcoming[0].alert, distanceKm: Math.max(0, upcoming[0].distanceKm) } : null;
 }

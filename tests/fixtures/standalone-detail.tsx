@@ -7,9 +7,12 @@ import '../../src/index.css';
 import 'leaflet/dist/leaflet.css';
 const path:[number,number][]=[[-23.55,-46.63],[-23.555,-46.625],[-23.56,-46.62]];
 const now=new Date().toISOString();
-const radars:RoadAlert[]=new URLSearchParams(location.search).has('radars')?[{
-  id:'pardal:fixture',kind:'speed_camera',source:'pardal',cameraKind:'FIXED',lat:-23.557,lng:-46.623,
-  limitKmh:60,note:'Radar fixo · 60 km/h',dataSource:'CET-SP+OSM',createdAt:now,
+const radarFixture=new URLSearchParams(location.search).get('radars');
+const radars:RoadAlert[]=radarFixture!==null?[{
+  id:'radar:fixture',kind:'speed_camera',cameraKind:'FIXED',lat:-23.557,lng:-46.623,
+  limitKmh:60,note:'Radar fixo · 60 km/h',createdAt:now,
+  ...(radarFixture==='official'?{source:'der-sp',cameraRoad:'SP-055',cameraKm:42.5,directionLabel:'Leste'}:
+    {source:'pardal',dataSource:'CET-SP+OSM'}),
   datasetUpdatedAt:now,expiresAt:new Date(Date.now()+86400000).toISOString()
 }]:[];
 const people:ConvoyParticipant[]=[

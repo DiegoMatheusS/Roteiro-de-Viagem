@@ -30,7 +30,7 @@ export function useRoadAlerts(routePath: [number, number][]) {
     signal?.addEventListener('abort', cancel, {once:true});
     try {
       const result = await fuelApi<{alerts:RoadAlert[]}>('/road-alerts/route', {
-        method:'POST', body:JSON.stringify({routePath:path}), signal:controller.signal
+        method:'POST', body:JSON.stringify({routePath:path,officialRadars:true}), signal:controller.signal
       });
       if (!controller.signal.aborted && id === requestId.current && key === currentKey.current) {
         setView({key, alerts:Array.isArray(result.alerts)?result.alerts:[], error:''});

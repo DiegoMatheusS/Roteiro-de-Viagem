@@ -5,10 +5,12 @@ import type {Express} from 'express';
 import type {FuelDatabase} from './db';
 import {clientIp,asyncRoute} from './http';
 import type {Coordinates} from './maps';
-import type {RoadAlert, RadarKind} from '../src/types/roadAlerts';
+import {RADAR_SOURCES,type RoadAlert,type RadarKind,type RadarSource} from '../src/types/roadAlerts';
 import {radarMatchesDirection} from '../src/services/radarDirection';
+import {createOfficialRadarSync,initializeOfficialRadarDatabase,officialRadarStatus} from './officialRadars';
+import {boundedRadarBytes} from './radarDownloads';
 
-const REPOSITORY='https://github.com/murkiriel/pardal';
+const REPOSITORY=RADAR_SOURCES.pardal.url;
 const RELEASE_API='https://api.github.com/repos/murkiriel/pardal/releases/latest';
 const ASSET='pardal-brasil-radares.zip';
 const DAY=86400000,MAX_CSV=10*1024*1024;
@@ -37,6 +39,7 @@ export function initializeRadarDatabase(db:FuelDatabase){
   INSERT OR IGNORE INTO radar_sync(id,next_attempt_at) VALUES(1,'1970-01-01T00:00:00.000Z');`);
   if(!(db.prepare('PRAGMA table_info(radar_sync)').all() as {name:string}[]).some(c=>c.name==='source_object_key'))
     db.exec('ALTER TABLE radar_sync ADD COLUMN source_object_key TEXT');
+  initializeOfficialRadarDatabase(db);
 }
 // Metadata reads must not copy the complete CSV BLOB on every navigation request.
 const syncRow=(db:FuelDatabase)=>db.prepare(`SELECT release_tag,digest,checked_at,updated_at,
@@ -89,17 +92,6 @@ export function parseRadarCsv(csv:string):Camera[]{
   if(!cameras.size)throw Error('Base de radares vazia.');return [...cameras.values()];
 }
 
-async function boundedBytes(response:Response,max:number){
-  if(!response.ok||Number(response.headers.get('content-length'))>max||!response.body){
-    await response.body?.cancel();throw Error('Download dos radares indisponível.');
-  }
-  const reader=response.body.getReader(),chunks:Uint8Array[]=[];let size=0;
-  try{while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;
-    if(size>max){await reader.cancel();throw Error('Download dos radares acima do limite.');}chunks.push(value);}
-  }finally{reader.releaseLock();}
-  return Buffer.concat(chunks);
-}
-
 export interface RadarSourceStore{
   put(key:string,data:Uint8Array):Promise<void>;
   get(key:string):Promise<Uint8Array|null>;
@@ -120,7 +112,7 @@ export function createRadarSync(db:FuelDatabase,{fetcher=fetch,clock=Date.now,en
     pending=(async()=>{
       await Promise.resolve();
       try{
-        const request=async(url:string,max:number)=>boundedBytes(await fetcher(url,{
+        const request=async(url:string,max:number)=>boundedRadarBytes(await fetcher(url,{
           headers:{Accept:'application/vnd.github+json','User-Agent':'Role-Radar-Sync'},
           signal:AbortSignal.any([abort.signal,AbortSignal.timeout(45000)])
         }),max);
@@ -175,61 +167,120 @@ export function createRadarSync(db:FuelDatabase,{fetcher=fetch,clock=Date.now,en
   return {run,async close(){closed=true;abort.abort();await pending;}};
 }
 
-export function startRadarUpdates(db:FuelDatabase,options:RadarSyncOptions={}){
+export function startRadarUpdates(db:FuelDatabase,options:RadarSyncOptions&{officialEnabled?:boolean}={}){
   const sync=createRadarSync(db,options);
-  const run=()=>{void Promise.resolve().then(()=>sync.run()).then(result=>{
+  const official=createOfficialRadarSync(db,{enabled:options.officialEnabled??false,fetcher:options.fetcher,clock:options.clock});
+  const run=()=>{void Promise.resolve().then(()=>Promise.all([sync.run(),official.run()])).then(([result])=>{
     if(result.outcome==='updated')console.log(`Radares: base Pardal salva no banco (${radarStatus(db).active} ativos); próxima consulta mensal agendada.`);
     if(result.outcome==='failed')console.warn('Radares: fonte indisponível; banco preservado. Nova tentativa em 24 horas.');
   }).catch(()=>console.warn('Radares: falha no agendador; confira o armazenamento persistente.'));};
   run();
   // Local due-date check. No upstream requests until the persisted monthly deadline.
   const timer=setInterval(run,6*3600000);timer.unref();
-  return {async close(){clearInterval(timer);await sync.close();}};
+  return {async close(){clearInterval(timer);await Promise.all([sync.close(),official.close()]);}};
 }
 
-export function radarAlertsForRoute(db:FuelDatabase,path:Coordinates[],clock=Date.now()):RoadAlert[]{
+interface RadarCameraRow {
+  id:string; dataset:RadarSource; kind:RadarKind; lat:number; lng:number;
+  limit_kmh:number|null; direction_deg:number|null; created_at:string; updated_at:string;
+  data_source?:string; direction_label?:string|null; camera_road?:string|null; camera_km?:number|null;
+}
+interface CameraBounds {south:number;north:number;west:number;east:number}
+
+function camerasInBounds(db:FuelDatabase,bounds:CameraBounds,includeOfficial:boolean,viewport=false) {
+  const where='WHERE active=1 AND lat BETWEEN ? AND ? AND lng BETWEEN ? AND ?';
+  const ordering=viewport?'ORDER BY lat,lng LIMIT 2001':'';
+  const args=[bounds.south,bounds.north,bounds.west,bounds.east];
+  const pardal=db.prepare(`SELECT id,'pardal' AS dataset,kind,lat,lng,limit_kmh,direction_deg,created_at,updated_at,
+    source AS data_source FROM radar_cameras ${where} ${ordering}`).all(...args) as unknown as RadarCameraRow[];
+  const official=includeOfficial?db.prepare(`SELECT id,dataset,'FIXED' AS kind,lat,lng,limit_kmh,direction_deg,
+    created_at,updated_at,direction_label,camera_road,camera_km FROM official_radar_cameras ${where} ${ordering}`)
+    .all(...args) as unknown as RadarCameraRow[]:[];
+  return {pardal,official};
+}
+
+function asAlert(camera:RadarCameraRow,expiresAt:string):RoadAlert {
+  const title=camera.kind==='RED_LIGHT'?'Fiscalização de semáforo':camera.kind==='SECTION'?'Radar de trecho':'Radar fixo';
+  return {id:camera.id,kind:'speed_camera',lat:camera.lat,lng:camera.lng,
+    note:`${title}${camera.limit_kmh?` · ${camera.limit_kmh} km/h`:''}`,createdAt:camera.created_at,expiresAt,
+    source:camera.dataset,cameraKind:camera.kind,limitKmh:camera.limit_kmh,directionDegrees:camera.direction_deg,
+    directionLabel:camera.direction_label??undefined,cameraRoad:camera.camera_road??undefined,cameraKm:camera.camera_km??undefined,
+    dataSource:camera.data_source,datasetUpdatedAt:camera.updated_at};
+}
+
+const sourcePriority:Record<RadarSource,number>={'der-sp':0,antt:1,prf:2,dnit:3,pardal:4};
+const compareCatalogCameras=(a:RadarCameraRow,b:RadarCameraRow)=>
+  Number(b.limit_kmh!=null)-Number(a.limit_kmh!=null)||Number(b.direction_deg!=null)-Number(a.direction_deg!=null)||
+  sourcePriority[a.dataset]-sourcePriority[b.dataset]||a.id.localeCompare(b.id);
+
+/** Nearby copies are only collapsed at read time. Data and attribution stay with their original provider. */
+function combineRadarCameras(pardal:RadarCameraRow[],official:RadarCameraRow[]) {
+  if(!official.length)return pardal;
+  const cellSize=.0005;
+  const index=new Map<string,RadarCameraRow[]>();
+  const cell=(c:RadarCameraRow)=>[Math.floor(c.lat/cellSize),Math.floor(c.lng/cellSize)] as const;
+  const overlaps=(a:RadarCameraRow,b:RadarCameraRow)=>{
+    if(a.camera_road&&b.camera_road&&a.camera_road!==b.camera_road)return false;
+    if(a.direction_deg!=null&&b.direction_deg!=null&&Math.abs((a.direction_deg-b.direction_deg+540)%360-180)>60)return false;
+    if(a.direction_label&&b.direction_label&&a.direction_label!==b.direction_label&&
+      a.direction_label!=='Ambos os sentidos'&&b.direction_label!=='Ambos os sentidos')return false;
+    const factor=Math.cos(a.lat*Math.PI/180);
+    const tolerance=a.dataset===b.dataset ? .001 : .025;
+    return Math.hypot((a.lat-b.lat)*111.195,(a.lng-b.lng)*111.195*factor)<=tolerance;
+  };
+  const hasCopy=(camera:RadarCameraRow)=>{
+    const [x,y]=cell(camera);
+    for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++){
+      if(index.get(`${x+dx},${y+dy}`)?.some(other=>overlaps(camera,other)))return true;
+    }
+    return false;
+  };
+  const filtered=official.sort(compareCatalogCameras).filter(camera=>{
+    if(hasCopy(camera))return false;
+    const key=cell(camera).join(',');
+    const bucket=index.get(key);
+    if(bucket)bucket.push(camera);else index.set(key,[camera]);
+    return true;
+  });
+  return [...pardal.filter(camera=>camera.kind!=='FIXED'||!hasCopy(camera)),...filtered];
+}
+
+export function radarAlertsForRoute(db:FuelDatabase,path:Coordinates[],clock=Date.now(),includeOfficial=false):RoadAlert[]{
   const minLat=Math.min(...path.map(p=>p[0]))-.002,maxLat=Math.max(...path.map(p=>p[0]))+.002;
   const minLng=Math.min(...path.map(p=>p[1]))-.004,maxLng=Math.max(...path.map(p=>p[1]))+.004;
-  const cameras=db.prepare('SELECT * FROM radar_cameras WHERE active=1 AND lat BETWEEN ? AND ? AND lng BETWEEN ? AND ?')
-    .all(minLat,maxLat,minLng,maxLng) as any[];
+  const {pardal,official}=camerasInBounds(db,{south:minLat,north:maxLat,west:minLng,east:maxLng},includeOfficial);
   const segments=path.slice(1).map((b,i)=>({a:path[i],b}));
-  const matches=cameras.filter(c=>segments.some(({a,b})=>{
-    if(c.lat<Math.min(a[0],b[0])-.002||c.lat>Math.max(a[0],b[0])+.002||
-      c.lng<Math.min(a[1],b[1])-.004||c.lng>Math.max(a[1],b[1])+.004)return false;
-    const factor=Math.cos(c.lat*Math.PI/180),x=(c.lng-a[1])*111.195*factor,y=(c.lat-a[0])*111.195;
-    const dx=(b[1]-a[1])*111.195*factor,dy=(b[0]-a[0])*111.195;
-    const t=Math.max(0,Math.min(1,(x*dx+y*dy)/Math.max(dx*dx+dy*dy,1e-12)));
-    return Math.hypot(x-t*dx,y-t*dy)<=0.08&&radarMatchesDirection(c.direction_deg,a,b);
-  }));
+  const onRoute=(c:RadarCameraRow)=>{
+    const factor=Math.cos(c.lat*Math.PI/180);
+    return segments.some(({a,b})=>{
+      if(c.lat<Math.min(a[0],b[0])-.002||c.lat>Math.max(a[0],b[0])+.002||
+        c.lng<Math.min(a[1],b[1])-.004||c.lng>Math.max(a[1],b[1])+.004)return false;
+      const x=(c.lng-a[1])*111.195*factor,y=(c.lat-a[0])*111.195;
+      const dx=(b[1]-a[1])*111.195*factor,dy=(b[0]-a[0])*111.195;
+      const t=Math.max(0,Math.min(1,(x*dx+y*dy)/Math.max(dx*dx+dy*dy,1e-12)));
+      return Math.hypot(x-t*dx,y-t*dy)<=0.08&&radarMatchesDirection(c.direction_deg,a,b);
+    });
+  };
   // expiresAt bounds the client's cached response; it does not delete the saved dataset.
-  return matches.map(c=>({id:c.id,kind:'speed_camera',lat:c.lat,lng:c.lng,note:
-    `${c.kind==='RED_LIGHT'?'Fiscalização de semáforo':c.kind==='SECTION'?'Radar de trecho':'Radar fixo'}${c.limit_kmh?` · ${c.limit_kmh} km/h`:''}`,
-    createdAt:c.created_at,expiresAt:new Date(clock+DAY).toISOString(),source:'pardal',cameraKind:c.kind,
-    limitKmh:c.limit_kmh,directionDegrees:c.direction_deg,dataSource:c.source,datasetUpdatedAt:c.updated_at}));
+  const expiresAt=new Date(clock+DAY).toISOString();
+  return combineRadarCameras(pardal.filter(onRoute),official.filter(onRoute)).map(c=>asAlert(c,expiresAt));
 }
 
 /** Consulta os radares dentro do retângulo exibido pelo mapa, sem raio em torno do GPS. */
 export function radarAlertsForBounds(
-  db:FuelDatabase,bounds:{south:number;north:number;west:number;east:number},clock=Date.now()
+  db:FuelDatabase,bounds:CameraBounds,clock=Date.now(),includeOfficial=false
 ):{alerts:RoadAlert[];truncated:boolean}{
-  const cameras=db.prepare(`SELECT * FROM radar_cameras WHERE active=1
-    AND lat BETWEEN ? AND ? AND lng BETWEEN ? AND ?
-    ORDER BY lat,lng LIMIT 2001`).all(bounds.south,bounds.north,bounds.west,bounds.east) as Camera[];
-  const truncated=cameras.length>2000;
-  const alerts:RoadAlert[]=cameras.slice(0,2000).map(c=>({
-    id:c.id,kind:'speed_camera',lat:c.lat,lng:c.lng,
-    note:`${c.kind==='RED_LIGHT'?'Fiscalização de semáforo':c.kind==='SECTION'?'Radar de trecho':'Radar fixo'}${c.limit?` · ${c.limit} km/h`:''}`,
-    createdAt:(c as Camera & {created_at?:string}).created_at||new Date(clock).toISOString(),
-    expiresAt:new Date(clock+DAY).toISOString(),source:'pardal',
-    cameraKind:c.kind,limitKmh:c.limit,directionDegrees:c.direction,
-    dataSource:c.source,datasetUpdatedAt:(c as Camera & {updated_at?:string}).updated_at
-  }));
-  return {alerts,truncated};
+  const {pardal,official}=camerasInBounds(db,bounds,includeOfficial,true);
+  const cameras=combineRadarCameras(pardal,official);
+  if(official.length)cameras.sort((a,b)=>a.lat-b.lat||a.lng-b.lng||a.id.localeCompare(b.id));
+  const expiresAt=new Date(clock+DAY).toISOString();
+  return {alerts:cameras.slice(0,2000).map(c=>asAlert(c,expiresAt)),
+    truncated:cameras.length>2000||pardal.length>2000||official.length>2000};
 }
 
 export function registerRadarRoutes(app:Express,db:FuelDatabase,limit:(key:string,max:number,ms:number)=>void,sourceStore?:RadarSourceStore){
   app.get('/api/radars/status',(req,res)=>{
-    limit(`radar-status:${clientIp(req)}`,30,60000);res.json(radarStatus(db));
+    limit(`radar-status:${clientIp(req)}`,30,60000);res.json({...radarStatus(db),officialSources:officialRadarStatus(db)});
   });
   app.get('/api/radars/export.csv',asyncRoute(async(req,res)=>{
     limit(`radar-export:${clientIp(req)}`,4,60000);

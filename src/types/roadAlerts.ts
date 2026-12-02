@@ -16,6 +16,15 @@ export const ROAD_ALERT_TYPES = [
 export type RoadAlertType = typeof ROAD_ALERT_TYPES[number]['id'];
 export type RoadAlertStatus = 'pending' | 'approved' | 'rejected' | 'expired';
 export type RadarKind = 'FIXED'|'SECTION'|'RED_LIGHT';
+export const RADAR_SOURCES = {
+  pardal: { label: 'Pardal', url: 'https://github.com/murkiriel/pardal' },
+  'der-sp': { label: 'DER-SP', url: 'https://dersp.der.sp.gov.br/WebSite/MalhaRodoviaria/PesquisaRadar.aspx' },
+  dnit: { label: 'DNIT', url: 'https://servicos.dnit.gov.br/multas/informacoes/equipamentos-fiscalizacao' },
+  antt: { label: 'ANTT', url: 'https://dados.antt.gov.br/pt_BR/dataset/radar' },
+  prf: { label: 'PRF', url: 'https://www.gov.br/prf/pt-br/assuntos/fiscalizacao-de-velocidade/radares-fixos' }
+} as const;
+export type RadarSource = keyof typeof RADAR_SOURCES;
+export type OfficialRadarSource = Exclude<RadarSource, 'pardal'>;
 export interface RoadAlert {
   id: string;
   kind: RoadAlertType;
@@ -27,10 +36,13 @@ export interface RoadAlert {
   status?: RoadAlertStatus;
   submittedBy?: string;
   reviewedAt?: string | null;
-  source?: 'pardal';
+  source?: RadarSource;
   cameraKind?: RadarKind;
   limitKmh?: number | null;
   directionDegrees?: number | null;
+  directionLabel?: string;
+  cameraRoad?: string;
+  cameraKm?: number;
   dataSource?: string;
   datasetUpdatedAt?: string;
 }

@@ -17,7 +17,9 @@ if (bootstrap === 'created' || bootstrap === 'promoted')
   console.log('Conta administrativa inicial criada no banco. Remova as variáveis de bootstrap após a publicação.');
 const app = createApi({ db });
 const radarUpdates=startRadarUpdates(db,{enabled:process.env.PARDAL_ENABLED==='1'||
-  process.env.NODE_ENV==='production'&&process.env.PARDAL_ENABLED!=='0'});
+  process.env.NODE_ENV==='production'&&process.env.PARDAL_ENABLED!=='0',
+  officialEnabled:process.env.OFFICIAL_RADARS_ENABLED==='1'||
+    process.env.NODE_ENV==='production'&&process.env.OFFICIAL_RADARS_ENABLED!=='0'});
 const feedbackMailTimer=setInterval(()=>{void app.locals.feedbackMail.flush().catch(()=>{});},60_000);
 feedbackMailTimer.unref();void app.locals.feedbackMail.flush().catch(()=>{});
 if (process.env.NODE_ENV === 'production') {

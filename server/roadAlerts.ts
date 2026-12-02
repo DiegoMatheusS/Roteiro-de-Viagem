@@ -4,7 +4,7 @@ import type { Express } from 'express';
 import type { FuelDatabase } from './db';
 import { ApiError, administrator, auth, clientIp, now, user, validate } from './http';
 import { validateCoordinates, type Coordinates } from './maps';
-import { ROAD_ALERT_TTL_MS, ROAD_ALERT_TYPES, type RoadAlertType } from '../src/types/roadAlerts';
+import { ROAD_ALERT_TTL_MS, ROAD_ALERT_TYPES, type RoadAlert, type RoadAlertType } from '../src/types/roadAlerts';
 import {radarAlertsForBounds,radarAlertsForRoute,radarStatus} from './radars';
 
 function distanceToSegmentKm(point: Coordinates, a: Coordinates, b: Coordinates): number {
@@ -33,6 +33,9 @@ const toAdmin = (row: any) => ({
   ...toPublic(row), status: row.status as string, submittedBy: row.submitter as string,
   reviewedAt: row.reviewed_at as string | null
 });
+const withoutRadarCopies=(reports:RoadAlert[],radars:RoadAlert[])=>reports.filter(alert=>
+  alert.kind!=='speed_camera'||!radars.some(radar=>
+    distanceToSegmentKm([alert.lat,alert.lng],[radar.lat,radar.lng],[radar.lat,radar.lng])<0.03));
 
 /** Apenas coordenadas e ocorrências verificáveis. Nunca publica relatos pendentes como fatos. */
 export function registerRoadAlertRoutes(app: Express, db: FuelDatabase, limit: (key: string, max: number, ms: number) => void) {
@@ -83,8 +86,11 @@ export function registerRoadAlertRoutes(app: Express, db: FuelDatabase, limit: (
     const rows=db.prepare(`SELECT * FROM road_alerts WHERE status='approved'
       AND expires_at>? AND lat BETWEEN ? AND ? AND lng BETWEEN ? AND ?
       ORDER BY created_at DESC LIMIT 1201`).all(now(),south,north,west,east) as any[];
-    const cameras=radarAlertsForBounds(db,{south,north,west,east});
-    const alerts=[...rows.slice(0,1200).map(toPublic),...cameras.alerts];
+    // Older APKs only recognize Pardal as a catalog radar.
+    const includeOfficial=req.query.officialRadars==='1';
+    const cameras=radarAlertsForBounds(db,{south,north,west,east},Date.now(),includeOfficial);
+    const reports=rows.slice(0,1200).map(toPublic);
+    const alerts=[...(includeOfficial?withoutRadarCopies(reports,cameras.alerts):reports),...cameras.alerts];
     res.json({alerts,truncated:rows.length>1200||cameras.truncated,updatedAt:now()});
   });
 
@@ -104,12 +110,12 @@ export function registerRoadAlertRoutes(app: Express, db: FuelDatabase, limit: (
       .all(now(), minLat, maxLat, minLng, maxLng) as any[];
     const alerts = entries.filter(entry => distanceToRouteKm([entry.lat, entry.lng], path) <= 0.35)
       .slice(0, 100).map(toPublic);
-    const radars=radarAlertsForRoute(db,path);
+    const radars=radarAlertsForRoute(db,path,Date.now(),req.body?.officialRadars===true);
     // Keep the imported identity and metadata when a community report covers the same camera.
-    const community=alerts.filter(alert=>alert.kind!=='speed_camera'||!radars.some(radar=>
-      distanceToRouteKm([alert.lat,alert.lng],[[radar.lat,radar.lng],[radar.lat,radar.lng]])<0.03));
+    const community=withoutRadarCopies(alerts,radars);
     res.json({ alerts:[...community,...radars], source: radars.length
-      ?'Pardal e contribuições verificadas pelo administrador':'Contribuições verificadas pelo administrador',
+      ?`${radars.some(radar=>radar.source!=='pardal')?'Catálogos de radares':'Pardal'} e contribuições verificadas pelo administrador`
+      :'Contribuições verificadas pelo administrador',
       radars:radarStatus(db),updatedAt:now() });
   });
 

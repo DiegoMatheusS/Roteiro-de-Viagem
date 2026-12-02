@@ -89,6 +89,14 @@ try{
   for(let i=0;i<6;i++) await page.mouse.wheel(0,640);
   await page.waitForFunction(()=>Number(document.querySelector<HTMLElement>('[data-map-engine="leaflet-fallback"]')?.dataset.mapZoom)<12
     && !document.querySelector('.road-alert-marker'));
+  await page.goto('http://127.0.0.1:3000/tests/fixtures/standalone-detail.html?radars=official');
+  const officialMarker=page.getByRole('button',{name:/Radar de velocidade · 60 km\/h.*Ver detalhes do radar/});
+  await officialMarker.press('Enter');
+  const official=page.getByRole('dialog',{name:'Confirmar ocorrência no mapa'});
+  await official.getByRole('link',{name:'DER-SP',exact:true}).waitFor();
+  assert.match(await official.getByTestId('radar-source').innerText(),/SP-055 · km 42,5 · Leste/);
+  assert.doesNotMatch(await official.innerText(),/Pardal|ODbL/);
+  assert.equal(await official.getByRole('button',{name:'Sim',exact:true}).count(),0);
   assert.deepEqual(errors,[]);
   console.log('PASS: radar balloons stay anchored, close outside, and hide with their markers on distant zoom.');
 }finally{await browser.close();await vite.close();}

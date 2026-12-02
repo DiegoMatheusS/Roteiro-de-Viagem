@@ -59,3 +59,18 @@ indicadas pelo Pardal. A base derivada continua sob a mesma licença e o CSV
 original está disponível pela API. A fonte de cada radar e os links de
 atribuição aparecem em seus detalhes. A base é comunitária, sem garantia de
 cobertura completa, e a sinalização da via prevalece.
+
+## Radares oficiais
+
+O RUAVO consulta a [relação do DER-SP](https://dersp.der.sp.gov.br/WebSite/MalhaRodoviaria/PesquisaRadar.aspx),
+o [mapa do DNIT](https://servicos.dnit.gov.br/multas/informacoes/equipamentos-fiscalizacao),
+o [catálogo da ANTT](https://dados.antt.gov.br/pt_BR/dataset/radar) e o [mapa de radares fixos da PRF](https://www.gov.br/prf/pt-br/assuntos/fiscalizacao-de-velocidade/radares-fixos).
+A ANTT publica dados das rodovias federais concedidas. O DNIT informa a localização dos equipamentos em operação em sua malha.
+
+Cada fonte tem uma atualização independente no SQLite existente. O servidor consulta a cada sete dias e tenta novamente após 24 horas se a publicação falhar.
+A importação transacional conserva a última versão válida de cada fonte. Consulte a situação dos catálogos no campo `officialSources` de `GET /api/radars/status`.
+Para testar localmente, use `OFFICIAL_RADARS_ENABLED=1`. Em produção, `OFFICIAL_RADARS_ENABLED=0` pausa as consultas às fontes oficiais.
+
+Os radares fixos em operação usam os mesmos marcadores, balões e alertas da rota. O balão exibe os limites e os sentidos fornecidos por cada fonte.
+O filtro direcional da rota usa a orientação cardinal. Sentidos crescente e decrescente ficam nos detalhes.
+O mapa e a rota agrupam cópias próximas e mantêm a atribuição do registro exibido. O CSV do Pardal conserva a atribuição ODbL na rota de exportação.
