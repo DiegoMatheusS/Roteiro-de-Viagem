@@ -52,7 +52,8 @@ import {distanceBetweenKm} from './services/gpsTracking';
 import { getCurrentDeviceLocation } from './services/locationService';
 import { useAuth } from './contexts/AuthContext';
 import {syncAddressHistory} from './services/addressMemory';
-import { X, Users, ArrowRight, KeyRound, CornerUpLeft } from 'lucide-react';
+import { X, Users, ArrowRight, KeyRound, CornerUpLeft, MapPinPlus } from 'lucide-react';
+import { AdminAddPlaceSheet } from './components/AdminAddPlaceSheet';
 import { isNativeApp, TravelNative } from './services/nativeApp';
 import {GUEST_NAVIGATION_VEHICLE} from './services/guestNavigationVehicle';
 
@@ -86,6 +87,8 @@ export default function App() {
   const [activeTrip, setActiveTrip] = useState<TripPlan | null>(null);
   const [activeConvoyId, setActiveConvoyId] = useState<string | null>(null);
   const [isSosOpen, setIsSosOpen] = useState(false);
+  const [isAddPlaceOpen, setIsAddPlaceOpen] = useState(false);
+  const [addPlaceNotice, setAddPlaceNotice] = useState('');
   const [isNavigationOpen, setIsNavigationOpen] = useState(false);
   const [policeRoute, setPoliceRoute] = useState<{ tripId: string; route: PoliceRoute } | null>(null);
   const sosTripId = isNavigationOpen && !activeConvoyId ? activeTrip?.id : undefined;
@@ -698,6 +701,19 @@ export default function App() {
           </main>}
 
           {exitNotice && <div role="status" className="fixed bottom-28 left-6 right-6 z-[100] mx-auto max-w-sm rounded-2xl bg-slate-950/90 text-white px-5 py-4 text-center text-[14px] font-semibold shadow-xl">Volte novamente para sair do RUAVO</div>}
+          {/* Field registration: only admin password sessions in the Android app (the public
+              website blocks /api/admin). The backend still authorizes every request. */}
+          {auth.user?.role === 'admin' && (isNativeApp() || import.meta.env.DEV) &&
+            ((activeTab === 'inicio' && !advancedHome) || activeTab === 'mapa') &&
+            !isNavigationOpen && !isPlanningOpen && !isSosOpen && !showJoin && !shareTripTarget &&
+            <button type="button" onClick={() => {setAddPlaceNotice('');setIsAddPlaceOpen(true);}}
+              aria-label="Adicionar ponto"
+              className="fixed right-4 top-[calc(env(safe-area-inset-top)+68px)] z-[61] flex items-center gap-1.5 rounded-full bg-emerald-700 px-3.5 py-2.5 text-[14px] font-bold text-white shadow-[0_6px_24px_#06402b55] active:scale-95 transition-transform">
+              <MapPinPlus size={19}/> Ponto
+            </button>}
+          {isAddPlaceOpen && <AdminAddPlaceSheet onClose={() => setIsAddPlaceOpen(false)}
+            onSaved={message => {setIsAddPlaceOpen(false);setAddPlaceNotice(message);setTimeout(() => setAddPlaceNotice(''), 4000);}} />}
+          {addPlaceNotice && <div role="status" className="fixed top-3 left-3 right-3 z-[100] mx-auto max-w-sm rounded-2xl bg-emerald-800 text-white px-5 py-3 text-center text-[14px] font-semibold shadow-xl">{addPlaceNotice}</div>}
           {!isNavigationOpen && !isPlanningOpen && <NavigationTabBar
             activeTab={activeTab}
             onTabChange={(tab) => {if(tab==='mapa'&&activeTrip){resumeNavigation();return;}setActiveTab(tab);if(tab==='inicio')setAdvancedHome(false);}}

@@ -1,5 +1,6 @@
-import { ApiError, asyncRoute, user } from './http';
-import { parseMapPlace, type MapFetch } from './maps';
+import { ApiError, asyncRoute, user, validate } from './http';
+import { parseMapPlace, validateCoordinates, type MapFetch } from './maps';
+import { parseStreetLookup, streetLookupQuery } from './streetLookup';
 import { municipalityByCode, searchMunicipalities } from './municipalities';
 import { distanceBetweenKm } from '../src/services/gpsTracking';
 import type { Express } from 'express';
@@ -17,6 +18,25 @@ export function registerRegionalPlaces(app: Express, db: FuelDatabase,
     if (query.length < 2 || query.length > 100) throw new ApiError('Digite o município ou a UF.');
     res.json({ items: searchMunicipalities(query) });
   });
+  // Field registration from the Android app: the street under the admin's point.
+  app.get('/api/admin/places/street', asyncRoute(async (req, res) => {
+    const [point] = validate(() => validateCoordinates([[Number(req.query.lat), Number(req.query.lng)]]));
+    limit(`admin-street-lookup:${user(res).id}`, 20, 60_000);
+    let elements: unknown;
+    try {
+      const response = await mapFetch(process.env.OVERPASS_URL || 'https://overpass-api.de/api/interpreter', {
+        method: 'POST', body: new URLSearchParams({ data: streetLookupQuery(point) }),
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, signal: AbortSignal.timeout(10_000)
+      });
+      if (!response.ok) throw Error();
+      const data = await response.json() as { elements?: unknown; remark?: string };
+      if (!Array.isArray(data.elements) || data.remark) throw Error();
+      elements = data.elements;
+    } catch {
+      throw new ApiError('Não foi possível achar o nome da rua agora. Digite a rua.', 503);
+    }
+    res.json(parseStreetLookup(elements, point));
+  }));
   app.post('/api/admin/places/discover', asyncRoute(async (req, res) => {
     const { municipality, kind } = req.body ?? {};
     const city = Number.isSafeInteger(municipality) ? municipalityByCode(municipality) : undefined;
