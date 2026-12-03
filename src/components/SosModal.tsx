@@ -86,6 +86,9 @@ function PoliceRouteAction({ navigation, position, onClose }: {
       }
       setSearch({ status: 'ready', route });
       if (applyWhenReady.current) apply(route);
+      // Automatic: draw the route from the current position on the map right away,
+      // keeping the SOS open so 190 and the contacts stay one tap away.
+      else if (!latest.current.navigation.route) latest.current.navigation.onRouteChange(route);
     } catch (error) {
       applyWhenReady.current = false;
       setSearch({ status: 'error', error: controller.signal.aborted ? 'A busca da rota policial demorou. Use os botões do Google Maps ou Waze acima, ou tente novamente.' :
@@ -107,7 +110,7 @@ function PoliceRouteAction({ navigation, position, onClose }: {
       disabled={loading || (!navigation.route && !canSearch && search.status !== 'ready')}
       aria-busy={loading}
       onClick={() => {
-        if (navigation.route) { navigation.onRouteChange(null); onClose(); return; }
+        if (navigation.route) { onClose(); return; }
         // A prefetched route stays valid while the vehicle is near where it was computed.
         const prefetched = search.status === 'ready' ? search.route : undefined;
         if (prefetched && !(position && distanceBetweenKm(prefetched.routePath[0], position.coords) > 0.5)) { apply(prefetched); return; }
@@ -116,15 +119,19 @@ function PoliceRouteAction({ navigation, position, onClose }: {
         else void start();
       }}>
       <ShieldAlert size={19} aria-hidden="true"/>
-      {loading ? 'Buscando delegacia ou posto…' : navigation.route ? 'Remover rota policial' : 'Rota até a polícia mais próxima'}
+      {loading ? 'Buscando delegacia ou posto…' : navigation.route ? 'Ver rota até a polícia no mapa' : 'Rota até a polícia mais próxima'}
     </button>
+    {navigation.route && <p className="text-slate-600" role="status">
+      Rota traçada da sua posição até {navigation.route.station.name} ({navigation.route.distanceKm.toLocaleString('pt-BR', { maximumFractionDigits: 1 })} km).
+      <button type="button" onClick={() => navigation.onRouteChange(null)} className="block mt-1 text-rose-700 font-bold">Remover rota policial</button>
+    </p>}
     {!navigation.route && !canSearch && search.status !== 'ready' &&
       <p className="text-slate-600">Aguardando GPS preciso para traçar a rota policial.</p>}
     {search.status === 'error' && <p role="alert" className="text-rose-700">{search.error}</p>}
   </div>;
 }
 
-/** Straight-line lookup from the database only: answers fast, works outside navigation. */
+/** Straight-line lookup (registered units, else OpenStreetMap): answers fast, works outside navigation. */
 function NearestPolice({ position, onError }: { position: DeviceLocation | null; onError: (message: string) => void }) {
   const [state, setState] = useState<{ status: 'idle' | 'loading' | 'ready' | 'error'; stations: NearbyPoliceStation[] }>({ status: 'idle', stations: [] });
   const usable = isUsableForPoliceLookup(position) ? position : null;
@@ -161,11 +168,12 @@ function NearestPolice({ position, onError }: { position: DeviceLocation | null;
     {state.status === 'loading' && <p className="text-slate-600" role="status">Procurando delegacia ou posto policial…</p>}
     {state.status === 'error' && <p className="text-slate-600">Não foi possível consultar as delegacias agora. Ligue 190 em caso de emergência.
       <button type="button" onClick={() => setAttempt(value => value + 1)} className="block mt-1 text-rose-700 font-bold">Tentar novamente</button></p>}
-    {state.status === 'ready' && !nearest && <p className="text-slate-600">Nenhuma delegacia cadastrada num raio de 50 km. Ligue 190 ou 191 em caso de emergência.</p>}
+    {state.status === 'ready' && !nearest && <p className="text-slate-600">Nenhuma delegacia encontrada num raio de 50 km. Ligue 190 ou 191 em caso de emergência.</p>}
     {nearest && <>
       <div>
         <strong className="block text-sm text-slate-900">{nearest.name}</strong>
         <span className="text-slate-600">≈ {nearest.distanceKm.toLocaleString('pt-BR', { maximumFractionDigits: 1 })} km em linha reta{nearest.address ? ` · ${nearest.address}` : ''}</span>
+        {nearest.source === 'osm' && <span className="block text-[10px] text-slate-500" data-testid="sos-police-osm">Dados do OpenStreetMap, não verificados pelo RUAVO.</span>}
       </div>
       <div className="grid grid-cols-2 gap-2">
         <button type="button" onClick={() => open(googleMapsDirectionsUrl(nearest.coords))}
