@@ -99,6 +99,9 @@ export function initializeDatabase(db:FuelDatabase){
       created_at TEXT NOT NULL, PRIMARY KEY(user_id,cache_key)
     );
     CREATE INDEX IF NOT EXISTS user_route_cache_age ON user_route_cache(created_at);
+    -- SOS fallback: public OpenStreetMap police facilities per ~11 km grid cell,
+    -- used only where no admin-managed unit exists within the SOS radius.
+    CREATE TABLE IF NOT EXISTS osm_police_cache (cell TEXT PRIMARY KEY, stations_json TEXT NOT NULL, updated_at TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS shared_routes (id TEXT PRIMARY KEY, user_id TEXT REFERENCES users(id), snapshot TEXT NOT NULL, created_at TEXT NOT NULL, expires_at TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS traveler_states (user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, snapshot TEXT NOT NULL, revision INTEGER NOT NULL, updated_at TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS photo_uploads (id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id), created_at TEXT NOT NULL);

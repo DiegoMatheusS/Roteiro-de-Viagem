@@ -11,7 +11,7 @@
 ## Conectar e validar a API
 
 1. No **Railway** (`roteiro-api`), confirme `DATABASE_PATH=/app/data/...` com volume persistente montado em `/app/data`. Mantenha `TRUST_PROXY_HOPS=1`.
-2. O roteador padrão é `https://router.project-osrm.org`, sujeito aos limites desse serviço; configure `ROUTING_URL` no backend quando necessário. A busca de endereços usa somente a base do Rolê e pode receber bases públicas por arquivo; consulte [a documentação](api-enderecos.md).
+2. Por padrão o backend usa dois servidores OSRM públicos: `https://router.project-osrm.org` e, como reserva, `https://routing.openstreetmap.de/routed-car` (FOSSGIS). Se o primeiro falhar ou demorar mais de 1,5 s, o segundo é consultado em paralelo e vale a primeira resposta; um servidor que falha seguidas vezes vai para o fim da fila por 2 minutos. `ROUTING_URL` aceita uma lista separada por vírgulas (por exemplo, um OSRM próprio e um público de reserva). A busca de endereços usa somente a base do Rolê e pode receber bases públicas por arquivo; consulte [a documentação](api-enderecos.md).
 3. No **Cloudflare Pages**, vincule o projeto público ao GitHub, com build `npm run build` e saída `dist`. O Worker de `/api/*` deve usar `RDV_BACKEND_ORIGIN` apontando ao Railway e o mesmo segredo `WEB_PROXY_SECRET` no Pages e Railway.
 4. No Railway, configure `PUBLIC_APP_URL` com a origem do Pages, sem barra final. **Não** exponha `WEB_PROXY_SECRET` nem outras chaves como variáveis `VITE_*`.
 5. Teste `https://roteiro-afx.pages.dev/api/health` e o endpoint de saúde direto no Railway: ambos devem retornar `{"ok":true}`. Se apenas o Railway responder, verifique Worker, origem e segredo do proxy no Cloudflare.

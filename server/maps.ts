@@ -4,6 +4,7 @@ import { distanceBetweenKm } from '../src/services/gpsTracking';
 import type { Place } from '../src/types/admin';
 import type { NavigationManeuver } from '../src/types';
 import type {PlaceBounds} from '../src/services/mapPlaceViewport';
+import { fetchRouting, primaryRoutingUrl } from './routing';
 
 export type Coordinates = [number, number];
 export type MapFetch = typeof fetch;
@@ -181,10 +182,10 @@ export async function discoverStations(db: FuelDatabase, points: Coordinates[], 
 
 const routeCache = new Map<string, { time: number; result: { distanceKm: number; legsKm: number[]; legsSeconds: number[] | null; geometry: Coordinates[] | null; routeSteps: NavigationManeuver[] } }>();
 
-export function roadRoutingEndpoint(service: 'route' | 'table', points: Coordinates[]) {
+/** Provider-independent OSRM path; prefix it with a base URL from ./routing. */
+export function roadRoutingPath(service: 'route' | 'table', points: Coordinates[]) {
   const coordinates = points.map(p => `${p[1]},${p[0]}`).join(';');
-  const baseUrl = process.env.ROUTING_URL || 'https://router.project-osrm.org';
-  return `${baseUrl}/${service}/v1/driving/${coordinates}`;
+  return `/${service}/v1/driving/${coordinates}`;
 }
 
 function parseRoadRoute(route: any, legCount: number, withGeometry: boolean, withSteps: boolean) {
@@ -211,11 +212,17 @@ export async function roadRoute(points: Coordinates[], mapFetch: MapFetch = fetc
   withSteps = withGeometry, acceptAlternative
 }: { withSteps?: boolean; acceptAlternative?: (geometry: Coordinates[]) => boolean | Promise<boolean> } = {}) {
   if (points.length < 2) throw new Error('Escolha origem e destino para comparar postos.');
-  const key = `${roadRoutingEndpoint('route', points)}?overview=${withGeometry ? 'full&geometries=geojson' : 'false'}&steps=${withSteps}`;
+  const path = `${roadRoutingPath('route', points)}?overview=${withGeometry ? 'full&geometries=geojson' : 'false'}&steps=${withSteps}`;
+  const key = `${primaryRoutingUrl()}${path}`;
   const cached = routeCache.get(key);
-  if (!acceptAlternative && cached && Date.now() - cached.time < 15 * 60000) return cached.result;
-  const url = acceptAlternative ? `${key}&alternatives=true` : key;
-  const response = await mapFetch(url, { signal: AbortSignal.timeout(15000), headers: { 'User-Agent': 'RoteiroDeViagem/1.0' } });
+  if (!acceptAlternative && cached && Date.now() - cached.time < 15 * 60000) {
+    // Refresh recency so frequently used routes survive eviction.
+    routeCache.delete(key);
+    routeCache.set(key, cached);
+    return cached.result;
+  }
+  const response = await fetchRouting(acceptAlternative ? `${path}&alternatives=true` : path, mapFetch,
+    { signal: AbortSignal.timeout(15000) });
   if (!response.ok) throw new Error('Cálculo de desvio indisponível.');
   const payload = await response.json() as any;
   if (payload.code !== 'Ok') throw new Error('Não foi encontrado um trajeto rodoviário.');
@@ -229,7 +236,8 @@ export async function roadRoute(points: Coordinates[], mapFetch: MapFetch = fetc
     throw new Error('Não foi encontrado um desvio rodoviário.');
   }
   const result = parseRoadRoute(payload.routes?.[0], points.length - 1, withGeometry, withSteps);
-  if (routeCache.size > 200) routeCache.clear();
+  // Evict the least recently used entries instead of dropping the whole cache.
+  while (routeCache.size >= 300) routeCache.delete(routeCache.keys().next().value!);
   routeCache.set(key, { time: Date.now(), result });
   return result;
 }
