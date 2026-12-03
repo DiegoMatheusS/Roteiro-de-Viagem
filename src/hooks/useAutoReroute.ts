@@ -1,5 +1,6 @@
 import { useEffect,useRef,useState } from 'react';
 import type { TripPlan } from '../types';
+import { findBlockingRoadClosure, type RoadClosure } from '../services/roadClosures';
 import type { DeviceLocation } from '../services/locationService';
 import {
   eligibleAutomaticReroute,evaluateOffRoute,initialOffRouteState,
@@ -14,6 +15,7 @@ export type AutoRerouteNotice='idle'|'recalculating'|'updated'|'unavailable';
  * several reliable fixes confirm real motion away from a direct OSRM route. */
 export function useAutoReroute(options:{
   trip:TripPlan;position:DeviceLocation|null;trackedDistanceKm:number;
+  roadClosures?: RoadClosure[]; blockedByClosure?: boolean;
   enabled:boolean;onReroute:(next:ReroutedNavigation)=>void;
   onStopVisited:(stopId:string)=>void;
 }):AutoRerouteNotice{
@@ -69,14 +71,14 @@ export function useAutoReroute(options:{
     const route=options.trip.navigationReroute?.routePath||options.trip.routePath;
     const now=Date.now();
     const needsStopRefresh=routeNeedsRefreshAfterStop(options.trip);
-    const canRefresh=needsStopRefresh&&isReliableStopRefreshFix(fix,now)&&
+    const canRefresh=(needsStopRefresh || options.blockedByClosure)&&isReliableStopRefreshFix(fix,now)&&
       now-state.current.lastAttemptAt>=REROUTE_COOLDOWN_MS;
     const decision=evaluateOffRoute(state.current,fix,route,now);
     state.current=decision.state;
     if(!canRefresh&&!decision.trigger)return;
     if(canRefresh){
-      // A confirmed arrival changes the waypoint list; refresh once even if
-      // the driver remains exactly on the original geometry.
+      // A confirmed stop or a closure ahead can require a new route while
+      // the driver remains on the original geometry.
       state.current={...state.current,lastAttemptAt:now,
         outsideSince:null,outsideCount:0,firstOutside:null};
     }
@@ -99,7 +101,8 @@ export function useAutoReroute(options:{
         }
         const live=current.current.position;
         // Do not install a route whose start is now far behind the driver.
-        if(!canApplyRerouteFromLatestGps(live,next.originCoords)){
+        if (!canApplyRerouteFromLatestGps(live, next.originCoords) ||
+          findBlockingRoadClosure(next.routePath, [...(options.roadClosures || []), ...(current.current.roadClosures || [])])) {
           setNotice('unavailable');return;
         }
         current.current.onReroute(next);
@@ -115,6 +118,6 @@ export function useAutoReroute(options:{
       .finally(()=>{if(inflight.current===controller)inflight.current=null;});
   },[options.enabled,options.trip.id,options.trip.navigationReroute?.updatedAt,
       options.position?.timestamp,options.trackedDistanceKm,options.trip.routePath,
-      options.trip.navigationVisitedStopIds,options.trip.navigationSkippedStopIds]);
+      options.trip.navigationVisitedStopIds,options.trip.navigationSkippedStopIds,options.blockedByClosure]);
   return notice;
 }

@@ -24,7 +24,7 @@ export function trackMapBalloon(element:HTMLElement,anchor:HTMLElement|null,clos
 }
 
 /** Attach before the popup is opened, also for keyboard-activated markers. */
-export function bindExclusiveMapLibrePopup(popup:Popup,anchor:HTMLElement):Popup {
+export function bindExclusiveMapLibrePopup(popup:Popup,anchor:HTMLElement|null):Popup {
   let release:(()=>void)|undefined;
   popup.on('open',()=>{
     release?.();

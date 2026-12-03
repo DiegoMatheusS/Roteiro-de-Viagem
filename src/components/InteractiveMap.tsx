@@ -54,6 +54,11 @@ import {visibleRainSamples,weatherDisplayTime} from '../services/vectorWeatherDa
 import {rainDropsSvgMarkup,rainDropCoversArrow} from '../services/rainDropMarkers';
 import {changedStaticLayers,type StaticLayerInputs} from '../services/mapStaticLayerInvalidation';
 import type {RoleMarkerController,RoleMarkerActions} from '../services/mapLibrePlaceMarkers';
+import { useViewportRoadClosures } from '../hooks/useViewportRoadClosures';
+import { roadClosureState, type RoadClosure } from '../services/roadClosures';
+import {
+  roadClosurePopupContent, ROAD_CLOSURE_ORANGE, ROAD_CLOSURE_WHITE, ROAD_CLOSURE_WIDTH
+} from '../services/mapRoadClosures';
 import {MapTrafficControl} from './MapTrafficControl';
 import {createLeafletTrafficPort} from '../services/leafletTraffic';
 import type { PoliceRoute } from '../types/policeRoute';
@@ -143,6 +148,8 @@ export interface InteractiveMapProps {
   centerOnUserRequest?: number;
 }
 
+export type MapRendererProps = InteractiveMapProps & { roadClosures?: RoadClosure[] };
+
 const escapeHtml = (text: string) => text.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 
 // Mapa claro padrão: MapLibre/OpenFreeMap vetorial com fallback raster OSM sem chave. Satélite e relevo preservados.
@@ -156,8 +163,9 @@ const MODALITY_COLORS: Record<RouteModality, { primary: string; glow: string; bo
   equilibrada: { primary: '#0d9488', glow: '#2dd4bf', border: '#ffffff' } // Teal
 };
 
-const HybridInteractiveMap: React.FC<InteractiveMapProps & {resumeViewport?:MapFallbackViewport}> = ({
+const HybridInteractiveMap: React.FC<MapRendererProps & {resumeViewport?:MapFallbackViewport}> = ({
   resumeViewport,
+  roadClosures,
   initialStyle='light',
   originCoords,
   destinationCoords,
@@ -1235,6 +1243,28 @@ const HybridInteractiveMap: React.FC<InteractiveMapProps & {resumeViewport?:MapF
     return remove;
   }, [hasMapReady, policeRoute]);
 
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    if (!map || !hasMapReady || !roadClosures?.length) return;
+    const paneName = 'ruavo-road-closures';
+    const pane = map.getPane(paneName) || map.createPane(paneName);
+    pane.style.zIndex = '420';
+    const group = L.layerGroup().addTo(map);
+    for (const closure of roadClosures) {
+      const state = roadClosureState(closure);
+      if (state === 'expired') continue;
+      const style = { pane: paneName, weight: ROAD_CLOSURE_WIDTH, opacity: state === 'scheduled' ? 0.56 : 1,
+        lineCap: 'butt' as const, bubblingMouseEvents: false };
+      const line = L.polyline(closure.path, { ...style, color: ROAD_CLOSURE_ORANGE,
+        className: 'ruavo-road-closure-orange' }).addTo(group);
+      L.polyline(closure.path, { ...style, color: ROAD_CLOSURE_WHITE, dashArray: '10 10',
+        interactive: false, className: 'ruavo-road-closure-white' }).addTo(group);
+      line.bindPopup(() => roadClosurePopupContent(closure));
+    }
+    return () => { group.remove(); };
+  }, [hasMapReady, roadClosures]);
+
+
   // Lightweight progress overlays for raster/legacy mode. Vector mode already
   // updates its GeoJSON source independently, with the exact same GPS split.
   useEffect(() => {
@@ -1784,6 +1814,7 @@ const NativeNavigationMap=React.lazy(()=>import('./StandaloneNavigationMap').cat
 export const InteractiveMap:React.FC<InteractiveMapProps>=(props)=>{
   const [alertViewport,setAlertViewport]=useState<RoadAlertViewport|null>(null);
   const {alerts:viewportAlerts,reload:reloadViewportAlerts}=useViewportRoadAlerts(alertViewport);
+  const roadClosures = useViewportRoadClosures(alertViewport);
   const mergedAlerts=useMemo(()=>{
     const reports=new Map<string,RoadAlert>();
     for(const alert of props.roadAlerts||[])reports.set(alert.id,alert);
@@ -1804,7 +1835,7 @@ export const InteractiveMap:React.FC<InteractiveMapProps>=(props)=>{
     reloadViewportAlerts();
     props.onRoadAlertUpdated?.();
   },[reloadViewportAlerts,props.onRoadAlertUpdated]);
-  const mapProps={...props,roadAlerts:mergedAlerts,onRoadAlertUpdated:onAlertUpdated,
+  const mapProps={...props,roadAlerts:mergedAlerts,onRoadAlertUpdated:onAlertUpdated,roadClosures,
     onRoadAlertViewportChange:updateViewport};
   const [fallback,setFallback]=useState(false);
   const [fallbackStyle,setFallbackStyle]=useState<MapStyleType>();

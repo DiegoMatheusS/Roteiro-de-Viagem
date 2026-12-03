@@ -24,9 +24,22 @@ try{
       }});
     });
     await page.route(/^https:\/\//,route=>route.fulfill({contentType:'image/png',body:tile}));
-    await page.route('https://tiles.openfreemap.org/**',route=>route.fulfill({json:{version:8,sources:{},layers:[
-      {id:'background',type:'background',paint:{'background-color':'#eaf0ef'}}]}}));
+    let releaseBaseStyle=()=>{};
+    const baseStyle=new Promise<void>(resolve=>{releaseBaseStyle=resolve;});
+    if(fallback)releaseBaseStyle();
+    await page.route('https://tiles.openfreemap.org/**',async route=>{
+      await baseStyle;
+      await route.fulfill({json:{version:8,sources:{},layers:[
+        {id:'background',type:'background',paint:{'background-color':'#eaf0ef'}}]}});
+    });
     await page.route('**/api/**',route=>route.fulfill({json:{available:false,places:[],stations:[],items:[]}}));
+    const startsAt = new Date(Date.now() + 3600000).toISOString();
+    await page.route('**/api/traffic/closures?**', route=>route.fulfill({json:{available:true,closures:[{
+      id:'scheduled-tunnel', title:'Túnel do teste', startsAt,
+      endsAt:new Date(Date.parse(startsAt) + 3600000).toISOString(),
+      path:[[-23.5477,-46.642],[-23.5473,-46.634]]
+    }]}}));
+    const closuresLoaded=page.waitForResponse(response=>response.url().includes('/api/traffic/closures?'));
     await page.route(/\/api\/road-alerts\/map\?/,route=>route.fulfill({json:{alerts:[{
       id:'pardal:explore',kind:'speed_camera',source:'pardal',lat:-23.552,lng:-46.627,
       cameraKind:'FIXED',limitKmh:50,createdAt:new Date().toISOString(),expiresAt:new Date(Date.now()+60000).toISOString()
@@ -59,10 +72,12 @@ try{
     const sheet=region.locator('.rdv-explore-sheet');
     const toggle=region.locator('.rdv-explore-sheet-toggle');
     const map=page.locator(`[data-map-engine="${fallback?'leaflet-fallback':'maplibre-standalone'}"]`);
-    await page.waitForFunction(()=>document.querySelector('[data-map-engine="maplibre-standalone"]')?.getAttribute('data-map-ready')==='true');
     assert.equal(await toggle.getAttribute('aria-expanded'),'false');
     assert.equal(await page.locator('#rdv-explore-results').isVisible(),false);
-    if(fallback)await page.locator('.maplibregl-canvas').evaluate(canvas=>canvas.dispatchEvent(new Event('webglcontextlost',{cancelable:true})));
+    if(fallback){
+      await page.locator('[data-map-engine="maplibre-standalone"][data-map-ready="true"]').waitFor();
+      await page.locator('.maplibregl-canvas').evaluate(canvas=>canvas.dispatchEvent(new Event('webglcontextlost',{cancelable:true})));
+    }
     await map.waitFor();
     await page.waitForFunction(()=>typeof (window as any).__exploreGps==='function');
     const fix=async(lat=-23.55,lng=-46.63)=>page.evaluate(({lat,lng})=>(window as any).__exploreGps({
@@ -77,6 +92,35 @@ try{
       return Math.abs(center[0]+23.55)<tolerance&&Math.abs(center[1]+46.63)<tolerance&&Number(map?.dataset.mapZoom)===12.5;
     },fallback?'leaflet-fallback':'maplibre-standalone');
     await centered();
+    if(!fallback){
+      try{
+        await map.locator('.road-alert-marker').waitFor({timeout:4000});
+        await map.locator('[data-poi-id="admin:cafe-0"]:visible').waitFor({timeout:4000});
+        assert.equal(await map.getAttribute('data-map-ready'),'false','the map style is still waiting on the network');
+      }finally{releaseBaseStyle();}
+      await page.locator('[data-map-engine="maplibre-standalone"][data-map-ready="true"]').waitFor();
+    }
+    await closuresLoaded;
+    const closureDetails=map.getByText('Interdição programada',{exact:true});
+    if(fallback){
+      const orange=map.locator('.ruavo-road-closure-orange').first();
+      await orange.waitFor();
+      assert.equal(await orange.getAttribute('stroke'),'#f97316');
+      assert.equal(await map.locator('.ruavo-road-closure-white').first().getAttribute('stroke-dasharray'),'10 10');
+      await orange.click();
+    }else{
+      const canvas=await map.locator('.maplibregl-canvas').boundingBox();
+      assert.ok(canvas);
+      // Center of the test street in the visible 12.5-z Mercator canvas.
+      const scale=512*2**12.5/360, yScale=scale/Math.cos(-23.55*Math.PI/180);
+      for(let i=0;i<10 && !await closureDetails.isVisible();i++){
+        await page.mouse.click(canvas.x+canvas.width/2-0.008*scale,canvas.y+canvas.height/2-0.0025*yScale);
+        if(!await closureDetails.isVisible())await page.waitForTimeout(100);
+      }
+    }
+    await closureDetails.waitFor({timeout:5000});
+    assert.match(await closureDetails.locator('..').innerText(),/Túnel do teste[\s\S]*Início[\s\S]*Término/);
+    await map.locator(fallback?'.leaflet-popup-close-button':'.maplibregl-popup-close-button').click();
     // Explore starts city-wide (12.5). Requesting full traffic must zoom to the
     // provider's permitted 5-km GPS viewport, not silently show an empty map.
     await region.getByRole('button',{name:'Mostrar trânsito',exact:true}).click();

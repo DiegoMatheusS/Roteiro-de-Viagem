@@ -138,7 +138,7 @@ test('navegação mantém rota restante e progresso relativo, não reseta distâ
  assert.match(app,/storageService\.setActiveTrip\(updated\)/);
  assert.match(app,/onNavigationReroute=\{handleNavigationReroute\}/);
  assert.match(hook,/inflight\.current\?\.abort\(\)/);
- assert.match(hook,/if\(!canApplyRerouteFromLatestGps\(live,next\.originCoords\)\)/);
+ assert.match(hook,/if\s*\(!canApplyRerouteFromLatestGps\(live,\s*next\.originCoords\)/);
  assert.match(service,/roundTrip:false/);
  assert.match(service,/\x27\/routes\/itinerary\x27/);
  assert.doesNotMatch(service,/https:\/\/router\.project-osrm\.org/);
@@ -152,7 +152,7 @@ test('mapa não anuncia conversões antigas quando o GPS confiável sai do corre
  const hud=readFileSync(new URL('../src/components/ActiveTripModal.tsx',import.meta.url),'utf8');
  // Route scans are memoized on the GPS fix and route; the rule they enforce is unchanged.
  assert.match(hud,/const outsideCorridor=useMemo\(\s*\(\)=>isOpen&&!!gpsFix&&isGpsOutsideRouteCorridor\(gpsFix,navigationPath\)/);
- assert.match(hud,/const nextTurn=useMemo\(\(\)=>\(!isOpen\|\|outsideCorridor\|\|refreshingStopRoute\|\|usingLocalRoadGraph\)\?null:\s*nextNavigationGuidance/);
+ assert.match(hud,/const nextTurn=useMemo\(\(\)=>\(!isOpen\|\|outsideCorridor\|\|refreshingStopRoute\|\|usingLocalRoadGraph\|\|blockedByClosure\)\?null:\s*nextNavigationGuidance/);
  assert.match(hud,/outsideCorridor\?'Fora da rota':refreshingStopRoute\?'Parada atendida':'Na rota'/);
 });
 
@@ -403,11 +403,11 @@ test('o GPS solicita rota após parada mesmo sem desvio e oculta conversões ant
  const hook=read('src/hooks/useAutoReroute.ts');
  const hud=read('src/components/ActiveTripModal.tsx');
  assert.match(hook,/const needsStopRefresh=routeNeedsRefreshAfterStop\(options\.trip\)/);
- assert.match(hook,/const canRefresh=needsStopRefresh&&isReliableStopRefreshFix\(fix,now\)&&/);
+ assert.match(hook,/const canRefresh=\(needsStopRefresh \|\| options\.blockedByClosure\)&&isReliableStopRefreshFix\(fix,now\)&&/);
  assert.match(hook,/now-state\.current\.lastAttemptAt>=REROUTE_COOLDOWN_MS/);
  assert.match(hook,/if\(!canRefresh&&!decision\.trigger\)return/);
  assert.match(hud,/const refreshingStopRoute=useMemo\(\(\)=>routeNeedsRefreshAfterStop\(trip\),\[trip\]\)/);
- assert.match(hud,/const nextTurn=useMemo\(\(\)=>\(!isOpen\|\|outsideCorridor\|\|refreshingStopRoute\|\|usingLocalRoadGraph\)\?null/);
+ assert.match(hud,/const nextTurn=useMemo\(\(\)=>\(!isOpen\|\|outsideCorridor\|\|refreshingStopRoute\|\|usingLocalRoadGraph\|\|blockedByClosure\)\?null/);
  assert.match(hud,/Atualizando trajeto para as paradas restantes/);
  assert.match(hud,/Rota anterior mantida até atualizar/);
 });

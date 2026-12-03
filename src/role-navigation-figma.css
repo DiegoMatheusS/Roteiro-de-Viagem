@@ -324,6 +324,7 @@
 .rdv-nav-figma-root[data-role-theme="dark"] .rdv-nav-left-stat span,
 .rdv-nav-figma-root[data-role-theme="dark"] .rdv-nav-map-button span {color:#cbd5e1;}
 .rdv-nav-figma-root[data-role-theme="dark"] .rdv-nav-guidance {background:#1e40af;}
+.rdv-nav-figma-root .rdv-nav-guidance[data-road-closed="true"] {background:#9a3412;}
 .rdv-nav-figma-root[data-role-theme="dark"] .rdv-nav-upcoming-alert {
   background:#1f2937;color:#f8fafc;border-color:#f59e0b;
 }

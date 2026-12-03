@@ -445,6 +445,35 @@ try{
   await guidance.getByText('Siga com atenção · recálculo indisponível',{exact:true}).waitFor();
   assert.equal(await guidance.getByText('Siga a rota',{exact:true}).count(),0);
   assert.equal(await guidance.locator('.rdv-nav-guidance-copy > strong').getByText(/^[0-9]+ m$/).count(),0);
+  for (const openDetour of [false, true]) {
+    let releaseDetour = () => {};
+    const ready = new Promise<void>(resolve => { releaseDetour = resolve; });
+    const routePath = openDetour ? [[0,0],[.0015,0],[.0015,.01],[0,.01]] : [[0,0],[0,.01]];
+    await page.route('**/api/traffic/closures?**', route => route.fulfill({ json: { available: true, closures: [{
+      id:'closed-segment', path:[[0,.004],[0,.006]], title:'Via interditada', startsAt:null, endsAt:null
+    }] } }));
+    let rerouteRequests = 0;
+    await page.route('**/api/routes/itinerary', async route => {
+      rerouteRequests++;
+      assert.deepEqual(route.request().postDataJSON().originCoords,[0,0]);
+      await ready;
+      await route.fulfill({ json: {
+        routePath, waypoints:[[0,0],[0,.01]], distanceKm:1.5, drivingMinutes:5, durationMinutes:5,
+        routeSteps:[{coords:routePath[1],distanceFromStartKm:.16,type:'turn',modifier:'right',name:'Rua de desvio'}]
+      } });
+    });
+    await page.goto('http://127.0.0.1:3000/tests/fixtures/circular-guidance.html?closure');
+    await guidance.getByText('Interdição à frente',{exact:true}).waitFor();
+    await guidance.getByText('Buscando desvio rodoviário',{exact:true}).waitFor();
+    assert.equal(await guidance.getByText('Primeira curva',{exact:true}).count(),0);
+    releaseDetour();
+    if (openDetour) await guidance.getByText('Rua de desvio',{exact:true}).waitFor();
+    else await guidance.getByText('Desvio rodoviário ainda indisponível',{exact:true}).waitFor();
+    assert.equal(rerouteRequests,1);
+    await page.unroute('**/api/routes/itinerary');
+    await page.unroute('**/api/traffic/closures?**');
+  }
+
   // Refreshing a different area must not momentarily show stations or places
   // from the previous GPS location while the next provider request is pending.
   const discoveryPage=await browser.newPage();

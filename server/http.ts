@@ -15,7 +15,7 @@ export function clientIp(req: Request): string {
 }
 
 export class ApiError extends Error {
-  constructor(message: string, public status = 400) { super(message); }
+  constructor(message: string, public status = 400, public code?: string) { super(message); }
 }
 export const asyncRoute = (handler: (req: Request, res: Response) => Promise<unknown>) =>
   (req: Request, res: Response, next: NextFunction) => { handler(req, res).catch(next); };
