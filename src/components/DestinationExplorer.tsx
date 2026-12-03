@@ -158,7 +158,7 @@ export function DestinationExplorer({target,vehicle,gpsAvailable,getOrigin,onMap
         {routes.map((route,index)=><button key={route.id} type="button" aria-pressed={index===selected}
           onClick={()=>{setSelected(index);setSelectionVersion(value=>value+1);if(origin)onMapRoute(origin,routes,route.id);}}
           className={`w-full text-left p-3.5 rounded-2xl border transition-all duration-200 active:scale-[.99] ${index===selected?'border-blue-500 bg-blue-50 shadow-[0_5px_16px_#2563eb20]':'border-slate-200 bg-white hover:border-blue-200'}`}>
-          <div className="flex justify-between gap-2"><strong className="text-[13px]">{choiceLabel(route,index)}{index===0 && route.kind!=='fast' && route.kind!=='alternative' ? ' · sugerida pelo Rolê' : ''}</strong><strong className="text-xs text-blue-700">{route.durationMinutes} min</strong></div>
+          <div className="flex justify-between gap-2"><strong className="text-[13px]">{choiceLabel(route,index)}{index===0 && route.kind!=='fast' && route.kind!=='alternative' ? ' · sugerida pelo RUAVO' : ''}</strong><strong className="text-xs text-blue-700">{route.durationMinutes} min</strong></div>
           <p className="text-[11px] text-slate-600 mt-1">{route.distanceKm.toFixed(1)} km{route.scenicStop ? ` · Via ${route.scenicStop.name}` : ''}</p>
           {Boolean(tollChecks[route.id]?.tolls.length) && <p className="text-[11px] text-slate-500 mt-1">
             Com pedágio · {tollChecks[route.id].knownCost.toLocaleString('pt-BR',{style:'currency',currency:'BRL'})} conhecido

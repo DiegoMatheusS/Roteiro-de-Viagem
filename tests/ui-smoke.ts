@@ -384,8 +384,9 @@ try {
       await navScreen.getByRole('button', { name: 'SOS', exact: true }).click();
       const sos = guestPage.getByRole('dialog', { name: 'SOS', exact: true });
       const policeButton = sos.getByRole('button', { name: 'Rota até a polícia mais próxima' });
-      await policeButton.click();
+      // The road route is prefetched as soon as the SOS opens with a precise fix.
       await sos.getByRole('alert').filter({ hasText: 'Nenhuma unidade na região.' }).waitFor();
+      assert.equal(policeRequests, 1, 'SOS must start the police route without waiting for a tap');
       assert.equal(await guestPage.evaluate(() => (window as any).__activeGpsWatchers), 1,
         'SOS must reuse the accurate navigation GPS fix');
       assert.equal(await navScreen.getAttribute('data-police-route'), 'false');

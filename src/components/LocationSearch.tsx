@@ -36,7 +36,7 @@ export function LocationSearch({ label, value, onChange, bias, placeholder, allo
       setResults(result.results.length?result.results:result.streetResults);
       if (!result.results.length&&!result.streetResults.length) setError(result.unmatchedHouseNumber?houseNumberNotFoundMessage(result.unmatchedHouseNumber)
         :'Nenhum local encontrado. Inclua a cidade ou o endereço.');
-      else if (result.unavailable) setError('Sem conexão com o Rolê; exibindo endereços guardados.');
+      else if (result.unavailable) setError('Sem conexão com o RUAVO; exibindo endereços guardados.');
     } catch (error) { if (current === generation.current) setError((error as Error).message); }
     finally { if (current === generation.current) setBusy(false); }
   };
@@ -50,6 +50,6 @@ export function LocationSearch({ label, value, onChange, bias, placeholder, allo
     </button>}
     {showManualMap&&<ManualAddressMapPicker query={value.name} bias={bias} reference={manualReference??undefined}
       onCancel={()=>setShowManualMap(false)} onConfirm={selectPlace}/>}
-    {results.length > 0 && <div className="border rounded-xl overflow-hidden bg-white">{results.map(result => <button key={result.id??`${result.name}:${result.coords}`} type="button" onClick={() => isStreetOnlyReference(result)?openStreetMap(result):selectPlace(result)} className="block text-left w-full p-3 border-b last:border-0 hover:bg-emerald-50 text-xs"><strong className="block">{result.name}</strong><span className="text-slate-500">{result.address}</span>{isStreetOnlyReference(result)&&<span className="block text-blue-700 mt-1 font-semibold">Selecionar ponto nesta rua</span>}</button>)}<p className="text-[10px] p-2 text-slate-500">Base de endereços do Rolê · dados públicos © OpenStreetMap e fontes dos locais</p></div>}
+    {results.length > 0 && <div className="border rounded-xl overflow-hidden bg-white">{results.map(result => <button key={result.id??`${result.name}:${result.coords}`} type="button" onClick={() => isStreetOnlyReference(result)?openStreetMap(result):selectPlace(result)} className="block text-left w-full p-3 border-b last:border-0 hover:bg-emerald-50 text-xs"><strong className="block">{result.name}</strong><span className="text-slate-500">{result.address}</span>{isStreetOnlyReference(result)&&<span className="block text-blue-700 mt-1 font-semibold">Selecionar ponto nesta rua</span>}</button>)}<p className="text-[10px] p-2 text-slate-500">Base de endereços do RUAVO · dados públicos © OpenStreetMap e fontes dos locais</p></div>}
   </div>;
 }

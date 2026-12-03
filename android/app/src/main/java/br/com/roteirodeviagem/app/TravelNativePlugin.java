@@ -43,7 +43,7 @@ import org.json.JSONObject;
 })
 public class TravelNativePlugin extends Plugin {
   private final ExecutorService io=Executors.newFixedThreadPool(3);
-  private final ExecutorService policeIo=Executors.newSingleThreadExecutor();
+  private final ExecutorService policeIo=Executors.newFixedThreadPool(2);
   @Override protected void handleOnDestroy() { io.shutdown(); policeIo.shutdown(); }
   private String origin() throws Exception {
     String origin = getConfig().getString("apiOrigin", "");
@@ -53,7 +53,7 @@ public class TravelNativePlugin extends Plugin {
   }
   @PluginMethod public void request(PluginCall call) {
     String path = call.getString("path", ""), method = call.getString("method", "GET");
-    boolean policeRoute = "/sos/police-route".equals(path) && "POST".equals(method);
+    boolean policeRoute = ("/sos/police-route".equals(path) || "/sos/nearest-police".equals(path)) && "POST".equals(method);
     ExecutorService executor = policeRoute ? policeIo : io;
     try { executor.execute(() -> {
       HttpURLConnection connection = null;

@@ -14,6 +14,7 @@ const paths: Record<string, string> = {
   supermarket: '<path d="M3 3h2l2 12h12l2-9H6M8 20h.01M18 20h.01"/>',
   shopping: '<rect x="4" y="8" width="16" height="13" rx="2"/><path d="M9 9V6a3 3 0 0 1 6 0v3"/>',
   waterfall: '<path d="M5 3h14M8 3v8M12 3v14M16 3v8M4 20c2-2 4-2 6 0s4 2 6 0 4-2 6 0"/>',
+  lake: '<ellipse cx="12" cy="13" rx="10" ry="7"/><path d="M6 12c1.5-1 3-1 4.5 0s3 1 4.5 0 3-1 3.5-.5M7 15.5c1.5-1 3-1 4.5 0s3 1 4.5 0"/>',
   inn: '<path d="M3 20V7m0 9h18v4m0-4v-5a2 2 0 0 0-2-2h-8v7M3 18h18"/><circle cx="7" cy="11" r="2"/>',
   hotel: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M9 7h1M14 7h1M9 11h1M14 11h1M10 21v-5h4v5"/>',
   viewpoint: '<path d="m2 20 7-11 4 6 3-4 6 9H2ZM12 3h.01M12 1v1M12 5v1"/>',
@@ -28,7 +29,7 @@ const paths: Record<string, string> = {
   attraction: '<path d="m12 2 2.9 6 6.6 1-4.8 4.7 1.1 6.6L12 17.2l-5.8 3.1 1.1-6.6L2.5 9l6.6-1L12 2Z"/>',
   other: '<rect x="4" y="5" width="16" height="16" rx="2"/><path d="M9 21v-5h6v5M8 9h2m4 0h2m-8 4h2m4 0h2"/>'
 };
-const tourist = new Set(['waterfall', 'viewpoint', 'park', 'square', 'museum', 'landmark', 'historic', 'beach', 'trail', 'nature_reserve', 'attraction', 'theatre','scenic_road']);
+const tourist = new Set(['waterfall', 'lake', 'viewpoint', 'park', 'square', 'museum', 'landmark', 'historic', 'beach', 'trail', 'nature_reserve', 'attraction', 'theatre','scenic_road']);
 
 export function mapPlaceIcon(inputKind: Place['kind'],name=''): L.DivIcon {
   const kind=placeIconKind(inputKind,name);

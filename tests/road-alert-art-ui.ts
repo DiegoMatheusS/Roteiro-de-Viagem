@@ -12,12 +12,12 @@ try{
   page.on('pageerror',error=>errors.push(error.message));
   await page.goto('http://127.0.0.1:3000/tests/fixtures/road-alert-art.html');
   await page.locator('[data-map-art="oil_spill"] image').waitFor({state:'attached'});
-  assert.equal((await page.request.get('http://127.0.0.1:3000/icons/road-alerts.png')).status(),200);
-  await page.evaluate(async()=>{const img=new Image();img.src='/icons/road-alerts.png';await img.decode();});
+  assert.equal((await page.request.get('http://127.0.0.1:3000/icons/road-alerts.webp')).status(),200);
+  await page.evaluate(async()=>{const img=new Image();img.src='/icons/road-alerts.webp';await img.decode();});
   assert.equal(await page.locator('article').count(),ROAD_ALERT_TYPES.length);
   for(const type of ROAD_ALERT_TYPES.filter(item=>item.id!=='pothole')){
     const sources=await page.locator(`article [data-road-alert-art="${type.id}"] image`).evaluateAll(elements=>elements.map(el=>el.getAttribute('href')));
-    assert.deepEqual(sources,['/icons/road-alerts.png','/icons/road-alerts.png'],'menu/banner and DOM map pins use the same supplied artwork');
+    assert.deepEqual(sources,['/icons/road-alerts.webp','/icons/road-alerts.webp'],'menu/banner and DOM map pins use the same supplied artwork');
   }
   await page.getByTestId('road-alert-banner').getByText('Óleo na pista a 240 metros',{exact:true}).waitFor();
   assert.equal(await page.locator('.rdv-nav-upcoming-icon-badge').count(),0);

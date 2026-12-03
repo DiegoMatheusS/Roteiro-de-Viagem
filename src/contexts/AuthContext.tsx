@@ -6,6 +6,12 @@ import { useModalScrollLock } from '../hooks/useModalScrollLock';
 import { GoogleSignInButton } from '../components/GoogleSignInButton';
 import {isNativeApp,TravelNative} from '../services/nativeApp';
 
+function readCachedUser():FuelUser|null{
+  try{const cached=JSON.parse(localStorage.getItem('rdv_auth_cache_v1')||'null');
+    if(cached?.until>Date.now()&&typeof cached.user?.id==='string'&&typeof cached.user?.displayName==='string')return {...cached.user,role:'user'};}catch{}
+  return null;
+}
+
 const AuthContext = createContext<{ user: FuelUser | null; loading: boolean; promptLogin: () => void; logout: () => Promise<void>; clearSession: () => void }>({ user: null, loading: true, promptLogin: () => {}, logout: async () => {}, clearSession: () => {} });
 export const useAuth = () => useContext(AuthContext);
 
@@ -21,8 +27,15 @@ export function AuthProvider({ children, adminOnly = false }: { children: React.
   const remember=(value:FuelUser|null)=>{if(value)localStorage.setItem('rdv_auth_cache_v1',JSON.stringify({user:value,until:Date.now()+7*86400000}));else localStorage.removeItem('rdv_auth_cache_v1');setUser(value);};
   useEffect(()=>{
     let disposed=false;
+    // Open the app with the session remembered on this device and confirm it with
+    // the server in the background. A weak signal must not hold the opening screen.
+    // The admin panel always waits for the server, because it depends on the role.
+    if(!adminOnly){
+      const cached=readCachedUser();
+      if(cached){setUser(cached);setLoading(false);}
+    }
     const load=async()=>{try{const result=await fuelApi<{user:FuelUser|null}>('/auth/me');if(!disposed)remember(result.user);}catch(error){if(disposed)return;// HTTP 429 e outras falhas temporarias nao invalidam a sessao local.
-      if(error instanceof FuelApiError&&error.status<500&&error.status!==429)return;try{const cached=JSON.parse(localStorage.getItem('rdv_auth_cache_v1')||'null');if(cached?.until>Date.now()&&typeof cached.user?.id==='string'&&typeof cached.user?.displayName==='string')setUser({...cached.user,role:'user'});}catch{}}finally{if(!disposed)setLoading(false);}};
+      if(error instanceof FuelApiError&&error.status<500&&error.status!==429)return;const cached=readCachedUser();if(cached)setUser(current=>current?.id===cached.id?current:cached);}finally{if(!disposed)setLoading(false);}};
     void load();const resume=()=>{if(!document.hidden)void load();};window.addEventListener('online',resume);document.addEventListener('visibilitychange',resume);
     return()=>{disposed=true;window.removeEventListener('online',resume);document.removeEventListener('visibilitychange',resume);};
   },[]);
@@ -77,7 +90,7 @@ export function AuthProvider({ children, adminOnly = false }: { children: React.
     {children}
     {open && <div className="fixed inset-0 z-90 bg-slate-900/60 p-4 flex items-center justify-center" role="dialog" aria-modal="true" aria-label={adminOnly ? "Acesso administrativo" : "Conta do viajante"}>
       <form onSubmit={submit} className="w-full max-w-sm max-h-[calc(100dvh-2rem)] overflow-y-auto bg-white rounded-3xl p-6 space-y-4 shadow-xl">
-        <div className="flex justify-between items-center gap-2"><div className="flex items-center gap-2"><img src="/roteiro-logo.png" alt="" className="w-9 h-9 object-contain" /><h2 className="font-bold">{adminOnly ? 'Entrar no painel administrativo' : register ? 'Criar conta' : 'Entrar no Rolê'}</h2></div><button type="button" aria-label="Fechar login" onClick={() => setOpen(false)}>✕</button></div>
+        <div className="flex justify-between items-center gap-2"><div className="flex items-center gap-2"><img src="/ruavo-logo.png" alt="" className="w-9 h-9 object-contain" /><h2 className="font-bold">{adminOnly ? 'Entrar no painel administrativo' : register ? 'Criar conta' : 'Entrar no RUAVO'}</h2></div><button type="button" aria-label="Fechar login" onClick={() => setOpen(false)}>✕</button></div>
         <p className="text-xs text-slate-500">{adminOnly ? 'Acesso exclusivo a administradores previamente autorizados.' : pendingGoogleCredential ? 'Sua conta Google foi confirmada. Para associar um cadastro já existente, informe a senha atual dele.' : 'Use sua conta para sincronizar viagens e garagem. Navegar e reportar ocorrências não exigem login.'}</p>
         {register && !adminOnly && !pendingGoogleCredential && <label className="block text-xs font-semibold">Nome de exibição<input name="displayName" required minLength={2} maxLength={50} className="mt-1 w-full border rounded-xl p-3" autoComplete="name" /></label>}
         {!pendingGoogleCredential && <label className="block text-xs font-semibold">E-mail<input name="email" type="email" required className="mt-1 w-full border rounded-xl p-3" autoComplete="email" /></label>}

@@ -106,7 +106,7 @@ export const ConvoyScreen: React.FC<ConvoyScreenProps> = ({
   if (!convoy) {
     return (
       <div className="p-8 text-center text-slate-500">
-        <p>{connection==='offline'?'Sem internet. O Rolê tentará reconectar ao comboio automaticamente.':
+        <p>{connection==='offline'?'Sem internet. O RUAVO tentará reconectar ao comboio automaticamente.':
           connection==='syncing'?'Reconectando ao comboio...':
           'Não foi possível carregar o comboio. Uma nova tentativa será feita automaticamente.'}</p>
         <button onClick={onBack} className="mt-4 px-4 py-2 bg-slate-900 text-white rounded-xl text-xs font-semibold">

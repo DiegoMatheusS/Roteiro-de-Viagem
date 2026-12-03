@@ -26,15 +26,24 @@ import { HomeTab } from './components/HomeTab';
 import { NavigationHome } from './components/NavigationHome';
 import {StartupMap} from './components/StartupMap';
 import { MapTab } from './components/MapTab';
-import { ToursTab } from './components/ToursTab';
-import { SavedTab } from './components/SavedTab';
-import { ProfileAndSettingsTab } from './components/ProfileAndSettingsTab';
 import { RoutePlanningModal } from './components/RoutePlanningModal';
-import { ShareTripModal } from './components/ShareTripModal';
 import { ConvoyScreen } from './components/ConvoyScreen';
 import { ActiveTripModal } from './components/ActiveTripModal';
 import { ActiveTripResumeBanner } from './components/ActiveTripResumeBanner';
 import { SosModal } from './components/SosModal';
+// Screens that are not on the opening view load on demand, and are prefetched
+// once the app is idle, so the first screen appears sooner without slowing tabs.
+const secondaryScreens = {
+  tours: () => import('./components/ToursTab'),
+  saved: () => import('./components/SavedTab'),
+  profile: () => import('./components/ProfileAndSettingsTab'),
+  share: () => import('./components/ShareTripModal')
+};
+const ToursTab = React.lazy(() => secondaryScreens.tours().then(m => ({ default: m.ToursTab })));
+const SavedTab = React.lazy(() => secondaryScreens.saved().then(m => ({ default: m.SavedTab })));
+const ProfileAndSettingsTab = React.lazy(() => secondaryScreens.profile().then(m => ({ default: m.ProfileAndSettingsTab })));
+const ShareTripModal = React.lazy(() => secondaryScreens.share().then(m => ({ default: m.ShareTripModal })));
+const ScreenFallback = () => <div role="status" className="p-6 text-center text-sm text-slate-500">Carregando…</div>;
 import type { PoliceRoute } from './types/policeRoute';
 import { useLiveRouteConditions } from './hooks/useLiveRouteConditions';
 import { useTripTracking } from './hooks/useTripTracking';
@@ -51,8 +60,9 @@ export default function App() {
   const auth = useAuth();
   const [startupReady,setStartupReady]=useState(false);
   useEffect(()=>{
-    // Keep the opening logo visible even when the cached account loads instantly.
-    const timer=window.setTimeout(()=>setStartupReady(true),800);
+    // index.html already shows the same logo while the bundle loads, so only a
+    // short hold is needed to avoid a flash when the cached account is instant.
+    const timer=window.setTimeout(()=>setStartupReady(true),200);
     return()=>window.clearTimeout(timer);
   },[]);
   const [activeTab, setActiveTab] = useState<MainTabType>('inicio');
@@ -89,6 +99,11 @@ export default function App() {
   const [joinError, setJoinError] = useState('');
   const [joinBusy, setJoinBusy] = useState(false);
   const [accountReady, setAccountReady] = useState(false);
+  useEffect(()=>{
+    if(!accountReady)return;
+    const timer=window.setTimeout(()=>{for(const load of Object.values(secondaryScreens))void load().catch(()=>{});},1500);
+    return()=>window.clearTimeout(timer);
+  },[accountReady]);
   useEffect(()=>{
     if(!accountReady||!auth.user||storageService.getScope()!==auth.user.id)return;
     const sync=()=>{if(!document.hidden)void syncAddressHistory();};
@@ -635,16 +650,16 @@ export default function App() {
             )}
 
             {activeTab === 'passeios' && (
-              <ToursTab
+              <React.Suspense fallback={<ScreenFallback/>}><ToursTab
                 currentVehicle={currentVehicle}
                 onStartTrip={handleStartTrip}
                 onSaveTrip={(trip)=>{storageService.saveTrip(trip);setTrips(storageService.getTrips());}}
                 savedTripIds={trips.map(trip=>trip.id)}
-              />
+              /></React.Suspense>
             )}
 
             {activeTab === 'salvos' && (
-              <SavedTab
+              <React.Suspense fallback={<ScreenFallback/>}><SavedTab
                 trips={trips}
                 vehicles={vehicles}
                 onStartTrip={handleStartTrip}
@@ -653,11 +668,11 @@ export default function App() {
                 onOpenConvoyModal={trip => void handleCreateConvoy(trip)}
                 onCreateTrip={() => {setAdvancedHome(false);setActiveTab('inicio');}}
                 onExploreTours={() => setActiveTab('passeios')}
-              />
+              /></React.Suspense>
             )}
 
             {activeTab === 'ajustes' && (
-              <ProfileAndSettingsTab
+              <React.Suspense fallback={<ScreenFallback/>}><ProfileAndSettingsTab
                 profile={profile}
                 vehicles={vehicles}
                 fuelLogs={fuelLogs}
@@ -678,11 +693,11 @@ export default function App() {
                 onLogin={auth.promptLogin}
                 onLogout={() => auth.logout().catch(error => setAppError(error.message))}
                 onOpenConvoy={() => {setJoinError('');setShowJoin(true);}}
-              />
+              /></React.Suspense>
             )}
           </main>}
 
-          {exitNotice && <div role="status" className="fixed bottom-28 left-6 right-6 z-[100] mx-auto max-w-sm rounded-2xl bg-slate-950/90 text-white px-5 py-4 text-center text-[14px] font-semibold shadow-xl">Volte novamente para sair do Rolê</div>}
+          {exitNotice && <div role="status" className="fixed bottom-28 left-6 right-6 z-[100] mx-auto max-w-sm rounded-2xl bg-slate-950/90 text-white px-5 py-4 text-center text-[14px] font-semibold shadow-xl">Volte novamente para sair do RUAVO</div>}
           {!isNavigationOpen && !isPlanningOpen && <NavigationTabBar
             activeTab={activeTab}
             onTabChange={(tab) => {if(tab==='mapa'&&activeTrip){resumeNavigation();return;}setActiveTab(tab);if(tab==='inicio')setAdvancedHome(false);}}
@@ -712,7 +727,7 @@ export default function App() {
 
       {/* SHARE MODAL (ROUTE SHARE VS COMBOIO DE VIAGEM) */}
       {shareTripTarget && (
-        <ShareTripModal
+        <React.Suspense fallback={<ScreenFallback/>}><ShareTripModal
           trip={shareTripTarget}
           currentVehicle={currentVehicle}
           currentUserId={profile.id}
@@ -723,7 +738,7 @@ export default function App() {
             setShareTripTarget(null);
             setActiveConvoyId(convoyId);
           }}
-        />
+        /></React.Suspense>
       )}
 
       {/* ACTIVE TRIP NAVIGATION HUD */}
