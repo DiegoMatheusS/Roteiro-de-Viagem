@@ -11,6 +11,7 @@ import { QuickPlaceForm } from './QuickPlaceForm';
 import { TollTariffEditor } from './TollTariffEditor';
 import { RegionalPlaceSearch } from './RegionalPlaceSearch';
 import { TourismPurposeSelect } from './TourismPurposeSelect';
+import { TouristArrivalFields, TravelSupportImport, arrivalBody, arrivalDraft } from './TouristArrivalFields';
 
 const groups = [['general', 'Estabelecimentos e serviços'], ['tourist', 'Pontos turísticos'],
   ['police', 'Delegacias e postos policiais']] as const;
@@ -134,6 +135,7 @@ function PlaceEditor({ place, busy, notice, onSave, onPrice, onClose, onChange }
   const [draft, setDraft] = useState({ name: place.name, kind: place.kind, address: place.address, description: place.description, phone: place.phone, website: place.website, openingHours: place.openingHours || '', tourismPurpose: String(place.tourismPurpose ?? ''), active: place.active, hoursVerified: false });
   const [history, setHistory] = useState<PriceHistory[]>([]), [error, setError] = useState(''), [message, setMessage] = useState('');
   const [lat, setLat] = useState(String(place.lat)), [lng, setLng] = useState(String(place.lng));
+  const [arrival, setArrival] = useState(() => arrivalDraft(place));
   const loadHistory = () => fuelApi<{ items: PriceHistory[] }>(`/admin/places/${encodeURIComponent(place.id)}/history`).then(result => setHistory(result.items)).catch(error => setError(error.message));
   useEffect(() => { if (place.kind === 'fuel') loadHistory(); }, [place.id, place.kind]);
   return <AdminDialog title={`Editar ${place.name}`} wide busy={busy} onClose={onClose}>
@@ -145,18 +147,20 @@ function PlaceEditor({ place, busy, notice, onSave, onPrice, onClose, onChange }
       <div className="space-y-4 p-4 sm:p-5">
     <p className="text-xs text-slate-500">{PLACE_KINDS.find(kind => kind.id === place.kind)?.label}</p><a href={place.sourceUrl} target="_blank" rel="noopener noreferrer" className="text-xs text-emerald-700 underline">Ver referência e localização no mapa</a>
     {error && <p role="alert" className="text-sm text-rose-700">{error}</p>}{(message || notice) && <p role="status" className="text-sm text-emerald-700">{message || notice}</p>}
-    <form className="space-y-3" onSubmit={async event => { event.preventDefault(); setError(''); setMessage(''); try { if (!lat.trim() || !lng.trim()) throw new Error('Informe a localização do local.'); await onSave({ ...draft, tourismPurpose: isTouristPlace(draft.kind) ? draft.tourismPurpose : '', lat: Number(lat.replace(',', '.')), lng: Number(lng.replace(',', '.')) }); setMessage('Dados salvos.'); } catch (error) { setError((error as Error).message); } }}>
+    <form className="space-y-3" onSubmit={async event => { event.preventDefault(); setError(''); setMessage(''); try { if (!lat.trim() || !lng.trim()) throw new Error('Informe a localização do local.'); await onSave({ ...draft, tourismPurpose: isTouristPlace(draft.kind) ? draft.tourismPurpose : '', ...(isTouristPlace(draft.kind) ? arrivalBody(arrival) : {}), lat: Number(lat.replace(',', '.')), lng: Number(lng.replace(',', '.')) }); setMessage('Dados salvos.'); } catch (error) { setError((error as Error).message); } }}>
       <label className="block text-xs font-semibold">Categoria do local<select aria-label="Categoria do local" value={draft.kind} disabled={busy} onChange={event => setDraft(value => ({ ...value, kind: event.target.value as Place['kind'] }))} className={`${inputClass} mt-1`}>{placeKindsByLabel.map(option => <option key={option.id} value={option.id}>{option.icon} {option.label}</option>)}</select></label>
       {isTouristPlace(draft.kind) && <TourismPurposeSelect value={draft.tourismPurpose}
         onChange={tourismPurpose => setDraft(value => ({ ...value, tourismPurpose }))} disabled={busy} />}
       <div className="grid md:grid-cols-2 gap-3">{([['name', 'Nome', 150], ['address', 'Endereço', 250], ['phone', 'Telefone do estabelecimento', 50], ['website', 'Site', 300], ['openingHours', 'Horário de funcionamento', 200]] as const).map(([key, label, max]) => <label key={key} className="block text-xs font-semibold">{label}<input required={key === 'name'} maxLength={max} value={draft[key]} onChange={e => setDraft(value => ({ ...value, [key]: e.target.value }))} className={`${inputClass} mt-1`} /></label>)}</div>
       <label className="block text-xs font-semibold">Descrição<textarea maxLength={1000} value={draft.description} onChange={e => setDraft(value => ({ ...value, description: e.target.value }))} className={`${inputClass} mt-1`} /></label>
       <div className="grid md:grid-cols-2 gap-3"><label className="text-xs font-semibold">Latitude do cadastro<input required inputMode="decimal" value={lat} onChange={event => setLat(event.target.value)} className={`${inputClass} mt-1`} /></label><label className="text-xs font-semibold">Longitude do cadastro<input required inputMode="decimal" value={lng} onChange={event => setLng(event.target.value)} className={`${inputClass} mt-1`} /></label></div>
+      {isTouristPlace(draft.kind) && <TouristArrivalFields value={arrival} onChange={setArrival} disabled={busy} />}
       <label className="flex gap-2 text-xs"><input type="checkbox" checked={draft.active} onChange={e => setDraft(value => ({ ...value, active: e.target.checked }))} />{draft.kind === 'police' ? 'Cadastro ativo no mapa e no SOS' : 'Cadastro ativo no mapa'}</label><label className="flex gap-2 text-xs"><input type="checkbox" checked={draft.hoursVerified} onChange={e => setDraft(value => ({ ...value, hoursVerified: e.target.checked }))} />Confirmei o horário diretamente com o estabelecimento</label><button disabled={busy} className={`${buttonClass} bg-emerald-600 border-emerald-600 text-white`}>Salvar cadastro</button>
     </form>
     {place.kind === 'fuel' && <><History items={history} />{place.active && <details className="border-t pt-4"><summary className="cursor-pointer font-bold text-sm">Atualizar ou corrigir preços</summary><div className="mt-3"><PriceEditor busy={busy} onSubmit={async (prices, date) => { await onPrice(prices, date); await loadHistory(); setMessage('Preços publicados.'); }} /></div></details>}</>}
     {place.kind === 'toll' && place.active && <TollTariffEditor placeId={place.id} onChange={onChange} />}
     {isLodgingKind(place.kind) && place.active && <LodgingRate placeId={place.id} admin />}
+    {isTouristPlace(place.kind) && place.active && <TravelSupportImport placeId={place.id} />}
       </div>
     </section>
   </AdminDialog>;

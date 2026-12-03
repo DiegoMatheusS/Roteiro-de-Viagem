@@ -84,7 +84,7 @@ export function parseMapPlace(element: any): Place {
   const lat = element?.lat ?? element?.center?.lat;
   const lng = element?.lon ?? element?.center?.lon;
   if (!['node','way','relation'].includes(type) || !Number.isSafeInteger(id) || id <= 0 ||
-      !tags || !Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180 || !(tags.amenity || tags.tourism || tags.leisure || tags.shop || tags.place === 'square' || tags.waterway === 'waterfall' || tags.barrier === 'toll_booth' || tags.highway === 'toll_gantry' || tags.natural === 'beach' || tags.historic)) throw new Error('Esse ponto não identifica um estabelecimento ou atração válida.');
+      !tags || !Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180 || !(tags.amenity || tags.tourism || tags.leisure || tags.shop || tags.place === 'square' || tags.waterway === 'waterfall' || tags.barrier === 'toll_booth' || tags.highway === 'toll_gantry' || tags.natural === 'beach' || tags.historic || tags.man_made === 'bridge')) throw new Error('Esse ponto não identifica um estabelecimento ou atração válida.');
   if (tags.amenity === 'police' && (tags.access === 'private' || tags.access === 'no')) {
     throw new Error('O ponto deve ser uma unidade policial com atendimento ao público.');
   }
@@ -101,6 +101,8 @@ export function parseMapPlace(element: any): Place {
     : tags.tourism === 'viewpoint' ? 'viewpoint'
     : ['museum', 'gallery'].includes(tags.tourism) ? 'museum'
     : tags.amenity === 'theatre' ? 'theatre'
+    : tags.amenity === 'place_of_worship' ? 'church'
+    : tags.man_made === 'bridge' ? 'bridge'
     : kindOfScenicRoad(tags, type) ? 'scenic_road'
     : tags.tourism === 'attraction' ? 'attraction'
     : tags.historic ? 'historic'

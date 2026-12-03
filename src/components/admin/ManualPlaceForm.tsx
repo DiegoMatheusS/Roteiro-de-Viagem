@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { PLACE_KINDS, isTouristPlace, type Municipality } from '../../types/admin';
 import { buttonClass, inputClass } from './shared';
 import { TourismPurposeSelect } from './TourismPurposeSelect';
+import { TouristArrivalFields, arrivalBody, arrivalDraft } from './TouristArrivalFields';
 
 const blank = (kind: string) => ({ name: '', kind, address: '', lat: '', lng: '', phone: '', website: '', description: '', openingHours: '', tourismPurpose: '' });
 
@@ -12,13 +13,15 @@ export function ManualPlaceForm({ busy, onSave, kinds, heading, initialKind, mun
 }) {
   const [draft, setDraft] = useState(() => blank(initialKind));
   const [error, setError] = useState(''), [confirmed, setConfirmed] = useState(false);
+  const [arrival, setArrival] = useState(arrivalDraft);
   const update = (key: keyof ReturnType<typeof blank>, value: string) => setDraft(current => ({ ...current, [key]: value }));
   return <form aria-label="Cadastrar local" className="bg-white border rounded-2xl p-5 space-y-4" onSubmit={async event => {
     event.preventDefault(); setError('');
     try {
       const lat = Number(draft.lat.replace(',', '.')), lng = Number(draft.lng.replace(',', '.'));
       if (!draft.lat.trim() || !draft.lng.trim() || !Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) throw new Error('Informe latitude e longitude válidas para o local.');
-      await onSave({ ...draft, lat, lng, tourismPurpose: isTouristPlace(draft.kind) ? draft.tourismPurpose : '' }); setDraft(blank(initialKind)); setConfirmed(false);
+      const tourist = isTouristPlace(draft.kind);
+      await onSave({ ...draft, lat, lng, tourismPurpose: tourist ? draft.tourismPurpose : '', ...(tourist ? arrivalBody(arrival) : {}) }); setDraft(blank(initialKind)); setArrival(arrivalDraft()); setConfirmed(false);
     } catch (error) { setError((error as Error).message); }
   }}>
     <h3 className="font-bold">{heading}</h3>
@@ -41,6 +44,7 @@ export function ManualPlaceForm({ busy, onSave, kinds, heading, initialKind, mun
     <p className="text-xs text-slate-500">{draft.kind === 'police'
       ? 'Use a latitude e a longitude da entrada de atendimento ao público. O SOS usa esse ponto para traçar a rota.'
       : 'Copie a latitude e a longitude do ponto no mapa. A posição define onde o local aparece para os viajantes.'}</p>
+    {isTouristPlace(draft.kind) && <TouristArrivalFields value={arrival} onChange={setArrival} disabled={busy} />}
     <label className="block text-xs font-semibold">Descrição<textarea maxLength={1000} value={draft.description} onChange={event => update('description', event.target.value)} className={`${inputClass} mt-1`} /></label>
     <label className="flex items-start gap-2 text-xs"><input required type="checkbox" checked={confirmed} onChange={event => setConfirmed(event.target.checked)} className="mt-0.5" />Conferi o nome, o endereço e a localização deste local.</label>
     {error && <p role="alert" className="text-sm text-rose-700">{error}</p>}

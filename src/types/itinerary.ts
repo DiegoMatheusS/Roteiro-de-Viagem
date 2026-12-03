@@ -2,6 +2,8 @@ export interface LocationSelection {
   id?: string; name: string; address?: string; coords?: [number, number]; sourceUrl?: string; category?: string;
   addressParts?:import('./address').AddressParts;
   requiresPin?:boolean;
+  /** Arrival point (parking or entrance) when it differs from the attraction itself. */
+  routeCoords?: [number, number];
 }
 export interface MandatoryStop { id: string; location: LocationSelection; stayMinutes: number }
 export interface SuggestedStop { id: string; location: LocationSelection; stayMinutes: number; afterIndex: number }

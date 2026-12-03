@@ -21,4 +21,6 @@ export interface ExplorePlace {
   coordinateSource?: string;
   curated?: boolean;
   tourismPurpose?: TourismPurpose;
+  /** Arrival point (parking or entrance) when it differs from the attraction itself. */
+  routeCoords?: ExploreCoords;
 }

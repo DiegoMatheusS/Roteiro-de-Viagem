@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import {routeCoordinates} from '../services/routeTarget';
 import { MapPin, Navigation, X } from 'lucide-react';
 import type { TripPlan, Vehicle } from '../types';
 import type { LocationSelection } from '../types/itinerary';
@@ -51,7 +52,7 @@ export function DestinationExplorer({target,vehicle,gpsAvailable,getOrigin,onMap
     const choice=routes[selected];
     if(!vehicle || !origin || !target.coords || !choice || choice.source==='offline-graph' || tollChecks[choice.id])return;
     const controller=new AbortController();
-    const trip=choiceToTrip(choice,vehicle,origin,{name:target.name,coords:target.coords},originName);
+    const trip=choiceToTrip(choice,vehicle,origin,{name:target.name,coords:routeCoordinates(target)!},originName);
     void requestTolls(trip,vehicle.type,controller.signal).then(result=>{
       if(!controller.signal.aborted)setTollChecks(previous=>({...previous,[choice.id]:result}));
     }).catch(()=>{ /* consulta opcional: situação permanece não verificada */ });
@@ -68,7 +69,7 @@ export function DestinationExplorer({target,vehicle,gpsAvailable,getOrigin,onMap
       const name=getOriginLabel?.()||'Sua localização atual';
       // A GPS read can complete after the user changes/closes the destination.
       if(controller.signal.aborted || !activeRef.current)return null;
-      const choices=await fetchRouteChoices(position,target.coords,controller.signal,'fast');
+      const choices=await fetchRouteChoices(position,routeCoordinates(target)!,controller.signal,'fast');
       if(controller.signal.aborted || !activeRef.current)return null;
       if(!choices.length)throw new Error('Nenhuma rota rodoviária encontrada para esse destino.');
       setRoutes(choices);setSelected(0);setOrigin(position);setOriginName(name);setTollChecks({});
@@ -103,7 +104,7 @@ export function DestinationExplorer({target,vehicle,gpsAvailable,getOrigin,onMap
     const choice=result.choices[Math.min(selected,result.choices.length-1)];
     if(!choice){departingRef.current=false;setError('Não foi possível preparar a rota. Tente novamente.');return;}
     setError('');
-    const trip=choiceToTrip(choice,vehicle || GUEST_NAVIGATION_VEHICLE,result.position,{name:target.name,coords:target.coords},result.name);
+    const trip=choiceToTrip(choice,vehicle || GUEST_NAVIGATION_VEHICLE,result.position,{name:target.name,coords:routeCoordinates(target)!},result.name);
     const verified=tollChecks[choice.id];
     try {onStartTrip(verified ? {...trip,...tollBudgetPatch(trip,verified)} : trip);}
     finally {departingRef.current=false;}

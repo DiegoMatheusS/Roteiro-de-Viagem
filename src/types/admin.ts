@@ -17,6 +17,9 @@ export const PLACE_KINDS = [
   { id: 'museum', label: 'Museu', icon: '🏛️' },
   { id: 'theatre', label: 'Teatro', icon: '🎭' },
   { id: 'scenic_road', label: 'Estrada cênica', icon: '🛣️' },
+  { id: 'tourist_street', label: 'Rua ou avenida turística', icon: '🚶' },
+  { id: 'bridge', label: 'Ponte famosa', icon: '🌉' },
+  { id: 'church', label: 'Igreja ou santuário', icon: '⛪' },
   { id: 'landmark', label: 'Monumento e patrimônio', icon: '🏛️' },
   { id: 'historic', label: 'Local histórico', icon: '🏰' },
   { id: 'beach', label: 'Praia', icon: '🏖️' },
@@ -25,7 +28,7 @@ export const PLACE_KINDS = [
   { id: 'attraction', label: 'Outra atração turística', icon: '📍' },
   { id: 'other', label: 'Outro estabelecimento', icon: '📍' }
 ] as const;
-export const TOURIST_PLACE_KINDS = ['city', 'waterfall', 'lake', 'viewpoint', 'park', 'square', 'museum', 'theatre', 'scenic_road', 'landmark', 'historic', 'beach', 'trail', 'nature_reserve', 'attraction'] as const;
+export const TOURIST_PLACE_KINDS = ['city', 'waterfall', 'lake', 'viewpoint', 'park', 'square', 'museum', 'theatre', 'scenic_road', 'tourist_street', 'bridge', 'church', 'landmark', 'historic', 'beach', 'trail', 'nature_reserve', 'attraction'] as const;
 export const TOURISM_PURPOSES = [
   { id: 'vacation', label: 'Ideal para férias' },
   { id: 'day_trip', label: 'Passeio comum' }
@@ -39,6 +42,10 @@ export interface Place {
   id: string; name: string; kind: typeof PLACE_KINDS[number]['id']; lat: number; lng: number;
   address: string; sourceUrl: string; description: string; website: string; phone: string;
   active: boolean; openingHours?: string; managed?: boolean; tourismPurpose?: TourismPurpose;
+  /** Where the car should stop (parking or entrance). Routes end here when set. */
+  arrivalLat?: number; arrivalLng?: number;
+  /** Radius used to show hotels, inns and fuel stations near the destination. */
+  supportRadiusKm?: number;
 }
 export interface PlaceComment {
   id: string; body: string; displayName: string; createdAt: string; status: string;

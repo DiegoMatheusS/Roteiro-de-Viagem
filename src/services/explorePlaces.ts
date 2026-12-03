@@ -6,7 +6,7 @@ import {EXPLORE_CATALOG} from '../catalogs/explore';
 
 const touristKinds = new Set<string>(TOURIST_PLACE_KINDS);
 const natureKinds = new Set(['park', 'square', 'waterfall', 'lake', 'nature_reserve', 'trail', 'beach', 'viewpoint']);
-const cultureKinds = new Set(['museum', 'theatre', 'historic']);
+const cultureKinds = new Set(['museum', 'theatre', 'historic', 'church', 'bridge', 'tourist_street']);
 const businessKinds=new Set(['police','restaurant','supermarket','shopping','inn','cafe','hotel','other']);
 const metropolitanCities = new Set(['São Paulo','Arujá','Barueri','Biritiba Mirim','Caieiras','Cajamar',
   'Carapicuíba','Cotia','Diadema','Embu das Artes','Embu-Guaçu','Ferraz de Vasconcelos',
@@ -53,7 +53,8 @@ function sourceToExplore(place: Place): ExplorePlace {
   const category = businessKinds.has(resolvedKind)?PLACE_KINDS.find(type=>type.id===resolvedKind)!.label:resolvedKind === 'scenic_road' ? 'Estrada' :
     resolvedKind === 'city' ? 'Cidade' : cultureKinds.has(resolvedKind) || resolvedKind === 'landmark' ? 'Cultura' : 'Natureza';
   return {id: place.id, name: place.name, coords: [place.lat, place.lng],
-    kind: resolvedKind, address: place.address, category, city, sourceUrl: place.sourceUrl, tourismPurpose: place.tourismPurpose};
+    kind: resolvedKind, address: place.address, category, city, sourceUrl: place.sourceUrl, tourismPurpose: place.tourismPurpose,
+    ...(Number.isFinite(place.arrivalLat) && Number.isFinite(place.arrivalLng) ? {routeCoords: [place.arrivalLat!, place.arrivalLng!] as ExploreCoords} : {})};
 }
 
 /** Prefer verified editorial photos without duplicating the same imported attraction. */
