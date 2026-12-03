@@ -6,6 +6,7 @@ import { privateRoadRoute } from './routeCache';
 import { avoidClosedRoads, closedRoadError, type RoadClosureService } from './roadClosures';
 import { findBlockingRoadClosure } from '../src/services/roadClosures';
 import { distanceBetweenKm } from '../src/services/gpsTracking';
+import { PASS_THROUGH_KINDS, SCENIC_KINDS, acceptableDetour, rankScenicCandidates, scenicChoiceKind } from './scenicRoute';
 import { sampleRoutePath, type LocationSelection, type MandatoryStop, type SuggestedStop } from '../src/types/itinerary';
 
 const locationDto = (row: any): LocationSelection => ({ id: row.id, name: row.name, address: row.address, coords: [row.lat, row.lng], sourceUrl: row.source_url, category: row.category || row.kind });
@@ -111,11 +112,6 @@ export function registerItineraryRoutes(app: Express, options: { db: FuelDatabas
     // Rolê prioriza experiências reais: buscar atrações próximas ao trajeto rodoviário,
     // não apenas no ponto médio (que pode estar longe de vias acessíveis).
     if (options.length && distanceBetweenKm(origin,destination) > 1.5) {
-      const scenicKinds = new Set(['waterfall','viewpoint','museum','park','attraction','historic','nature_reserve','beach']);
-      const weights: Record<string, number> = {
-        waterfall: 11, viewpoint: 10, beach: 10, nature_reserve: 9,
-        historic: 8, museum: 8, attraction: 7, park: 6
-      };
       const pathSamples = sampleRoutePath(options[0].routePath, 9);
       const latitudeRange = pathSamples.map(point=>point[0]);
       const longitudeRange = pathSamples.map(point=>point[1]);
@@ -124,13 +120,11 @@ export function registerItineraryRoutes(app: Express, options: { db: FuelDatabas
         .all(Math.min(...latitudeRange)-0.09,Math.max(...latitudeRange)+0.09,
           Math.min(...longitudeRange)-0.10,Math.max(...longitudeRange)+0.10) as any[];
       const nearby = [...nearbyPlaceRows(db, pathSamples, 8), ...indexed]
-        .filter((p:any) => scenicKinds.has(p.kind) && Number.isFinite(p.lat) && Number.isFinite(p.lng)
+        .filter((p:any) => SCENIC_KINDS.has(p.kind) && Number.isFinite(p.lat) && Number.isFinite(p.lng)
           && p.name && distanceBetweenKm(origin,[p.lat,p.lng])>0.35
           && distanceBetweenKm(destination,[p.lat,p.lng])>0.35);
       const distanceToRoute = (poi:any) => Math.min(...pathSamples.map(point=>distanceBetweenKm(point,[poi.lat,poi.lng])));
-      const candidates = nearby.filter(poi=>distanceToRoute(poi)<=8).sort((a:any,b:any) =>
-        (weights[b.kind] || 0) - (weights[a.kind] || 0) || distanceToRoute(a)-distanceToRoute(b))
-        .slice(0,5);
+      const candidates = rankScenicCandidates(nearby, distanceToRoute);
       // No máximo duas consultas: nem uma rota fictícia nem centenas de chamadas ao OSRM.
       let scenicAdded=0,attempted=0;
       for (const poi of candidates) {
@@ -142,7 +136,7 @@ export function registerItineraryRoutes(app: Express, options: { db: FuelDatabas
           if (!scenic.geometry || durationSeconds<=0) continue;
           const baseSeconds = routes[0].route.duration;
           // Um passeio aceita desvio, mas não um caminho excessivamente longo.
-          if (durationSeconds>Math.max(baseSeconds*2.2,baseSeconds+1800))continue;
+          if (!acceptableDetour(poi.kind, durationSeconds, baseSeconds))continue;
           if (findBlockingRoadClosure(scenic.geometry, closures) ||
             findBlockingRoadClosure(scenic.geometry, await roadClosures.alongRoutes([scenic.geometry]))) continue;
           const path = sampleRoutePath(scenic.geometry,2500);
@@ -151,14 +145,15 @@ export function registerItineraryRoutes(app: Express, options: { db: FuelDatabas
               .map(point=>point.map(v=>v.toFixed(3)).join(':')).join('|');
           const signature = sampleSignature(path);
           if (options.some(option=>option.signature === signature)) continue;
-          const kind = ['viewpoint','waterfall','beach','nature_reserve'].includes(poi.kind) ? 'panoramic'
-            : poi.kind === 'park' ? 'stroll' : 'tourist';
+          const kind = scenicChoiceKind(poi.kind);
+          const passThrough = PASS_THROUGH_KINDS.has(poi.kind);
           options.push({
             id:`option-${options.length+1}`,kind,
             distanceKm:Number(scenic.distanceKm.toFixed(2)),
             durationMinutes:Math.ceil(durationSeconds/60),routePath:path,
             routeSteps:scenic.routeSteps || [],
-            scenicStop:{name:poi.name,kind:poi.kind,coords:[poi.lat,poi.lng]},
+            scenicStop:{name:poi.name,kind:poi.kind,coords:[poi.lat,poi.lng],passThrough,
+              extraMinutes:Math.max(0,Math.ceil((durationSeconds-baseSeconds)/60))},
             trafficStatus:'unavailable',tollStatus:'unchecked',signature
           });
           scenicAdded++;

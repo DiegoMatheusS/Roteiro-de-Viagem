@@ -12,7 +12,8 @@ export interface VerifiedRouteChoice {
   durationMinutes: number;
   routePath: [number, number][];
   routeSteps: NavigationManeuver[];
-  scenicStop?: { name: string; kind?: string; coords: [number, number] };
+  /** passThrough: a famous street, bridge or scenic road the route drives along, not a stop. */
+  scenicStop?: { name: string; kind?: string; coords: [number, number]; passThrough?: boolean; extraMinutes?: number };
   trafficStatus: 'unavailable';
   tollStatus: 'unchecked';
   /** Explicit source; only a genuine server response is marked OSRM. */
@@ -86,6 +87,7 @@ export async function fetchRouteChoices(originCoords: [number, number], destinat
 }
 
 export function choiceLabel(choice: VerifiedRouteChoice, index: number) {
+  if (choice.scenicStop?.passThrough) return 'Rota cênica';
   if (choice.kind === 'panoramic') return 'Rota panorâmica';
   if (choice.kind === 'tourist') return 'Rota turística';
   if (choice.kind === 'stroll') return 'Rolê pela cidade';
@@ -112,7 +114,7 @@ export function choiceToTrip(choice: VerifiedRouteChoice, vehicle: Vehicle,
     routingSource: choice.source==='offline-graph'?'offline-graph':'OSRM',
     waypointOrder: choice.scenicStop ? [originCoords,choice.scenicStop.coords,destination.coords] : [originCoords,destination.coords],
     stops: choice.scenicStop ? [{ id: `scenic-${choice.id}`, name: choice.scenicStop.name, category: 'endereco',
-      lat:choice.scenicStop.coords[0],lng:choice.scenicStop.coords[1],description:'Atração turística cadastrada',
+      lat:choice.scenicStop.coords[0],lng:choice.scenicStop.coords[1],description:choice.scenicStop.passThrough?'Passagem turística no caminho':'Atração turística cadastrada',
       recommendedMinutes:0 }] : [],
     estimatedFuelLiters: Number(liters.toFixed(2)),
     tollsStatus: 'unknown',
@@ -120,4 +122,12 @@ export function choiceToTrip(choice: VerifiedRouteChoice, vehicle: Vehicle,
       ? ['Trajeto offline calculado em ruas armazenadas no aparelho. Sem instruções de curva. Respeite a sinalização.']
       : []
   };
+}
+
+/** "· Passa pela Ponte X (+8 min)" for pass-through routes, "· Via X" for detours to an attraction. */
+export function scenicSummary(choice: Pick<VerifiedRouteChoice,'scenicStop'>): string {
+  const stop = choice.scenicStop;
+  if (!stop) return '';
+  if (!stop.passThrough) return ` · Via ${stop.name}`;
+  return ` · Passa por ${stop.name}${stop.extraMinutes ? ` (+${stop.extraMinutes} min)` : ''}`;
 }
