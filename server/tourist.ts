@@ -3,6 +3,8 @@ import type { FuelDatabase } from './db';
 import { clientIp, ApiError, asyncRoute, validate, user } from './http';
 import { validateCoordinates, nearbyPlaceRows, type Coordinates, type MapFetch } from './maps';
 import { privateRoadRoute, type CachedRoad } from './routeCache';
+import { avoidClosedRoads, closedRoadError, type RoadClosureService } from './roadClosures';
+import { findBlockingRoadClosure, ROAD_CLOSED_CODE } from '../src/services/roadClosures';
 import { sampleRoutePath } from '../src/types/itinerary';
 import type { RouteStop } from '../src/types';
 
@@ -61,8 +63,8 @@ function candidateFromOsm(record: any): Candidate | null {
     sourceUrl: `https://www.openstreetmap.org/${kind}/${record.id}` };
 }
 
-export function registerTouristRoutes(app: Express, options: { db: FuelDatabase; mapFetch?: MapFetch; limit: (key: string, max: number, window: number) => void }) {
-  const { db, limit } = options;
+export function registerTouristRoutes(app: Express, options: { db: FuelDatabase; mapFetch?: MapFetch; roadClosures: RoadClosureService; limit: (key: string, max: number, window: number) => void }) {
+  const { db, limit, roadClosures } = options;
   const mapFetch = options.mapFetch || fetch;
 
   // Move a preview's blue control point and recompute its geometry on actual
@@ -71,7 +73,8 @@ export function registerTouristRoutes(app: Express, options: { db: FuelDatabase;
     limit(`route-adjust:${clientIp(req)}`,8,60000);
     const waypoints=validate(()=>validateCoordinates(req.body.waypoints,8));
     if(waypoints.length<3)throw new ApiError('Escolha origem, ponto de ajuste e destino.');
-    const road=await privateRoadRoute(db,user(res)?.id,waypoints,mapFetch,true);
+    const original = await privateRoadRoute(db, user(res)?.id, waypoints, mapFetch, true);
+    const road = await avoidClosedRoads(original, waypoints, mapFetch, roadClosures);
     if(!road.geometry || !road.legsSeconds || road.distanceKm<0.03)
       throw new ApiError('Não encontramos estradas acessíveis para essa alteração.',422);
     res.json({
@@ -239,12 +242,14 @@ export function registerTouristRoutes(app: Express, options: { db: FuelDatabase;
         place.interest !== shortlist[a].interest);
       if (other) attempts.push([shortlist[a], other]);
     }
+    let blocked = false;
     let best: { selected: Candidate[]; score: number; road: CachedRoad; totalMinutes: number; path: Coordinates[] } | null = null;
     for (const points of attempts.slice(0, 11)) {
       const path = [origin, ...points.map(place => place.coords), ...(tripType === 'round_trip' ? [origin] : [])];
       if (alreadyShown(path)) continue;
       try {
-        const road = await privateRoadRoute(db, user(res)?.id, path, mapFetch, true);
+        const original = await privateRoadRoute(db, user(res)?.id, path, mapFetch, true);
+        const road = selectedPlaceIds.length ? await avoidClosedRoads(original, path, mapFetch, roadClosures) : original;
         if (!road.geometry || !road.legsSeconds) continue;
         const drivingMinutes = Math.ceil(road.legsSeconds.reduce((sum, item) => sum + item, 0) / 60);
         const totalMinutes = drivingMinutes + points.length * 20;
@@ -257,9 +262,17 @@ export function registerTouristRoutes(app: Express, options: { db: FuelDatabase;
           (points.length === 1 ? 0.07 : 0) +
           (points.some(place=>visitedIds.has(place.id)) ? 0.45 : 0) +
           (oldRoute(path) ? 0.65 : 0) - (points.some(place => place.curatedDestination) ? 0.05 : 0);
-        if (!best || score < best.score) best = { selected: points, score, road, totalMinutes, path };
-      } catch { /* Skip candidates unreachable using the real road router. */ }
+        if (best && score >= best.score) continue;
+        if (!selectedPlaceIds.length && findBlockingRoadClosure(road.geometry, await roadClosures.alongRoutes([road.geometry]))) {
+          blocked = true;
+          continue;
+        }
+        best = { selected: points, score, road, totalMinutes, path };
+      } catch (error) {
+        if (error instanceof ApiError && error.code === ROAD_CLOSED_CODE) blocked = true;
+      }
     }
+    if (selectedPlaceIds.length && !best && blocked) throw closedRoadError();
     if(selectedPlaceIds.length&&!best)throw new ApiError('Não foi possível montar uma rota rodoviária com todos os pontos selecionados dentro da distância ou duração escolhida. Aumente o limite ou remova um ponto.');
     // Sem pontos turísticos suficientes, busca alternativas de estradas reais.
     // Os pontos de passagem são apenas alvos geométricos: o OSRM calcula e valida
@@ -285,10 +298,16 @@ export function registerTouristRoutes(app: Express, options: { db: FuelDatabase;
           const ratio = actual / desired;
           if (ratio < 0.35 || ratio > 1.8) continue;
           const score = Math.abs(ratio - 1) + 0.14 + (oldRoute(path)?0.75:0);
-          if (!best || score < best.score) best = { selected: [], score, road, totalMinutes: drivingMinutes, path };
+          if (best && score >= best.score) continue;
+          if (findBlockingRoadClosure(road.geometry, await roadClosures.alongRoutes([road.geometry]))) {
+            blocked = true;
+            continue;
+          }
+          best = { selected: [], score, road, totalMinutes: drivingMinutes, path };
         } catch { /* Só usa trajeto validado por provedor rodoviário. */ }
       }
     }
+    if (!best && blocked) throw closedRoadError();
     if (!best) throw new ApiError(avoidWaypoints.length
       ? 'Não encontramos outra rota rodoviária diferente nesta região. Ajuste a distância ou o tipo de passeio.'
       : 'Não encontramos estradas verificadas próximas da distância/duração solicitada. Escolha outro valor ou região.', 422);

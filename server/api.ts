@@ -28,6 +28,7 @@ import { registerPoliceRoute } from './policeRoute';
 import { verifyGoogleCredential, canAutoLinkGoogleIdentity } from './googleAuth';
 import { stationOpeningStatus } from './openingHours';
 import {registerTrafficRoutes,type TrafficOptions} from './trafficCore';
+import { createRoadClosureService, registerRoadClosureRoutes } from './roadClosures';
 import {createPlaceFeedbackMailQueue,type PlaceFeedbackMailOptions} from './placeFeedbackMail';
 import {registerPlaceFeedbackRoutes} from './placeFeedback';
 import {registerPlacePhotoRoutes} from './placePhotos';
@@ -96,8 +97,10 @@ export function createApi(options: { db: FuelDatabase; sanitizePhoto:(buffer:Buf
   registerAdminRoutes(app, { db, mapFetch: options.mapFetch, limit });
   registerAddressRoutes(app,{db,limit});
   registerPlacePhotoRoutes(app, {db,mapFetch:options.mapFetch,limit});
-  registerItineraryRoutes(app, { db, mapFetch: options.mapFetch, limit });
-  registerTouristRoutes(app, { db, mapFetch: options.mapFetch, limit });
+  const roadClosures = createRoadClosureService(options.traffic);
+  registerRoadClosureRoutes(app, roadClosures, limit);
+  registerItineraryRoutes(app, { db, mapFetch: options.mapFetch, limit, roadClosures });
+  registerTouristRoutes(app, { db, mapFetch: options.mapFetch, limit, roadClosures });
   registerSharingRoutes(app, db, limit);
   registerTravelerStateRoutes(app, db, limit);
   registerConvoyRoutes(app, db, limit);
@@ -461,7 +464,7 @@ export function createApi(options: { db: FuelDatabase; sanitizePhoto:(buffer:Buf
   app.use((error: any, _req: Request, res: Response, _next: NextFunction) => {
     const expected = error instanceof ApiError;
     const status = expected ? error.status : error instanceof multer.MulterError ? 413 : error instanceof SyntaxError ? 400 : 500;
-    res.status(status).json({ error: expected ? error.message : error instanceof multer.MulterError ? 'Envie uma foto de até 8 MB.' : status === 400 ? 'Solicitação inválida.' : 'Não foi possível concluir esta ação. Tente novamente.' });
+    res.status(status).json({ ...(expected && error.code ? { code: error.code } : {}), error: expected ? error.message : error instanceof multer.MulterError ? 'Envie uma foto de até 8 MB.' : status === 400 ? 'Solicitação inválida.' : 'Não foi possível concluir esta ação. Tente novamente.' });
   });
   return app;
 }

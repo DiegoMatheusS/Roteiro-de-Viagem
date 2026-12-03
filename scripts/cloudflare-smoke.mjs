@@ -41,6 +41,15 @@ const options={
       distance:1500,legs:[{distance:1500,duration:360}],
       geometry:{coordinates:[[-46.63,-23.55],[-46.62,-23.55]]}
     }]});
+    if(url.pathname==='/maps/orbis/traffic/incidents/details'){
+      assert.equal(url.origin,'https://api.tomtom.com');
+      assert.equal(request.headers.get('TomTom-Api-Key'),'fixture-not-a-real-key');
+      assert.equal(url.searchParams.get('timeValidity'),'present,future');
+      return WorkerResponse.json({incidents:[{
+        geometry:{type:'LineString',coordinates:[[-46.626,-23.55],[-46.624,-23.55]]},
+        properties:{id:'fixture-closed-road',iconCategory:'roadClosed',timeValidity:'present',from:'Rua de teste'}
+      }]});
+    }
     trafficRequests.push(url.origin);
     assert.equal(url.origin,'https://api.tomtom.com');
     assert.equal(request.headers.get('TomTom-Api-Key'),'fixture-not-a-real-key');
@@ -97,6 +106,11 @@ try{
   assert.match(session,/Secure/i);assert.match(session,/HttpOnly/i);assert.match(session,/SameSite=Strict/i);
   const cookie=session.split(';')[0];
   assert.equal(account.user?.role??account.role,'user');
+  response=await request('/api/traffic/closures?south=-23.56&north=-23.54&west=-46.64&east=-46.61');
+  assert.equal(response.status,200);
+  const closureFeed=await response.json();
+  assert.equal(closureFeed.available,true);
+  assert.deepEqual(closureFeed.closures[0].path,[[-23.55,-46.626],[-23.55,-46.624]]);
   response=await request('/api/traffic/status');
   const traffic=await response.json();
   assert.equal(traffic.available,true);

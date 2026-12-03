@@ -2,10 +2,10 @@ import {captureMapFallbackViewport,type MapFallbackViewport} from '../services/m
 import React,{useEffect,useMemo,useRef,useState} from 'react';
 import {Compass,Layers} from 'lucide-react';
 import {updateMapCourse} from '../services/gpsHeading';
-import {Map as GlMap,Marker as GlMarker,setWorkerUrl,type MapMouseEvent,type ErrorEvent} from 'maplibre-gl';
+import {Map as GlMap,Marker as GlMarker,Popup,setWorkerUrl,type MapMouseEvent,type ErrorEvent} from 'maplibre-gl';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import type {InteractiveMapProps} from './InteractiveMap';
+import type {MapRendererProps} from './InteractiveMap';
 import {canRenderVectorMap,applyRoleVectorPalette} from '../services/mapVectorStyle';
 import {useMapAppearance} from '../hooks/useMapAppearance';
 import type {MapTheme} from '../services/mapAppearance';
@@ -48,7 +48,9 @@ import type {Place} from '../types/admin';
 import type {RoadAlert} from '../types/roadAlerts';
 import {confirmRoadAlert} from '../hooks/useRoadAlerts';
 import {MapRoadAlertDialog} from './MapRoadAlertDialog';
-import type {MarkerPopupAnchor} from '../services/mapMarkerPopup';
+import { bindExclusiveMapLibrePopup, type MarkerPopupAnchor } from '../services/mapMarkerPopup';
+import { ROAD_CLOSURE_ORANGE_LAYER, roadClosurePopupContent, updateMapLibreRoadClosures } from '../services/mapRoadClosures';
+import { roadClosureState, type RoadClosure } from '../services/roadClosures';
 import {mapPositionIsOnHighway,radarAlertsInView,RADAR_MIN_ZOOM} from '../services/mapRadarVisibility';
 import {getCurrentDeviceLocation} from '../services/locationService';
 import {MapTrafficControl} from './MapTrafficControl';
@@ -63,7 +65,7 @@ const reducedMotion=()=>window.matchMedia?.('(prefers-reduced-motion: reduce)')?
 /** Public maps: native MapLibre owns the canvas, camera and gestures.
  * No Leaflet map or bridge is created in this renderer. Existing pin controllers
  * keep the same actions, data validation and incremental updates. */
-export default function StandaloneNavigationMap(props:InteractiveMapProps & {onUnavailable:(style?:MapStyleType,viewport?:MapFallbackViewport)=>void}){
+export default function StandaloneNavigationMap(props:MapRendererProps & {onUnavailable:(style?:MapStyleType,viewport?:MapFallbackViewport)=>void}){
   const container=useRef<HTMLDivElement>(null);
   const {theme:appearanceTheme}=useMapAppearance();
   const appearanceRef=useRef(appearanceTheme);appearanceRef.current=appearanceTheme;
@@ -225,8 +227,8 @@ export default function StandaloneNavigationMap(props:InteractiveMapProps & {onU
     let fitted:string|null=null;
     let fitInputs:unknown[]=[];
     let waitingForIdle=false;
-    let lastFocus:InteractiveMapProps['focusedCoords'];
-    let lastPoliceRoute:InteractiveMapProps['policeRoute'];
+    let lastFocus:MapRendererProps['focusedCoords'];
+    let lastPoliceRoute:MapRendererProps['policeRoute'];
     captureFallback=()=>loaded?captureMapFallbackViewport(map,{...camera.snapshot(),
       fittedRoute:fitted,focusedCoords:lastFocus},TILE_PROVIDERS[styleRef.current].maxZoom):undefined;
     // Route projection scans the road geometry. Limit repeated scans from
@@ -245,8 +247,10 @@ export default function StandaloneNavigationMap(props:InteractiveMapProps & {onU
       (Boolean(latest.current.navigationMode)&&camera.snapshot().mode==='exploring'&&map.isMoving());
     let viewportDirty=false;
     let drawn:RoleVectorMarker[]=[];
+    let lastPlaceInputs:unknown[]=[];
     let lastOverlayInputs:unknown[]=[];
     let lastMarkerInputs:unknown[]=[];
+    let buildingMarkers:RoleVectorMarker[]|null=null;
     let editablePin:GlMarker|null=null;
     let editedAt:string|null=null;
     let selectedEditPoint:[number,number]|null=null;
@@ -350,6 +354,31 @@ export default function StandaloneNavigationMap(props:InteractiveMapProps & {onU
       }
       lastFocus=p.focusedCoords;
     };
+    const updatePlacePins=()=>{
+      const p=latest.current;
+      const touristHighlights=p.touristHighlights===true&&p.showPlaces!==false&&!p.navigationMode;
+      const showRouteServices=!p.navigationMode&&(p.routePath?.length??0)>1;
+      const inputs=[p.navigationMode,p.showFuelStations,p.showPlaces,touristHighlights,
+        stableList(p.tolls),p.tollVehicleType,data.current.stations,data.current.places];
+      const placesChanged=inputs.some((value,index)=>value!==lastPlaceInputs[index]);
+      if(placesChanged){
+        lastPlaceInputs=inputs;
+        drawn=selectRoleVectorMarkers({stations:p.showFuelStations===false?[]:data.current.stations,
+          places:p.showPlaces===false?[]:data.current.places,tolls:p.tolls||[],
+          navigationMode:p.navigationMode??false,tollVehicleType:p.tollVehicleType,
+          viewportScopedPlaces:p.showPlaces!==false,includeTouristCatalog:touristHighlights});
+      }
+      const markerInputs=[drawn,showRouteServices,p.userLiveCoords,p.userGpsAccuracyMeters,p.placeDensityMode];
+      if(markerInputs.some((value,index)=>value!==lastMarkerInputs[index])){
+        lastMarkerInputs=markerInputs;
+        markers.update(drawn,{zoom:map.getZoom(),navigationMode:p.navigationMode??false,
+          location:p.userLiveCoords,accuracyMeters:p.userGpsAccuracyMeters,
+          showRouteServices,densityMode:p.placeDensityMode,touristHighlights});
+      }
+      if(placesChanged||viewportDirty){publishPlaces();viewportDirty=false;}
+    };
+    let renderedClosures: RoadClosure[] | undefined;
+    let closurePopup: Popup | undefined;
     const render=()=>{
       if(disposed||failed)return;
       const p=latest.current;
@@ -361,6 +390,9 @@ export default function StandaloneNavigationMap(props:InteractiveMapProps & {onU
       }
       try{
         refreshRoadAlerts();
+        // Place pins are DOM markers. The catalog can arrive before the style
+        // or its tiles, including when panning into an uncached area.
+        updatePlacePins();
         if(!loaded||!map.isStyleLoaded()){
           updateLiveViewport();
           if(!waitingForIdle){waitingForIdle=true;map.once('idle',retry);}
@@ -395,16 +427,18 @@ export default function StandaloneNavigationMap(props:InteractiveMapProps & {onU
         else container.current?.removeAttribute('data-role-vector-routes');
         updatePoliceRoute(map, p.policeRoute);
         if (root) root.dataset.policeRouteVisible = String(Boolean(p.policeRoute));
+        if (p.roadClosures !== renderedClosures ||
+          (p.roadClosures?.length && !map.getLayer(ROAD_CLOSURE_ORANGE_LAYER))) {
+          updateMapLibreRoadClosures(map, p.roadClosures || []);
+          renderedClosures = p.roadClosures;
+        }
         updateRoleVectorMilestones(map,p.routePath||[],COLORS[p.routeModality||'panoramica'],
           !p.navigationMode&&!p.roadStyle&&!p.blueRoute);
         // GPS can trigger many renders while driving. Keep the live navigation
         // marker responsive, but do not rebuild static overlays on each fix.
-        const touristHighlights=p.touristHighlights===true&&p.showPlaces!==false&&!p.navigationMode;
         const overlayInputs=[stableList(p.stops),stableList(p.meetingPoints),
           stableList(p.convoyParticipants),stableList(p.weatherPoints),p.showRainLayer,
-          Boolean(p.onDragWaypoint),p.navigationMode,p.showFuelStations,p.showPlaces,touristHighlights,
-          stableList(p.tolls),p.tollVehicleType,data.current.stations,data.current.places,
-          stableList(p.routePath)];
+          Boolean(p.onDragWaypoint),p.navigationMode,stableList(p.routePath)];
         const overlaysChanged=overlayInputs.some((value,index)=>value!==lastOverlayInputs[index]);
         if(overlaysChanged){
           lastOverlayInputs=overlayInputs;
@@ -412,24 +446,12 @@ export default function StandaloneNavigationMap(props:InteractiveMapProps & {onU
           syncEditablePin();
           trip.updateParticipants(p.convoyParticipants||[]);
           weather.update(p.weatherPoints||[],p.showRainLayer??false);
-          drawn=selectRoleVectorMarkers({stations:p.showFuelStations===false?[]:data.current.stations,
-            places:p.showPlaces===false?[]:data.current.places,tolls:p.tolls||[],
-            navigationMode:p.navigationMode??false,tollVehicleType:p.tollVehicleType,viewportScopedPlaces:p.showPlaces!==false,
-            includeTouristCatalog:touristHighlights});
+        }
+        if(buildingMarkers!==drawn){
+          buildingMarkers=drawn;
           registeredBuildings.update(p.navigationMode?[]:drawn);
         }
         weather.avoidPosition(p.userLiveCoords??p.userLastKnownCoords);
-        // The marker controller handles GPS proximity; update only when its
-        // inputs change. While driving, skip proximity work for the hidden
-        // route-service markers altogether.
-        const markerInputs=[drawn,p.navigationMode,p.userLiveCoords,p.userGpsAccuracyMeters,p.placeDensityMode];
-        const markersChanged=overlaysChanged||markerInputs.some((value,index)=>value!==lastMarkerInputs[index]);
-        if(markersChanged){
-          lastMarkerInputs=markerInputs;
-          markers.update(drawn,{zoom:map.getZoom(),navigationMode:p.navigationMode??false,
-            location:p.userLiveCoords,accuracyMeters:p.userGpsAccuracyMeters,
-            showRouteServices:!p.navigationMode&&(p.routePath?.length??0)>1,densityMode:p.placeDensityMode,touristHighlights});
-        }
         const nextInputs=[p.originCoords,p.destinationCoords,stableList(p.routePath),stableList(p.routeAlternatives)];
         if(nextInputs.some((value,index)=>value!==fitInputs[index])){
           fitInputs=nextInputs;
@@ -462,10 +484,7 @@ export default function StandaloneNavigationMap(props:InteractiveMapProps & {onU
           idleFollow.activity();
         }
         lastPoliceRoute = p.policeRoute;
-        // GPS/speed renders do not change which POIs the viewport contains.
-        // moveend publishes visibility after pan/zoom; changed overlays
-        // publish immediately even if the camera stays still.
-        if(overlaysChanged||viewportDirty){publishPlaces();viewportDirty=false;}
+        if(overlaysChanged)publishPlaces();
         // Catalog/DOM-pin updates do not necessarily schedule a MapLibre frame.
         // Do not leave a fully loaded stationary map marked busy waiting for an
         // idle event that only fires after another actual map render.
@@ -476,7 +495,7 @@ export default function StandaloneNavigationMap(props:InteractiveMapProps & {onU
     const requestRender=()=>mapUpdates.request();
     const publishPlaces=()=>{
       const p=latest.current;
-      if(!loaded||disposed||!p.onVisiblePlacesChange)return;
+      if(disposed||!p.onVisiblePlacesChange)return;
       const bounds=map.getBounds(),center=map.getCenter();
       const visible=standaloneVisiblePlaces({markers:drawn,stations:data.current.stations,
         places:data.current.places,stops:p.stops||[],center:[center.lat,center.lng],
@@ -496,7 +515,7 @@ export default function StandaloneNavigationMap(props:InteractiveMapProps & {onU
         theme===activeTheme&&region?.id===appliedOfflineRegion?.id)return;
       needsInitialStyleRecovery=false;
       // A style replacement invalidates all MapLibre overlay sources/layers.
-      lastOverlayInputs=[];lastMarkerInputs=[];
+      lastOverlayInputs=[];buildingMarkers=null;
       lastRouteRenderInputs=[];lastRouteRenderAt=-Infinity;
       appliedOfflineRegion=region;
       setRegionError('');
@@ -697,6 +716,17 @@ export default function StandaloneNavigationMap(props:InteractiveMapProps & {onU
     resize.observe(container.current);
     const select=(event:MapMouseEvent)=>{
       const p=latest.current;
+      if (p.roadClosures?.length && map.getLayer(ROAD_CLOSURE_ORANGE_LAYER)) {
+        const x = event.point.x, y = event.point.y;
+        const features = map.queryRenderedFeatures([[x - 5, y - 5], [x + 5, y + 5]], { layers: [ROAD_CLOSURE_ORANGE_LAYER] });
+        const closure = p.roadClosures.find(item => item.id === features[0]?.properties.id);
+        if (closure && roadClosureState(closure) !== 'expired') {
+          closurePopup?.remove();
+          closurePopup = bindExclusiveMapLibrePopup(new Popup({ offset: 9, maxWidth: '245px' }), null)
+            .setLngLat(event.lngLat).setDOMContent(roadClosurePopupContent(closure)).addTo(map);
+          return;
+        }
+      }
       if(!p.navigationMode && p.onSelectRoute){
         const ids=new Set((p.routeAlternatives||[]).filter(option=>option.id!==p.selectedRouteId).map(option=>option.id));
         try{
@@ -771,6 +801,7 @@ export default function StandaloneNavigationMap(props:InteractiveMapProps & {onU
       map.off('zoom',updateRadarZoom);
       map.off('click',select);map.off('dragstart',userGesture);map.off('zoomstart',userZoomGesture);map.off('rotatestart',userGesture);map.off('pitchstart',userGesture);
       editablePin?.remove();
+      closurePopup?.remove();
       map.off('error',onError);map.off('webglcontextlost',fail);map.off('load',load);map.off('idle',retry);map.off('moveend',publishViewport);map.off('idle',publishIdle);map.off('movestart',markBusy);map.off('style.load',styleLoaded);
       navigation.destroy();trip.destroy();weather.destroy();alerts.destroy();markers.destroy();
       registeredBuildings.destroy();

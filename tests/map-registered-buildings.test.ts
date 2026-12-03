@@ -98,7 +98,7 @@ test('mapa integra contornos antes das rotas sem alterar README',()=>{
  assert.match(component,/createRegisteredBuildingController\(map\)/);
  assert.match(component,/registeredBuildings.update\(p.navigationMode\?\[\]:drawn\)/);
  assert.match(component,/if\(overlaysChanged\)/);
- assert.match(component,/if\(markersChanged\)/);
+ assert.match(component,/if\(buildingMarkers!==drawn\)/);
  assert.match(component,/registeredBuildings.destroy\(\)/);
  const readme=readFileSync(new URL('../README.md',import.meta.url),'utf8');
  assert.doesNotMatch(readme,/\bPR\s*#?\d+\b/i);

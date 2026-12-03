@@ -1,9 +1,10 @@
+import { ROAD_CLOSED_CODE } from './roadClosures';
 import type { DeviceLocation } from './locationService';
 import type { NavigationManeuver, TripPlan } from '../types';
 import type { MandatoryStop } from '../types/itinerary';
 import { isFreshGpsFix } from './gpsFreshness';
 import { distanceBetweenKm } from './gpsTracking';
-import { fuelApi } from './fuelApi';
+import { FuelApiError, fuelApi } from './fuelApi';
 
 type Coordinates=[number,number];
 
@@ -313,6 +314,7 @@ export async function requestAutomaticReroute(trip:TripPlan,origin:Coordinates,
       new Date(),expectedWaypoints),remainingStopIds:remaining.map(stop=>stop.id)};
   }catch(error){
     if(signal?.aborted)throw error;
+    if (error instanceof FuelApiError && error.code === ROAD_CLOSED_CODE) throw error;
     // The existing online route remains the first choice. A *real* imported
     // local street network may rescue navigation if the server is unreachable.
     // Never draw a guessed straight line if neither source can route.

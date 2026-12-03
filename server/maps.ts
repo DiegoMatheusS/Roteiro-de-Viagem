@@ -187,18 +187,9 @@ export function roadRoutingEndpoint(service: 'route' | 'table', points: Coordina
   return `${baseUrl}/${service}/v1/driving/${coordinates}`;
 }
 
-export async function roadRoute(points: Coordinates[], mapFetch: MapFetch = fetch, withGeometry = false,
-  { withSteps = withGeometry } = {}) {
-  if (points.length < 2) throw new Error('Escolha origem e destino para comparar postos.');
-  const key = `${roadRoutingEndpoint('route', points)}?overview=${withGeometry ? 'full&geometries=geojson' : 'false'}&steps=${withSteps}`;
-  const cached = routeCache.get(key);
-  if (cached && Date.now() - cached.time < 15 * 60000) return cached.result;
-  const response = await mapFetch(key, { signal: AbortSignal.timeout(15000), headers: { 'User-Agent': 'RoteiroDeViagem/1.0' } });
-  if (!response.ok) throw new Error('Cálculo de desvio indisponível.');
-  const payload = await response.json() as any;
-  const route = payload.routes?.[0];
-  if (payload.code !== 'Ok' || !Number.isFinite(route?.distance) || route.distance < 0 || !Array.isArray(route?.legs)) throw new Error('Não foi encontrado um trajeto rodoviário.');
-  if (route.legs.length !== points.length - 1 || !route.legs.every((leg: any) => Number.isFinite(leg.distance) && leg.distance >= 0)) throw new Error('Resposta de trajeto incompleta.');
+function parseRoadRoute(route: any, legCount: number, withGeometry: boolean, withSteps: boolean) {
+  if (!Number.isFinite(route?.distance) || route.distance < 0 || !Array.isArray(route?.legs)) throw new Error('Não foi encontrado um trajeto rodoviário.');
+  if (route.legs.length !== legCount || !route.legs.every((leg: any) => Number.isFinite(leg.distance) && leg.distance >= 0)) throw new Error('Resposta de trajeto incompleta.');
   const geometry = withGeometry && Array.isArray(route.geometry?.coordinates) && route.geometry.coordinates.length >= 2 && route.geometry.coordinates.every((p: any) => Array.isArray(p) && p.length >= 2 && Number.isFinite(p[0]) && Number.isFinite(p[1]) && Math.abs(p[0]) <= 180 && Math.abs(p[1]) <= 90)
     ? route.geometry.coordinates.map((p: number[]) => [p[1], p[0]] as Coordinates) : null;
   if (withGeometry && !geometry) throw new Error('O provedor não retornou o desenho rodoviário da rota.');
@@ -213,7 +204,31 @@ export async function roadRoute(points: Coordinates[], mapFetch: MapFetch = fetc
         type: String(step.maneuver?.type || ''), modifier: String(step.maneuver?.modifier || ''),
         name: String(step.name || '').slice(0, 120) };
     }).filter((step: any) => step !== null) : [];
-  const result = { routeSteps, distanceKm: route.distance / 1000, legsKm: route.legs.map((leg: any) => leg.distance / 1000) as number[], legsSeconds: route.legs.every((leg: any) => Number.isFinite(leg.duration) && leg.duration >= 0) ? route.legs.map((leg: any) => leg.duration) as number[] : null, geometry };
+  return { routeSteps, distanceKm: route.distance / 1000, legsKm: route.legs.map((leg: any) => leg.distance / 1000) as number[], legsSeconds: route.legs.every((leg: any) => Number.isFinite(leg.duration) && leg.duration >= 0) ? route.legs.map((leg: any) => leg.duration) as number[] : null, geometry };
+}
+
+export async function roadRoute(points: Coordinates[], mapFetch: MapFetch = fetch, withGeometry = false, {
+  withSteps = withGeometry, acceptAlternative
+}: { withSteps?: boolean; acceptAlternative?: (geometry: Coordinates[]) => boolean | Promise<boolean> } = {}) {
+  if (points.length < 2) throw new Error('Escolha origem e destino para comparar postos.');
+  const key = `${roadRoutingEndpoint('route', points)}?overview=${withGeometry ? 'full&geometries=geojson' : 'false'}&steps=${withSteps}`;
+  const cached = routeCache.get(key);
+  if (!acceptAlternative && cached && Date.now() - cached.time < 15 * 60000) return cached.result;
+  const url = acceptAlternative ? `${key}&alternatives=true` : key;
+  const response = await mapFetch(url, { signal: AbortSignal.timeout(15000), headers: { 'User-Agent': 'RoteiroDeViagem/1.0' } });
+  if (!response.ok) throw new Error('Cálculo de desvio indisponível.');
+  const payload = await response.json() as any;
+  if (payload.code !== 'Ok') throw new Error('Não foi encontrado um trajeto rodoviário.');
+  if (acceptAlternative) {
+    for (const candidate of (payload.routes || []).slice(0, 4)) {
+      try {
+        const road = parseRoadRoute(candidate, points.length - 1, true, withSteps);
+        if (road.geometry && road.legsSeconds && await acceptAlternative(road.geometry)) return road;
+      } catch { /* Try the next complete road route from the provider. */ }
+    }
+    throw new Error('Não foi encontrado um desvio rodoviário.');
+  }
+  const result = parseRoadRoute(payload.routes?.[0], points.length - 1, withGeometry, withSteps);
   if (routeCache.size > 200) routeCache.clear();
   routeCache.set(key, { time: Date.now(), result });
   return result;

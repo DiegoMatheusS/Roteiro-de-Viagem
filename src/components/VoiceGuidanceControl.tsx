@@ -35,7 +35,8 @@ export function VoiceGuidanceControl({guidance,variant='navigation'}:VoiceGuidan
   };
   const guidanceKey=guidance?`${guidance.text}|${guidance.road}|${Math.floor(guidance.meters/10)}`:'';
   useEffect(()=>{
-    if(!enabled||!guidance)return;
+    if(!enabled||!supported)return;
+    if(!guidance){window.speechSynthesis.cancel();return;}
     announce(false);
     // next speech is allowed only when a maneuver/distance band changes
     // eslint-disable-next-line react-hooks/exhaustive-deps

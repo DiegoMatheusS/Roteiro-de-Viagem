@@ -62,7 +62,7 @@ test('fluxo distingue fonte local e não anuncia manobras de voz não verificada
   const app=readFileSync(new URL('../src/App.tsx',import.meta.url),'utf8');
   assert.match(app,/trip.routingSource !== 'offline-graph'/);
   const modal=readFileSync(new URL('../src/components/ActiveTripModal.tsx',import.meta.url),'utf8');
-  assert.match(modal,/usingLocalRoadGraph\)\?null/);
+  assert.match(modal,/usingLocalRoadGraph\|\|blockedByClosure\)\?null/);
   assert.match(modal,/Trajeto offline sem orientações de conversão/);
   const explorer=readFileSync(new URL('../src/components/DestinationExplorer.tsx',import.meta.url),'utf8');
   assert.match(explorer,/choice.source==='offline-graph'/);

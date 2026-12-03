@@ -9,6 +9,9 @@ import { VoiceGuidanceControl } from './VoiceGuidanceControl';
 import '../role-navigation-figma.css';
 import {useMapAppearance} from '../hooks/useMapAppearance';
 import { nextNavigationGuidance } from '../services/navigationGuidance';
+import { useViewportRoadClosures } from '../hooks/useViewportRoadClosures';
+import { findBlockingRoadClosure } from '../services/roadClosures';
+import { splitRouteAtPosition } from '../services/routeProgress';
 import { useAutoReroute } from '../hooks/useAutoReroute';
 import { isGpsOutsideRouteCorridor,eligibleAutomaticReroute,remainingRerouteStops,routeNeedsRefreshAfterStop,canEditStopsWhileStationary,canConfirmStopManually,requestAutomaticReroute,type ReroutedNavigation } from '../services/autoReroute';
 import { RoadAlertReporter } from './RoadAlertReporter';
@@ -124,26 +127,36 @@ export const ActiveTripModal: React.FC<ActiveTripModalProps> = ({
   const remainingMinutes=Math.max(0,Math.round(
     remainingKm/Math.max(routeDistanceKm,0.001)*drivingMinutes+pendingStopMinutes));
   const roadAlerts = useRoadAlerts(navigationPath);
-  const rerouteNotice=useAutoReroute({trip,
-    position:isOpen&&tracking.status==='ready'?tracking.position:null,
-    trackedDistanceKm:distanceTraveledKm,
-    enabled:isOpen,onReroute:onNavigationReroute,onStopVisited});
-
   // Each of these scans the whole road path (tens of thousands of vertices on a
   // long trip). They only depend on the GPS fix and the route, so they must not
   // rerun when the render comes from the camera mode, a dialog or a timer.
   const gpsFix=tracking.status==='ready'?tracking.position:null;
   const fixLat=gpsFix?.coords[0],fixLng=gpsFix?.coords[1];
+  const closurePosition = gpsFix?.coords || tracking.lastKnownPosition?.coords;
+  // Check the road around the driver even when the map is panned elsewhere.
+  const navigationClosures = useViewportRoadClosures(isOpen && closurePosition ? {
+    south: closurePosition[0] - 0.02, north: closurePosition[0] + 0.02,
+    west: closurePosition[1] - 0.02, east: closurePosition[1] + 0.02
+  } : null);
+  const blockedByClosure = useMemo(() => {
+    if (!isOpen || !navigationClosures.length) return false;
+    const remaining = splitRouteAtPosition(navigationPath, closurePosition, routeTravelledKm, routeDistanceKm).remaining;
+    return Boolean(findBlockingRoadClosure(remaining, navigationClosures));
+  }, [isOpen, navigationClosures, navigationPath, closurePosition, routeTravelledKm, routeDistanceKm]);
+  const rerouteNotice=useAutoReroute({trip,
+    position:isOpen?gpsFix:null, trackedDistanceKm:distanceTraveledKm,
+    blockedByClosure, roadClosures: navigationClosures,
+    enabled:isOpen,onReroute:onNavigationReroute,onStopVisited});
   const outsideCorridor=useMemo(
     ()=>isOpen&&!!gpsFix&&isGpsOutsideRouteCorridor(gpsFix,navigationPath),
     [isOpen,gpsFix,navigationPath]);
   const refreshingStopRoute=useMemo(()=>routeNeedsRefreshAfterStop(trip),[trip]);
   // The last verified line remains on screen while a newly attended stop
   // changes the itinerary. Never voice turns based on its old waypoint list.
-  const nextTurn=useMemo(()=>(!isOpen||outsideCorridor||refreshingStopRoute||usingLocalRoadGraph)?null:
+  const nextTurn=useMemo(()=>(!isOpen||outsideCorridor||refreshingStopRoute||usingLocalRoadGraph||blockedByClosure)?null:
     nextNavigationGuidance(navigationPath,navigationSteps,
       fixLat!==undefined&&fixLng!==undefined?[fixLat,fixLng]:undefined,routeTravelledKm,routeDistanceKm),
-    [isOpen,outsideCorridor,refreshingStopRoute,usingLocalRoadGraph,navigationPath,navigationSteps,
+    [isOpen,outsideCorridor,refreshingStopRoute,usingLocalRoadGraph,blockedByClosure,navigationPath,navigationSteps,
       fixLat,fixLng,routeTravelledKm,routeDistanceKm]);
   const upcoming=useMemo(()=>isOpen&&fixLat!==undefined&&fixLng!==undefined
     ?upcomingRoadAlert(roadAlerts.alerts,navigationPath,[fixLat,fixLng],routeTravelledKm,routeDistanceKm):null,
@@ -256,19 +269,19 @@ export const ActiveTripModal: React.FC<ActiveTripModalProps> = ({
       </div>
 
       <div role="status" aria-label="Próxima orientação de navegação"
-        className="rdv-nav-guidance">
+        className="rdv-nav-guidance" data-road-closed={blockedByClosure}>
         <span aria-hidden="true" className="rdv-nav-guidance-icon">
-          {nextTurn?.direction==='left'?<CornerUpLeft size={34} strokeWidth={1.5}/>:
+          {blockedByClosure?<AlertOctagon size={34} strokeWidth={1.5}/>:nextTurn?.direction==='left'?<CornerUpLeft size={34} strokeWidth={1.5}/>:
             nextTurn?.direction==='right'?<CornerUpRight size={34} strokeWidth={1.5}/>:
             nextTurn?.direction==='roundabout'?<RotateCcw size={34} strokeWidth={1.5}/>:
             nextTurn?.direction==='arrive'?<MapPin size={33} strokeWidth={1.5}/>:
             <ArrowUp size={35} strokeWidth={1.5}/>}
         </span>
         <span className="rdv-nav-guidance-copy">
-          <strong>{nextTurn?
+          <strong>{blockedByClosure?'Interdição à frente':nextTurn?
             (nextTurn.meters>=1000?`${(nextTurn.meters/1000).toFixed(1).replace('.',',')} km`:`${nextTurn.meters} m`):
             isGpsActive?(outsideCorridor?'Fora da rota':refreshingStopRoute?'Parada atendida':'Na rota'):'Aguardando GPS'}</strong>
-          <span>{nextTurn?<>
+          <span>{blockedByClosure ? (rerouteNotice === 'recalculating' ? 'Buscando desvio rodoviário' : 'Desvio rodoviário ainda indisponível') : nextTurn?<>
             <span>{nextTurn.direction==='right'?'À direita':nextTurn.direction==='left'?'À esquerda':
               nextTurn.direction==='roundabout'?'Na rotatória':
               nextTurn.direction==='arrive'?'Chegando ao destino':'Siga em frente'}</span>

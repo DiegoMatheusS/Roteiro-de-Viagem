@@ -1,4 +1,5 @@
-import { fuelApi } from './fuelApi';
+import { ROAD_CLOSED_CODE } from './roadClosures';
+import { FuelApiError, fuelApi } from './fuelApi';
 import { createRoadDraft } from './touristCircuit';
 import type { NavigationManeuver, TripPlan, Vehicle } from '../types';
 import {calculateOfflineRoadRoute,roadDistanceMeters} from './offlineRoadGraph';
@@ -78,6 +79,7 @@ export async function fetchRouteChoices(originCoords: [number, number], destinat
       .map(option=>({...option,source:'OSRM' as const})),preference);
   }catch(error){
     if(signal?.aborted)throw error;
+    if (error instanceof FuelApiError && error.code === ROAD_CLOSED_CODE) throw error;
     try{return await fetchOfflineRouteChoice(originCoords,destinationCoords,signal);}
     catch{throw error;}
   }

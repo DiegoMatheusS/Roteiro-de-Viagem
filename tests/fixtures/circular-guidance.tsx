@@ -1,6 +1,7 @@
 import React,{useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {ActiveTripModal} from '../../src/components/ActiveTripModal';
+import type { ReroutedNavigation } from '../../src/services/autoReroute';
 import {createRoadDraft} from '../../src/services/touristCircuit';
 import type {Vehicle,NavigationManeuver} from '../../src/types';
 import '../../src/index.css';
@@ -25,19 +26,22 @@ const draft=createRoadDraft({originName:'Saída',originCoords:circuit[0],destina
   destinationCoords:circuit[4],vehicle,circular:true,limits:{mode:'destination'}});
 function Fixture(){
   const [scenario,setScenario]=useState('start');
+  const [reroute, setReroute] = useState<ReroutedNavigation>();
+  const isDirect = new URLSearchParams(location.search).has('closure');
   const isCrossing=scenario.startsWith('crossing');
-  const path=isCrossing?crossing:circuit;
+  const path=isDirect?circuit.slice(0,2):isCrossing?crossing:circuit;
   const distanceKm=isCrossing?(scenario==='crossing-out'?1:5):scenario==='start'?0:3.98;
   const coords:[number,number]=scenario==='off-route'?[.1,.1]:[0,0];
   const trip={...draft,routePath:path,routeSteps:isCrossing?crossingSteps:circuitSteps,
-    destinationCoords:path[path.length-1],distanceKm:isCrossing?6:4,durationMinutes:15};
+    destinationCoords:path[path.length-1],distanceKm:isDirect?1.1:isCrossing?6:4,durationMinutes:15,
+    isCircular:!isDirect,routingSource:isDirect?'OSRM' as const:draft.routingSource,navigationReroute:reroute};
   return <><ActiveTripModal isOpen trip={trip} vehicle={vehicle}
     tracking={{status:'ready',lastKnownPosition:null,error:null,gpsStoppedByUser:false,retry:()=>{},distanceKm,speedKmH:18,deviceHeadingDegrees:null,
       position:{coords,accuracyMeters:5,speedMetersPerSecond:5,headingDegrees:90,timestamp:Date.now()}}}
     conditions={{busy:false,weatherError:'',tollError:'',refresh:()=>{}}}
     onClose={()=>{}} onEndTrip={()=>{}} onCompleteTrip={()=>({newAchievements:[],leveledUp:false})}
     onOpenSos={()=>{}} onOpenShareModal={()=>{}} onReturnHome={()=>{}}
-    onNavigationReroute={()=>{}} onStopVisited={()=>{}}
+    onNavigationReroute={setReroute} onStopVisited={()=>{}}
     onManualStopComplete={()=>false} onSkipStop={()=>false}/>
     <div style={{position:'fixed',bottom:4,left:4,zIndex:1000,background:'white'}}>
       <button onClick={()=>setScenario('return')}>Simular volta ao início</button>

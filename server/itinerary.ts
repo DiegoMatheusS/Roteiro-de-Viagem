@@ -3,12 +3,14 @@ import type { FuelDatabase } from './db';
 import { clientIp, ApiError, asyncRoute, validate, now, auth, user } from './http';
 import { validateCoordinates, nearbyPlaceRows, roadRoute, type MapFetch, type Coordinates } from './maps';
 import { privateRoadRoute } from './routeCache';
+import { avoidClosedRoads, closedRoadError, type RoadClosureService } from './roadClosures';
+import { findBlockingRoadClosure } from '../src/services/roadClosures';
 import { distanceBetweenKm } from '../src/services/gpsTracking';
 import { sampleRoutePath, type LocationSelection, type MandatoryStop, type SuggestedStop } from '../src/types/itinerary';
 
 const locationDto = (row: any): LocationSelection => ({ id: row.id, name: row.name, address: row.address, coords: [row.lat, row.lng], sourceUrl: row.source_url, category: row.category || row.kind });
-export function registerItineraryRoutes(app: Express, options: { db: FuelDatabase; mapFetch?: MapFetch; limit: (key: string, max: number, window: number) => void }) {
-  const { db, limit } = options;
+export function registerItineraryRoutes(app: Express, options: { db: FuelDatabase; mapFetch?: MapFetch; roadClosures: RoadClosureService; limit: (key: string, max: number, window: number) => void }) {
+  const { db, limit, roadClosures } = options;
   const mapFetch = options.mapFetch || fetch;
   const findLocation = (id: unknown) => {
     if (typeof id !== 'string' || id.length > 150) throw new ApiError('Escolha uma localização real na busca.');
@@ -69,12 +71,25 @@ export function registerItineraryRoutes(app: Express, options: { db: FuelDatabas
       payload = await response.json();
     } catch { throw new ApiError('Não foi possível consultar rotas rodoviárias agora.', 503); }
     if (payload?.code !== 'Ok' || !Array.isArray(payload.routes)) throw new ApiError('Não foram encontradas rotas rodoviárias verificadas.', 503);
+    const routes = payload.routes
+      .filter((route: any) => Number.isFinite(route?.duration) && Number.isFinite(route.distance))
+      .sort((a: any, b: any) => a.duration - b.duration).slice(0, 4)
+      .flatMap((route: any) => {
+        const coords = route.geometry?.coordinates;
+        if (!Array.isArray(coords) || coords.length < 2 || coords.some((pair: any) =>
+          !Array.isArray(pair) || !Number.isFinite(pair[0]) || Math.abs(pair[0]) > 180 ||
+          !Number.isFinite(pair[1]) || Math.abs(pair[1]) > 90)) return [];
+        return [{ route, geometry: coords.map((pair: number[]) => [pair[1], pair[0]] as Coordinates) }];
+      }) as { route: any; geometry: Coordinates[] }[];
+    const closures = await roadClosures.alongRoutes(routes.map(candidate => candidate.geometry));
+    let blocked = false;
     const options: any[] = [];
-    const addOption = (route: any, kind: 'fast'|'alternative'|'tourist'|'panoramic'|'stroll', stop?: any) => {
-      const coords = route.geometry?.coordinates;
-      if (!Array.isArray(coords) || coords.length < 2 || !Number.isFinite(route.distance) || !Number.isFinite(route.duration)) return;
-      if (coords.some((pair:any) => !Array.isArray(pair) || !Number.isFinite(pair[0]) || !Number.isFinite(pair[1]))) return;
-      const routePath = sampleRoutePath(coords.map((pair:number[]) => [pair[1],pair[0]] as Coordinates),2500);
+    const addOption = (route: any, geometry: Coordinates[], kind: 'fast' | 'alternative') => {
+      if (findBlockingRoadClosure(geometry, closures)) {
+        blocked = true;
+        return;
+      }
+      const routePath = sampleRoutePath(geometry, 2500);
       const signature = [routePath[Math.floor(routePath.length / 3)],routePath[Math.floor(routePath.length * 2 / 3)]].map(point => point.map(v=>v.toFixed(3)).join(':')).join('|');
       if (options.some(opt => opt.signature === signature)) return;
       let progress = 0;
@@ -89,11 +104,10 @@ export function registerItineraryRoutes(app: Express, options: { db: FuelDatabas
         }).filter(Boolean);
       options.push({ id:`option-${options.length+1}`, kind, distanceKm:Number((route.distance/1000).toFixed(2)),
         durationMinutes:Math.ceil(route.duration/60), routePath, routeSteps,
-        scenicStop:stop ? {name:stop.name,coords:[stop.lat,stop.lng]} : undefined,
         trafficStatus:'unavailable', tollStatus:'unchecked', signature });
     };
-    const routes = payload.routes.filter((route:any)=>Number.isFinite(route?.duration)).sort((a:any,b:any)=>a.duration-b.duration);
-    for (const route of routes.slice(0,4)) addOption(route,options.length===0?'fast':'alternative');
+    for (const { route, geometry } of routes) addOption(route, geometry, options.length === 0 ? 'fast' : 'alternative');
+    if (!options.length && blocked) throw closedRoadError();
     // Rolê prioriza experiências reais: buscar atrações próximas ao trajeto rodoviário,
     // não apenas no ponto médio (que pode estar longe de vias acessíveis).
     if (options.length && distanceBetweenKm(origin,destination) > 1.5) {
@@ -126,9 +140,11 @@ export function registerItineraryRoutes(app: Express, options: { db: FuelDatabas
           const scenic = await roadRoute([origin,[poi.lat,poi.lng],destination],mapFetch,true);
           const durationSeconds = scenic.legsSeconds?.reduce((a,b)=>a+b,0) || 0;
           if (!scenic.geometry || durationSeconds<=0) continue;
-          const baseSeconds = routes[0].duration;
+          const baseSeconds = routes[0].route.duration;
           // Um passeio aceita desvio, mas não um caminho excessivamente longo.
           if (durationSeconds>Math.max(baseSeconds*2.2,baseSeconds+1800))continue;
+          if (findBlockingRoadClosure(scenic.geometry, closures) ||
+            findBlockingRoadClosure(scenic.geometry, await roadClosures.alongRoutes([scenic.geometry]))) continue;
           const path = sampleRoutePath(scenic.geometry,2500);
           const sampleSignature = (points:Coordinates[]) =>
             [points[Math.floor(points.length/3)],points[Math.floor(points.length*2/3)]]
@@ -186,6 +202,7 @@ export function registerItineraryRoutes(app: Express, options: { db: FuelDatabas
     let road;
     try { road = await privateRoadRoute(db, user(res)?.id, waypoints, mapFetch, true); }
     catch (error) { throw new ApiError((error as Error).message, 503); }
+    road = await avoidClosedRoads(road, waypoints, mapFetch, roadClosures);
     if (!road.legsSeconds) throw new ApiError('O provedor não retornou a duração rodoviária.', 503);
     const drivingMinutes = Math.ceil(road.legsSeconds.reduce((sum, seconds) => sum + seconds, 0) / 60);
     const durationMinutes = drivingMinutes + ordered.reduce((sum, stop) => sum + stop.stayMinutes, 0);
