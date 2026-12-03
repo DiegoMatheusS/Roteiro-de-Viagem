@@ -53,8 +53,8 @@ test('cloud client rebases 409, resolves only conflicts, preserves offline edits
  const origin=`http://127.0.0.1:${(server.address() as any).port}`,realFetch=globalThis.fetch,values=new Map<string,string>();
  const savedWindow=globalThis.window,savedDocument=globalThis.document,savedStorage=globalThis.localStorage;
  Object.defineProperty(globalThis,'window',{value:new EventTarget(),configurable:true});Object.defineProperty(globalThis,'document',{value:Object.assign(new EventTarget(),{hidden:false}),configurable:true});Object.defineProperty(globalThis,'localStorage',{value:{getItem:(k:string)=>values.get(k)||null,setItem:(k:string,v:string)=>values.set(k,v),removeItem:(k:string)=>values.delete(k)},configurable:true});
- let offline=false,cookie='';const statuses:string[]=[];
- globalThis.fetch=(async(input:any,options:any)=>{if(offline)throw new TypeError('Sem conexão');return realFetch(origin+String(input),{...options,headers:{...options?.headers,Cookie:cookie}});}) as typeof fetch;
+ let offline=false,slowMs=0,cookie='';const statuses:string[]=[];
+ globalThis.fetch=(async(input:any,options:any)=>{if(offline)throw new TypeError('Sem conexão');if(slowMs)await new Promise(r=>setTimeout(r,slowMs));return realFetch(origin+String(input),{...options,headers:{...options?.headers,Cookie:cookie}});}) as typeof fetch;
  const direct=async(method:string,state?:any)=>{const response=await realFetch(origin+'/api/me/state',{method,headers:{'Content-Type':'application/json',Cookie:cookie},body:state?JSON.stringify(state):undefined});assert.equal(response.status,200);return await response.json() as any;};
  try{
   const registration=await realFetch(origin+'/api/auth/register',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:'sync@test.example',displayName:'Viajante',password:'test-password-long'})});const account=(await registration.json() as any).user;cookie=registration.headers.get('set-cookie')!.split(';')[0];
@@ -72,6 +72,18 @@ test('cloud client rebases 409, resolves only conflicts, preserves offline edits
   });
   await t.test('offline reload keeps the cache and sends edits after reconnect',async()=>{
    cloudState.stop();offline=true;await cloudState.connect(account,s=>statuses.push(s));assert.equal(statuses.at(-1),'offline');storageService.saveProfile({...storageService.getProfile(),homeAddress:'Casa offline'});offline=false;await cloudState.retry();await cloudState.syncNow();assert.equal((await direct('GET')).state.profile.homeAddress,'Casa offline');
+  });
+  await t.test('a slow server opens a known account with the device copy and merges later',async()=>{
+   cloudState.stop();let remoteEvents=0;const onRemote=()=>remoteEvents++;(globalThis.window as EventTarget).addEventListener('rdv:remote-state',onRemote);
+   const remote=await direct('GET');remote.state.profile.bio='Bio do servidor lento';await direct('PUT',{state:remote.state,revision:remote.revision});
+   slowMs=3500;statuses.length=0;const connecting=cloudState.connect(account,s=>statuses.push(s));
+   await new Promise(r=>setTimeout(r,2800));assert.equal(statuses.at(-1),'offline','the app must open before the server answers');
+   await cloudState.retry();assert.deepEqual(statuses.filter(s=>s==='loading').length,1,'a retry must not restart a pending connection');
+   storageService.saveProfile({...storageService.getProfile(),homeAddress:'Casa durante a espera'});
+   await connecting;slowMs=0;await cloudState.syncNow();
+   assert.equal(storageService.getProfile().bio,'Bio do servidor lento');assert.ok(remoteEvents>=1,'the app reloads when the server copy arrives');
+   assert.equal((await direct('GET')).state.profile.homeAddress,'Casa durante a espera');
+   (globalThis.window as EventTarget).removeEventListener('rdv:remote-state',onRemote);
   });
   await t.test('remote profile changes arrive without page reload',async()=>{
    const remote=await direct('GET');remote.state.profile.name='Novo nome';await direct('PUT',{state:remote.state,revision:remote.revision});await cloudState.retry();assert.equal(storageService.getProfile().name,'Novo nome');const me=await realFetch(origin+'/api/auth/me',{headers:{Cookie:cookie}});assert.equal((await me.json() as any).user.displayName,'Novo nome');

@@ -1,4 +1,11 @@
 import {createRoot} from 'react-dom/client';
+// Inter is bundled with the app: no render-blocking request to Google Fonts,
+// and the same typography offline or on a weak signal.
+import '@fontsource/inter/latin-400.css';
+import '@fontsource/inter/latin-500.css';
+import '@fontsource/inter/latin-600.css';
+import '@fontsource/inter/latin-700.css';
+import '@fontsource/inter/latin-800.css';
 import './index.css';
 import 'leaflet/dist/leaflet.css';
 import { AuthProvider } from './contexts/AuthContext';

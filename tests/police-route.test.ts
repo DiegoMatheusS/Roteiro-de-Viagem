@@ -142,3 +142,48 @@ test('the police route is centered, above the original route and removable', () 
   assert.deepEqual([...layers.keys()], ['role-active-outline']);
   assert.equal(sources.size, 0);
 });
+
+test('SOS nearest police answers from the database only, ranked by straight-line distance', async () => {
+  const db = openDatabase(':memory:');
+  const insert = db.prepare(`INSERT INTO stations(id,name,lat,lng,address,source_url,opening_hours,map_updated_at,kind,active,managed,description,website,phone)
+    VALUES(?,?,?,?,?,?,NULL,?,?,?,?,?,?,?)`);
+  const add = (id: string, name: string, lat: number, kind = 'police', active = 1, managed = 1, phone = '') =>
+    insert.run(id,name,lat,-46.61,'Rua Teste, 1','',new Date().toISOString(),kind,active,managed,'','',phone);
+  add('far','Delegacia distante',-23.60);
+  add('near','1º Distrito Policial',-23.545,'police',1,1,'(11) 3333-4444');
+  add('dup','1º distrito policial',-23.5451);
+  add('inactive','Unidade desativada',-23.541,'police',0);
+  add('external','Unidade não cadastrada',-23.541,'police',1,0);
+  add('restaurant','Restaurante',-23.5405,'restaurant');
+  add('out','Fora do raio',-24.2);
+  let externalCalls = 0;
+  const app = express();
+  app.use(express.json());
+  registerPoliceRoute(app, db, async () => { externalCalls++; return new Response(null, { status: 503 }); }, () => {});
+  app.use((error: ApiError, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    res.status(error.status || 500).json({ error: error.message });
+  });
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise<void>(resolve => server.once('listening', resolve));
+  const address = server.address();
+  assert.ok(address && typeof address !== 'string');
+  const search = (originCoords: unknown) => fetch(`http://127.0.0.1:${address.port}/api/sos/nearest-police`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ originCoords })
+  });
+  try {
+    assert.equal((await search([91, 0])).status, 400);
+    const response = await search([-23.54, -46.61]);
+    assert.equal(response.status, 200);
+    const { stations } = await response.json();
+    assert.deepEqual(stations.map((s: { name: string }) => s.name), ['1º Distrito Policial', 'Delegacia distante']);
+    assert.equal(stations[0].phone, '(11) 3333-4444');
+    assert.equal(stations[0].address, 'Rua Teste, 1');
+    assert.ok(stations[0].distanceKm > 0 && stations[0].distanceKm < 1);
+    const empty = await (await search([-10, -40])).json();
+    assert.deepEqual(empty.stations, []);
+    assert.equal(externalCalls, 0, 'the fast lookup never waits for the road router');
+  } finally {
+    await new Promise<void>(resolve => server.close(() => resolve()));
+    db.close();
+  }
+});

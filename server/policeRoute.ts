@@ -4,7 +4,7 @@ import { ApiError, asyncRoute, clientIp, validate } from './http';
 import { nearbyPlaceRows, roadRoute, roadRoutingEndpoint, validateCoordinates, type Coordinates, type MapFetch } from './maps';
 import { distanceBetweenKm } from '../src/services/gpsTracking';
 import { sampleRoutePath } from '../src/types/itinerary';
-import type { PoliceRoute } from '../src/types/policeRoute';
+import type { NearbyPoliceStation, PoliceRoute } from '../src/types/policeRoute';
 
 const SEARCH_RADIUS_KM = 50;
 const MAX_CANDIDATES = 6;
@@ -101,8 +101,35 @@ async function findPoliceRoute(origin: Coordinates, stations: Station[], mapFetc
   }
 }
 
+/** Fast SOS lookup: admin-managed police units by straight-line distance.
+ * Database only, no routing provider, so it answers in milliseconds even when
+ * the road router is slow or offline. Accepts a coarse GPS fix. */
+export function nearestPoliceStations(db: FuelDatabase, origin: Coordinates, max = 3): NearbyPoliceStation[] {
+  const names = new Intl.Collator('pt-BR', { sensitivity: 'base' });
+  const result: NearbyPoliceStation[] = [];
+  const ranked = nearbyPlaceRows(db, [origin], SEARCH_RADIUS_KM, { kind: 'police' })
+    .filter(row => row.managed && row.active)
+    .map(row => ({ row, distanceKm: distanceBetweenKm(origin, [row.lat, row.lng]) }))
+    .sort((a, b) => a.distanceKm - b.distanceKm);
+  for (const { row, distanceKm } of ranked) {
+    const coords = [row.lat, row.lng] as Coordinates;
+    if (result.some(other => names.compare(other.name, row.name) === 0 &&
+      distanceBetweenKm(other.coords, coords) < 0.05)) continue;
+    result.push({ name: String(row.name), coords, distanceKm: Math.round(distanceKm * 10) / 10,
+      address: typeof row.address === 'string' && row.address.trim() ? row.address.trim() : undefined,
+      phone: typeof row.phone === 'string' && row.phone.trim() ? row.phone.trim() : undefined });
+    if (result.length === max) break;
+  }
+  return result;
+}
+
 export function registerPoliceRoute(app: Express, db: FuelDatabase, mapFetch: MapFetch,
   limit: (key: string, max: number, ms: number) => void) {
+  app.post('/api/sos/nearest-police', asyncRoute(async (req, res) => {
+    const [origin] = validate(() => validateCoordinates([req.body?.originCoords], 1));
+    limit(`sos-nearest-police:${clientIp(req)}`, 30, 60_000);
+    res.json({ stations: nearestPoliceStations(db, origin) });
+  }));
   app.post('/api/sos/police-route', asyncRoute(async (req, res) => {
     const [origin] = validate(() => validateCoordinates([req.body?.originCoords], 1));
     limit(`sos-police-route:${clientIp(req)}`, 6, 60_000);

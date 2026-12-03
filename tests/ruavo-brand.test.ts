@@ -37,7 +37,21 @@ test('Android app name, legacy package ID, splash and all launcher resources upd
   assert.match(read('capacitor.config.ts'),/appName: 'RUAVO'/);
   assert.match(read('capacitor.config.ts'),/br\.com\.roteirodeviagem\.app/);
   assert.match(read('android/app/src/main/res/values/strings.xml'),/name="app_name">RUAVO/);
-  assert.match(read('android/app/src/main/AndroidManifest.xml'),/android:icon="@drawable\/ruavo_logo"/);
+  const manifest=read('android/app/src/main/AndroidManifest.xml');
+  assert.match(manifest,/android:icon="@mipmap\/ic_launcher"/);
+  assert.match(manifest,/android:roundIcon="@mipmap\/ic_launcher_round"/);
+  for(const name of ['ic_launcher','ic_launcher_round']){
+    const adaptive=read(`android/app/src/main/res/mipmap-anydpi-v26/${name}.xml`);
+    assert.match(adaptive,/<foreground android:drawable="@mipmap\/ic_launcher_foreground"\/>/);
+    assert.match(adaptive,/@color\/ic_launcher_background/);
+  }
+  // Each density has its own sharp bitmap: 48dp legacy icons and 108dp adaptive foregrounds.
+  for(const [density,scale] of [['mdpi',1],['hdpi',1.5],['xhdpi',2],['xxhdpi',3],['xxxhdpi',4]] as const){
+    const size=(name:string)=>PNG.sync.read(readFileSync(new URL(`../android/app/src/main/res/mipmap-${density}/${name}.png`,import.meta.url))).width;
+    assert.equal(size('ic_launcher'),Math.round(48*scale));
+    assert.equal(size('ic_launcher_round'),Math.round(48*scale));
+    assert.equal(size('ic_launcher_foreground'),Math.round(108*scale));
+  }
   assert.match(read('android/app/src/main/res/values/styles.xml'),/@drawable\/ruavo_splash/);
   assert.match(read('android/app/src/main/res/drawable/ruavo_splash.xml'),/@drawable\/ruavo_logo/);
   const bytes=readFileSync(new URL('../android/app/src/main/res/drawable-nodpi/ruavo_logo.png',import.meta.url));

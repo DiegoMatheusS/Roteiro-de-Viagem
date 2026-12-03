@@ -25,3 +25,18 @@ export function whatsAppSosUrl(position:DeviceLocation,phone?:string){
   return `https://api.whatsapp.com/send?${phone?`phone=${normalizeContactPhone(phone).replace('+','')}&`:''}text=${encodeURIComponent(sosMessage(position))}`;
 }
 export async function copySosMessage(position:DeviceLocation){const text=sosMessage(position);if(isNativeApp())await TravelNative.copyText({text});else await navigator.clipboard.writeText(text);}
+
+/** A coarse fix is enough to rank police units by straight-line distance. */
+export function isUsableForPoliceLookup(position:DeviceLocation|null,now=Date.now()){
+  return !!position&&now-position.timestamp>=-5000&&now-position.timestamp<=120000&&Number.isFinite(position.accuracyMeters)&&position.accuracyMeters>=0&&position.accuracyMeters<=1500&&position.coords.length===2&&position.coords.every((n,i)=>Number.isFinite(n)&&Math.abs(n)<=(i?180:90));
+}
+function destinationParam(coords:[number,number]){
+  if(coords.length!==2||!coords.every((n,i)=>Number.isFinite(n)&&Math.abs(n)<=(i?180:90)))throw new Error('Destino inválido.');
+  return `${coords[0].toFixed(6)},${coords[1].toFixed(6)}`;
+}
+export function googleMapsDirectionsUrl(coords:[number,number]){
+  return `https://www.google.com/maps/dir/?api=1&destination=${destinationParam(coords)}&travelmode=driving`;
+}
+export function wazeDirectionsUrl(coords:[number,number]){
+  return `https://waze.com/ul?ll=${encodeURIComponent(destinationParam(coords))}&navigate=yes`;
+}

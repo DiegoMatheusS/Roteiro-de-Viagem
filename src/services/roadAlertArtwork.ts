@@ -1,8 +1,8 @@
 import type {RoadAlertType} from '../types/roadAlerts';
 
-// The supplied transparent sheet is stored unchanged. SVG viewBoxes isolate
+// The supplied transparent sheet is stored pixel-for-pixel (lossless WebP, half the PNG size). SVG viewBoxes isolate
 // each drawing; polygon clips exclude adjacent artwork without repainting it.
-export const ROAD_ALERT_ART_URL='/icons/road-alerts.png';
+export const ROAD_ALERT_ART_URL='/icons/road-alerts.webp';
 export const ROAD_ALERT_ARTWORK:Record<Exclude<RoadAlertType,'pothole'>,{viewBox:string;clip?:string}>={
   accident:{viewBox:'12 248 310 258'},
   broken_vehicle:{viewBox:'330 200 283 308'},

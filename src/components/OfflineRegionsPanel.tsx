@@ -78,7 +78,7 @@ export function OfflineRegionsPanel(){
         <h3 className="text-sm font-semibold text-slate-900">Mapas por região</h3>
         <p className="text-xs text-slate-600 mt-1">
           Armazene pacotes locais fornecidos com licença para uso offline. Ainda não é possível
-          baixar regiões diretamente pelo Rolê. Pacotes completos podem ser visualizados no MapLibre.
+          baixar regiões diretamente pelo RUAVO. Pacotes completos podem ser visualizados no MapLibre.
           Para recálculo offline, também é preciso importar uma rede viária licenciada da mesma região.
         </p>
       </div>

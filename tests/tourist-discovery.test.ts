@@ -65,6 +65,9 @@ test('verified type has its icon; legacy generic names get the correct glyph wit
   assert.match(icon,/park: '<path/);
   assert.match(icon,/theatre: '<path/);
   assert.match(icon,/other: '<rect/);
+  // Every tourist category has its own map pictogram (lakes used to fall back to the generic star).
+  for(const kind of ['waterfall','lake','viewpoint','park','square','museum','theatre','scenic_road','landmark','historic','beach','trail','nature_reserve','attraction'])
+    assert.match(icon,new RegExp(`\\b${kind}: '<`),kind);
   assert.match(vector,/mapPlaceIcon\(iconKind,entry\.name\)/);
   assert.match(raster,/mapPlaceIcon\(category,entry\.name\)/);
 });

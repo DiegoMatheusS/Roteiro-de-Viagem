@@ -6,14 +6,15 @@ interface AccountState { state:TravelerSnapshot|null; revision:number; updatedAt
 export type SyncState='loading'|'synced'|'pending'|'offline'|'error'|'conflict'|'guest';
 type Notify=(state:SyncState,message?:string,conflicts?:StateConflict[])=>void;
 let account:FuelUser|null=null, generation=0, revision=0, base:TravelerSnapshot|null=null;
-let initialized=false, blocked=false, inFlight=false, failures=0;
+let initialized=false, blocked=false, inFlight=false, connecting=false, failures=0;
+const EARLY_OPEN_MS=2500;
 let notify:Notify|null=null, timer:ReturnType<typeof setTimeout>|null=null, poll:ReturnType<typeof setInterval>|null=null;
 const key=(id:string,suffix:string)=>`rdv_cloud_v1_${id}_${suffix}`;
 const dirty=()=>!!account&&localStorage.getItem(key(account.id,'dirty'))==='true';
 const status=(state:SyncState,message?:string,conflicts?:StateConflict[])=>notify?.(state,message,conflicts);
 const changed=()=>window.dispatchEvent(new Event('rdv:remote-state'));
 const backup=()=>{if(account)localStorage.setItem(key(account.id,'conflict_backup'),JSON.stringify(storageService.getSnapshot(account.displayName)));};
-function stop(){generation++;if(timer)clearTimeout(timer);if(poll)clearInterval(poll);timer=null;poll=null;account=null;initialized=false;blocked=false;inFlight=false;revision=0;base=null;failures=0;storageService.setChangeListener(null);window.removeEventListener('online',resume);document.removeEventListener('visibilitychange',resume);}
+function stop(){generation++;if(timer)clearTimeout(timer);if(poll)clearInterval(poll);timer=null;poll=null;account=null;initialized=false;blocked=false;inFlight=false;connecting=false;revision=0;base=null;failures=0;storageService.setChangeListener(null);window.removeEventListener('online',resume);document.removeEventListener('visibilitychange',resume);}
 function schedule(delay=850){if(!account||blocked)return;if(timer)clearTimeout(timer);timer=setTimeout(()=>{timer=null;void cloudState.retry();},delay);}
 function watch(){storageService.setChangeListener(()=>{if(!account)return;localStorage.setItem(key(account.id,'dirty'),'true');status(blocked?'conflict':initialized?'pending':'offline',blocked?'Há alterações diferentes no mesmo registro. Escolha quais manter.':undefined);schedule();});}
 function setBase(remote:AccountState){if(!account)return;revision=remote.revision;base=remote.state||emptyTravelerSnapshot(account.id,account.displayName);localStorage.setItem(key(account.id,'revision'),String(revision));localStorage.setItem(key(account.id,'base'),JSON.stringify(base));initialized=true;}
@@ -73,18 +74,28 @@ export const cloudState={
     if(!user){status('guest');return;}
     account=user;const token=generation;status('loading');
     try{base=JSON.parse(localStorage.getItem(key(user.id,'base'))||'null');}catch{base=null;}
+    // A known account opens with this device's copy when the server is slow, and
+    // merges the server state when it arrives. First sign-in still waits for it.
+    const known=!!base||Number(localStorage.getItem(key(user.id,'revision')))>0;
+    let openedEarly=false;
+    const early=known?setTimeout(()=>{
+      if(token!==generation||initialized)return;
+      openedEarly=true;watch();status('offline','Conectando à sua conta. Alterações ficam neste aparelho e serão sincronizadas em seguida.');
+    },EARLY_OPEN_MS):null;
+    connecting=true;
     try{
       const remote=await fuelApi<AccountState>('/me/state');if(token!==generation)return;
       if(dirty()){if(reconcile(remote))schedule();}
-      else{setBase(remote);storageService.replaceSnapshot(base!);status('synced');}
+      else{setBase(remote);storageService.replaceSnapshot(base!);if(openedEarly)changed();status('synced');}
       watch();background();
     }catch{
       if(token!==generation)return;
-      // A known account can keep using its cache; first sign-in still needs a server read.
-      const known=!!base||Number(localStorage.getItem(key(user.id,'revision')))>0;
       if(known){watch();status('offline','Sem conexão. Alterações ficam neste aparelho e serão sincronizadas quando a conexão voltar.');}
       else status('error','Não foi possível carregar os dados da conta. Confira a conexão e tente novamente.');
       background();schedule(Math.min(60000,5000*2**failures++));
+    }finally{
+      if(early)clearTimeout(early);
+      if(token===generation)connecting=false;
     }
   },
   async resolveConflict(preference:'server'|'device'){
@@ -95,6 +106,6 @@ export const cloudState={
     finally{if(token===generation)inFlight=false;}
     if(token===generation&&!blocked)await flush();
   },
-  async retry(){if(!account||blocked||inFlight)return;if(!initialized){const current=account,onStatus=notify;if(onStatus)await this.connect(current,onStatus);return;}if(dirty())await flush();else await pull();},
+  async retry(){if(!account||blocked||inFlight)return;if(!initialized){if(connecting)return;const current=account,onStatus=notify;if(onStatus)await this.connect(current,onStatus);return;}if(dirty())await flush();else await pull();},
   async syncNow(){await this.retry();}
 };
