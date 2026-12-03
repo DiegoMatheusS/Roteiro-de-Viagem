@@ -9,7 +9,8 @@ export function addressDto(row:any):LocationSelection {
   try{addressParts=JSON.parse(row.parts_json||'{}');}catch{/* Legacy rows keep their original label. */}
   if(!Object.keys(addressParts).length)addressParts=parseAddressParts(row.address||'');
   return {id:row.id,name:row.name,address:row.address,coords:[row.lat,row.lng],sourceUrl:row.source_url,
-    category:row.category,addressParts};
+    category:row.category,addressParts,
+    ...(Number.isFinite(row.arrival_lat)&&Number.isFinite(row.arrival_lng)?{routeCoords:[row.arrival_lat,row.arrival_lng] as [number,number]}:{})};
 }
 function hydrateAddressParts(db:FuelDatabase,rows:any[]):void{
   const update=db.prepare(`UPDATE address_index SET street=?,house_number=?,postcode=?,parts_json=?,search_text=? WHERE id=? AND address=?`);
@@ -99,7 +100,8 @@ export function publicAddressMatches(db:FuelDatabase,query:string):LocationSelec
   if(!tokens.length)return [];
   const aliases:Record<string,string[]>={rua:['rua','r'],avenida:['avenida','av','avda'],rodovia:['rodovia','rod'],estrada:['estrada','estr'],praca:['praca','pca']};
   const expression=tokens.map(token=>aliases[token]?`(${aliases[token].map(word=>`"${word}"`).join(' OR ')})`:`"${token}"${/^\d+$/.test(token)?'':'*'}`).join(' AND ');
-  const rows=db.prepare(`SELECT a.* FROM address_search JOIN address_index a ON a.rowid=address_search.rowid
+  const rows=db.prepare(`SELECT a.*,p.arrival_lat,p.arrival_lng FROM address_search JOIN address_index a ON a.rowid=address_search.rowid
+    LEFT JOIN stations p ON p.id=a.id AND a.source_kind='place'
     WHERE address_search MATCH ? AND NOT EXISTS(SELECT 1 FROM stations s WHERE s.id=a.id AND s.active=0)
     ORDER BY rank LIMIT 100`).all(expression) as any[];
   hydrateAddressParts(db,rows);return rows.map(addressDto);

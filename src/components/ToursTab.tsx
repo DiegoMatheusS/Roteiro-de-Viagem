@@ -1,4 +1,5 @@
 import {useEffect,useMemo,useRef,useState,type CSSProperties,type PointerEvent} from 'react';
+import {routeCoordinates} from '../services/routeTarget';
 import {Bookmark,ChevronRight,ChevronUp,Compass,Droplets,Flag,Landmark,LocateFixed,MapPin,Mic,Route,Search,Trees,Waves,X,Luggage} from 'lucide-react';
 import type {TripPlan,Vehicle} from '../types';
 import type {ExploreArea,ExploreFilter,ExplorePlace} from '../types/explore';
@@ -99,7 +100,7 @@ export function ToursTab({currentVehicle,onStartTrip,onSaveTrip,savedTripIds}:To
   const regionLabel=touristOrigin&&isSaoPauloArea(touristOrigin)?'São Paulo, SP':touristOrigin?'Localização atual':'';
   const nearest=touristOrigin&&featured?Math.round(exploreDistanceKm(touristOrigin,featured.coords)):null;
 
-  const loadRoute=async(place:Pick<ExplorePlace,'id'|'name'|'coords'|'tourismPurpose'>,saveOnly=false,startNow=false)=>{
+  const loadRoute=async(place:Pick<ExplorePlace,'id'|'name'|'coords'|'tourismPurpose'|'routeCoords'>,saveOnly=false,startNow=false)=>{
     if(!origin){
       setError('Ative o GPS para calcular uma rota real a partir da sua localização.');
       setCollapsed(false);
@@ -111,11 +112,11 @@ export function ToursTab({currentVehicle,onStartTrip,onSaveTrip,savedTripIds}:To
     setBusyId(place.id);setError('');
     try{
       const vacation=place.tourismPurpose==='vacation';
-      const options=await fetchRouteChoices(origin,place.coords,controller.signal,vacation?'fast':'tourist');
+      const options=await fetchRouteChoices(origin,routeCoordinates(place)!,controller.signal,vacation?'fast':'tourist');
       if(controller.signal.aborted)return;
       if(!options.length)throw new Error('Nenhuma rota rodoviária encontrada para este destino.');
       const verified={...choiceToTrip(options[0],currentVehicle||GUEST_NAVIGATION_VEHICLE,origin,{
-        name:place.name,coords:place.coords
+        name:place.name,coords:routeCoordinates(place)!
       }), tourismPurpose:place.tourismPurpose};
       if(saveOnly)onSaveTrip(verified);
       else if(startNow&&!vacation)onStartTrip(verified);

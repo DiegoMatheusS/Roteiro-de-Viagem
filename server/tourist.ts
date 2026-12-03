@@ -31,6 +31,9 @@ const adminTouristKinds: Record<string, { category: RouteStop['category']; inter
   museum: { category: 'museu', interest: 'museus' },
   theatre: { category: 'monumento', interest: 'historico' },
   scenic_road: { category: 'mirante', interest: 'panoramico' },
+  tourist_street: { category: 'monumento', interest: 'historico' },
+  bridge: { category: 'monumento', interest: 'panoramico' },
+  church: { category: 'monumento', interest: 'historico' },
   landmark: { category: 'monumento', interest: 'historico' },
   historic: { category: 'monumento', interest: 'historico' },
   attraction: { category: 'monumento', interest: 'historico' }

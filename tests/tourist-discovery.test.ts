@@ -28,7 +28,7 @@ test('Home nearby and Explore catalog share stable GPS anchor; routes use live G
   assert.match(explore,/useTouristDiscoveryAnchor\(origin\)/);
   assert.match(explore,/mergeExplorePlaces\(\[\.\.\.classified,\.\.\.places\],touristOrigin\)/);
   assert.match(explore,/filterExplorePlaces\(allPlaces,filter,query,touristOrigin,area\)/);
-  assert.match(explore,/fetchRouteChoices\(origin,place\.coords/);
+  assert.match(explore,/fetchRouteChoices\(origin,routeCoordinates\(place\)/);
   const circuit=readFileSync(new URL('../src/components/CreateTouristCircuitScreen.tsx',import.meta.url),'utf8');
   assert.doesNotMatch(circuit,/nearbySuggestions\.length\?'Pontos próximos/);
   assert.match(circuit,/Pontos próximos para sua viagem\s*</);
@@ -51,7 +51,9 @@ test('verified type has its icon; legacy generic names get the correct glyph wit
   assert.equal(placeIconKind('other','Praça da República'),'square');
   assert.equal(placeIconKind('park','Praça dos Três Poderes'),'square');
   assert.equal(placeIconKind('other','Museu da Língua Portuguesa'),'museum');
-  assert.equal(placeIconKind('attraction','Ponte Estaiada'),'landmark');
+  assert.equal(placeIconKind('attraction','Ponte Estaiada'),'bridge');
+  assert.equal(placeIconKind('other','Igreja Matriz de São Benedito'),'church');
+  assert.equal(placeIconKind('attraction','Monumento às Bandeiras'),'landmark');
   assert.equal(placeIconKind('other','Shopping Center Norte'),'shopping');
   assert.equal(placeIconKind('other','Local de nome indefinido'),'other');
   assert.equal(placeIconKind('park','Teatro dentro do parque'),'park',
@@ -66,7 +68,7 @@ test('verified type has its icon; legacy generic names get the correct glyph wit
   assert.match(icon,/theatre: '<path/);
   assert.match(icon,/other: '<rect/);
   // Every tourist category has its own map pictogram (lakes used to fall back to the generic star).
-  for(const kind of ['waterfall','lake','viewpoint','park','square','museum','theatre','scenic_road','landmark','historic','beach','trail','nature_reserve','attraction'])
+  for(const kind of ['waterfall','lake','viewpoint','park','square','museum','theatre','scenic_road','tourist_street','bridge','church','landmark','historic','beach','trail','nature_reserve','attraction'])
     assert.match(icon,new RegExp(`\\b${kind}: '<`),kind);
   assert.match(vector,/mapPlaceIcon\(iconKind,entry\.name\)/);
   assert.match(raster,/mapPlaceIcon\(category,entry\.name\)/);

@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import {placeRouteCoordinates} from '../services/routeTarget';
 import { Bookmark, ChevronRight, Clock3, Compass, LocateFixed, MapPin, Navigation, Plus, Search, X, Route, Users } from 'lucide-react';
 import type { Vehicle, TripPlan } from '../types';
 import type { Place } from '../types/admin';
@@ -350,7 +351,7 @@ export function NavigationHome(props: NavigationHomeProps) {
     try {
       const originCoords = await gpsCoordinates();
       const draft = createRoadDraft({originName:savedOriginName.current,originCoords,
-        destinationName:place.name,destinationCoords:[place.lat,place.lng],
+        destinationName:place.name,destinationCoords:placeRouteCoordinates(place),
         vehicle:navigationVehicle,circular:false,limits:{mode:'destination'}});
       const trip = await prepareRoadPreview(draft, navigationVehicle);
       setPreview(trip);

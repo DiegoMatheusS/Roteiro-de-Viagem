@@ -20,7 +20,10 @@ export function placeIconKind(kind:Place['kind'],name=''):Place['kind']{
   if(/^trilha(?:\s|$)/.test(label))return 'trail';
   if(/^(reserva natural|reserva ecologica)(?:\s|$)/.test(label))return 'nature_reserve';
   if(/^(estrada cenica|estrada turistica)(?:\s|$)/.test(label))return 'scenic_road';
-  if(/^(ponte estaiada|monumento)(?:\s|$)/.test(label))return 'landmark';
+  if(/^(rua|avenida|calcadao|ladeira) turistica(?:\s|$)/.test(label))return 'tourist_street';
+  if(/^ponte(?:\s|$)/.test(label))return 'bridge';
+  if(/^(igreja|catedral|basilica|santuario|capela|matriz)(?:\s|$)/.test(label))return 'church';
+  if(/^monumento(?:\s|$)/.test(label))return 'landmark';
   if(/^shopping(?:\s|$)/.test(label))return 'shopping';
   if(/^hotel(?:\s|$)/.test(label))return 'hotel';
   if(/^(pousada|hospedaria)(?:\s|$)/.test(label))return 'inn';

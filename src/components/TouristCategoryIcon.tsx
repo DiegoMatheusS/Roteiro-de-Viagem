@@ -1,4 +1,4 @@
-import {BedDouble,Building2,Coffee,Drama,Droplets,FerrisWheel,Flag,Footprints,
+import {BedDouble,Building2,Church,Coffee,Signpost,Spline,Drama,Droplets,FerrisWheel,Flag,Footprints,
   Landmark,MapPin,Mountain,Route,ShoppingBag,Trees,UtensilsCrossed,Waves,Shield} from 'lucide-react';
 import type {Place} from '../types/admin';
 import {placeIconKind} from '../services/placeIconKind';
@@ -16,6 +16,9 @@ export function TouristCategoryIcon({kind,name='',size=23}:{kind:string;name?:st
     iconKind==='viewpoint'?Mountain:
     iconKind==='trail'?Footprints:
     iconKind==='scenic_road'?Route:
+    iconKind==='tourist_street'?Signpost:
+    iconKind==='bridge'?Spline:
+    iconKind==='church'?Church:
     iconKind==='hotel'||iconKind==='inn'?BedDouble:
     iconKind==='restaurant'?UtensilsCrossed:
     iconKind==='cafe'?Coffee:

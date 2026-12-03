@@ -20,7 +20,7 @@ export function poiDensity(zoom:number,width:number,height:number,mode:MapIconDe
   return {size,gap,limit:Math.max(0,Math.min(cap,Math.floor(area/(gap*gap*2))))};
 }
 const importance:Record<string,number>={
-  landmark:90,historic:90,nature_reserve:90,scenic_road:90,waterfall:85,viewpoint:85,
+  landmark:90,historic:90,bridge:90,church:85,tourist_street:85,nature_reserve:90,scenic_road:90,waterfall:85,viewpoint:85,
   museum:80,park:75,beach:75,lake:70,theatre:65,trail:65,attraction:60,
   toll:45,fuel:35,square:35,shopping:30,other:25,restaurant:25,cafe:25,hotel:25,inn:25,supermarket:25
 };

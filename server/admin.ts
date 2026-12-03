@@ -10,6 +10,7 @@ import { PLACE_KINDS, TOURIST_PLACE_KINDS, TOURISM_PURPOSES, isTouristPlace, typ
 import { isLodgingKind, type LodgingRate } from '../src/types/lodgingRates';
 import { municipalityByCode } from './municipalities';
 import { REGION_RADIUS_KM, registerRegionalPlaces } from './regionalPlaces';
+import { importTravelSupport, touristExtras, travelSupportRows } from './travelSupport';
 
 const pageArgs = (req: Request) => {
   const page = Number(req.query.page || 1);
@@ -30,7 +31,9 @@ const websiteUrl = (value: unknown) => {
 };
 const placeDto = (row: any): Place => ({ id: row.id, name: row.name, kind: row.kind, lat: row.lat, lng: row.lng, address: row.address,
   sourceUrl: row.source_url, description: row.description, website: row.website, phone: row.phone, active: Boolean(row.active), managed:Boolean(row.managed), openingHours: row.opening_hours || undefined,
-  tourismPurpose: row.tourism_purpose || undefined });
+  tourismPurpose: row.tourism_purpose || undefined,
+  ...(Number.isFinite(row.arrival_lat) && Number.isFinite(row.arrival_lng) ? { arrivalLat: row.arrival_lat, arrivalLng: row.arrival_lng } : {}),
+  ...(Number(row.support_radius_km) > 0 ? { supportRadiusKm: Number(row.support_radius_km) } : {}) });
 const purposeId = (value: unknown) => {
   if (value === undefined || value === '') return '';
   const purpose = TOURISM_PURPOSES.find(option => option.id === value);
@@ -109,11 +112,7 @@ export function registerAdminRoutes(app: Express, options: { db: FuelDatabase; m
   });
   app.get('/api/places/:id', (req, res) => res.json(placeDto(activePlace(req.params.id))));
   app.get('/api/places/:id/travel-support', (req, res) => {
-    const destination = activePlace(req.params.id);
-    const center: [number, number] = [destination.lat, destination.lng];
-    const items = (['hotel', 'inn', 'fuel'] as const).flatMap(kind => nearbyPlaceRows(db, [center], 8, { kind })
-      .sort((a, b) => distanceBetweenKm(center, [a.lat, a.lng]) - distanceBetweenKm(center, [b.lat, b.lng]))
-      .slice(0, 2).map(placeDto));
+    const items = travelSupportRows(db, activePlace(req.params.id)).map(placeDto);
     res.json({ items });
   });
   app.get('/api/places/:id/nightly-rate', (req, res) => {
@@ -245,9 +244,10 @@ export function registerAdminRoutes(app: Express, options: { db: FuelDatabase; m
     const existing = db.prepare('SELECT id FROM stations WHERE id=?').get(place.id);
     if (existing) throw new ApiError('Este estabelecimento já está cadastrado. Use a busca para editar ou reativar.', 409);
     const purpose = placePurpose(place.kind, req.body.tourismPurpose);
+    const extras = touristExtras(req.body, place.kind, [place.lat, place.lng]);
     transaction(() => {
-      db.prepare(`INSERT INTO stations(id,name,lat,lng,address,source_url,opening_hours,map_updated_at,kind,active,managed,description,website,phone,tourism_purpose)
-        VALUES(?,?,?,?,?,?,?,?,?,1,1,?,?,?,?)`).run(place.id, place.name, place.lat, place.lng, place.address, place.sourceUrl, place.openingHours || null, now(), place.kind, place.description, place.website, place.phone, purpose);
+      db.prepare(`INSERT INTO stations(id,name,lat,lng,address,source_url,opening_hours,map_updated_at,kind,active,managed,description,website,phone,tourism_purpose,arrival_lat,arrival_lng,support_radius_km)
+        VALUES(?,?,?,?,?,?,?,?,?,1,1,?,?,?,?,?,?,?)`).run(place.id, place.name, place.lat, place.lng, place.address, place.sourceUrl, place.openingHours || null, now(), place.kind, place.description, place.website, place.phone, purpose, extras.arrivalLat, extras.arrivalLng, extras.supportRadiusKm);
       syncToll(place);
       audit(user(res).id, 'places', place.id, 'create');
     });
@@ -263,13 +263,14 @@ export function registerAdminRoutes(app: Express, options: { db: FuelDatabase; m
     const [[lat, lng]] = validate(() => validateCoordinates([[req.body.lat === undefined ? previous.lat : req.body.lat, req.body.lng === undefined ? previous.lng : req.body.lng]]));
     const sourceUrl = previous.id.startsWith('admin:') ? `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lng}#map=17/${lat}/${lng}` : previous.source_url;
     if (typeof req.body.active !== 'boolean') throw new ApiError('Confirme se o cadastro está ativo.');
+    const extras = touristExtras(req.body, kind, [lat, lng], previous);
     if (req.body.active && (kind !== previous.kind || !previous.active)) {
       const duplicate = nearbyPlaceRows(db, [[lat, lng]], 0.03).some(row => row.id !== previous.id && row.kind === kind && row.name.toLocaleLowerCase('pt-BR') === name.toLocaleLowerCase('pt-BR'));
       if (duplicate) throw new ApiError('Já existe um cadastro ativo desse local nesta categoria. Use o cadastro existente.', 409);
     }
     transaction(() => {
-      db.prepare('UPDATE stations SET name=?,address=?,description=?,website=?,phone=?,opening_hours=?,hours_verified_at=?,active=?,lat=?,lng=?,source_url=?,kind=?,tourism_purpose=?,managed=1 WHERE id=?')
-        .run(name, address, description, website, phone, hours || null, req.body.hoursVerified === true && hours ? now() : previous.opening_hours === hours ? previous.hours_verified_at : null, Number(req.body.active), lat, lng, sourceUrl, kind, purpose, req.params.id);
+      db.prepare('UPDATE stations SET name=?,address=?,description=?,website=?,phone=?,opening_hours=?,hours_verified_at=?,active=?,lat=?,lng=?,source_url=?,kind=?,tourism_purpose=?,arrival_lat=?,arrival_lng=?,support_radius_km=?,managed=1 WHERE id=?')
+        .run(name, address, description, website, phone, hours || null, req.body.hoursVerified === true && hours ? now() : previous.opening_hours === hours ? previous.hours_verified_at : null, Number(req.body.active), lat, lng, sourceUrl, kind, purpose, extras.arrivalLat, extras.arrivalLng, extras.supportRadiusKm, req.params.id);
       syncToll(placeDto(db.prepare('SELECT * FROM stations WHERE id=?').get(req.params.id)));
       audit(user(res).id, 'places', req.params.id, 'update', JSON.stringify({ before: { name: previous.name, kind: previous.kind, active: previous.active }, after: { name, kind, active: req.body.active } }));
     });
@@ -281,6 +282,14 @@ export function registerAdminRoutes(app: Express, options: { db: FuelDatabase; m
     transaction(() => { db.prepare('UPDATE stations SET active=0,managed=1 WHERE id=?').run(req.params.id); audit(user(res).id, 'places', req.params.id, 'delete'); });
     res.json({ ok: true });
   });
+  app.post('/api/admin/places/:id/support-import', asyncRoute(async (req, res) => {
+    const destination = activePlace(req.params.id);
+    if (!isTouristPlace(destination.kind)) throw new ApiError('Busque hospedagem e postos somente para pontos turísticos.');
+    limit(`support-import:${user(res).id}`, 4, 60000);
+    const result = await importTravelSupport(db, destination, options.mapFetch || fetch);
+    audit(user(res).id, 'places', destination.id, 'support_import', JSON.stringify(result));
+    res.json({ ...result, items: travelSupportRows(db, destination).map(placeDto) });
+  }));
   app.get('/api/admin/places/:id/history', (req, res) => {
     if (!db.prepare('SELECT id FROM stations WHERE id=?').get(req.params.id)) throw new ApiError('Estabelecimento não encontrado.', 404);
     res.json({ items: priceHistory(db, req.params.id) });
