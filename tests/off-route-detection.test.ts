@@ -1,0 +1,150 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import type {DeviceLocation} from '../src/services/locationService';
+import {
+  evaluateOffRoute,initialOffRouteState,eligibleAutomaticReroute,eligibleWaypointReroute,
+  canAutoReroute,pendingRouteWaypoints,requestWaypointReroute,projectOnRoute
+} from '../src/services/autoReroute';
+import {choiceToTrip,type VerifiedRouteChoice} from '../src/services/routeChoices';
+
+// Simulated drive at 1 Hz in a local metric frame (x east, y north) with
+// deterministic GPS noise, through the real off-route decision.
+type P=[number,number];
+const LAT0=-23.55,LON0=-46.63;
+const M_LAT=111195,M_LON=M_LAT*Math.cos(LAT0*Math.PI/180);
+const ll=(x:number,y:number):P=>[LAT0+y/M_LAT,LON0+x/M_LON];
+let seed=11;const rand=()=>{seed=(seed*16807)%2147483647;return seed/2147483647;};
+const noise=(m:number)=>(rand()*2-1)*m;
+const T0=1_760_000_000_000;
+
+interface Sample{x:number;y:number;heading:number}
+/** Runs the samples (one per second) and returns the second of the first trigger. */
+function drive(route:P[],samples:Sample[],opts:{noiseM?:number;accuracy?:number}={}):number|null{
+  let state=initialOffRouteState();
+  for(let s=0;s<samples.length;s++){
+    const {x,y,heading}=samples[s];
+    const fix:DeviceLocation={coords:ll(x+noise(opts.noiseM??6),y+noise(opts.noiseM??6)),
+      accuracyMeters:opts.accuracy??10,speedMetersPerSecond:8,
+      headingDegrees:(heading+noise(8)+360)%360,timestamp:T0+s*1000};
+    const out=evaluateOffRoute(state,fix,route,fix.timestamp);
+    state=out.state;
+    if(out.trigger)return s;
+  }
+  return null;
+}
+// Route: 600 m east along y=0.
+const eastRoute:P[]=[ll(0,0),ll(200,0),ll(400,0),ll(600,0)];
+
+test('vira numa rua fora do trajeto: recalcula em poucos segundos',()=>{
+  // 8 m/s east, turns north at x=240 (t=30 s) onto a street not on the route.
+  const samples:Sample[]=[];
+  for(let s=0;s<70;s++){
+    const d=s*8;
+    samples.push(d<=240?{x:d,y:0,heading:90}:{x:240,y:d-240,heading:0});
+  }
+  const hit=drive(eastRoute,samples);
+  assert.ok(hit!==null,'precisa detectar o desvio');
+  const afterTurn=hit!-30;
+  assert.ok(afterTurn<=9,`detectou ${afterTurn}s após a curva (máx. 9 s)`);
+});
+
+test('sem rumo do GPS ainda recalcula pela distância',()=>{
+  let state=initialOffRouteState();let hit:number|null=null;
+  for(let s=0;s<70&&hit===null;s++){
+    const d=s*8;const [x,y]=d<=240?[d,0]:[240,d-240];
+    const fix:DeviceLocation={coords:ll(x,y),accuracyMeters:10,speedMetersPerSecond:8,
+      headingDegrees:null,timestamp:T0+s*1000};
+    const out=evaluateOffRoute(state,fix,eastRoute,fix.timestamp);state=out.state;
+    if(out.trigger)hit=s;
+  }
+  assert.ok(hit!==null&&hit-30<=20,`detectou ${hit===null?'nunca':hit-30+'s'} após a curva`);
+});
+
+test('curva de 90° do próprio trajeto com GPS ruidoso não recalcula',()=>{
+  // Route east 300 m then north 300 m; the car follows it, heading turns early.
+  const route:P[]=[ll(0,0),ll(300,0),ll(300,300)];
+  for(let run=0;run<20;run++){
+    const samples:Sample[]=[];
+    for(let s=0;s<75;s++){
+      const d=s*8;
+      // Heading swings to north 15 m before the corner (cutting the curve).
+      samples.push(d<=300?{x:d,y:0,heading:d>285?0:90}:{x:300,y:d-300,heading:0});
+    }
+    assert.equal(drive(route,samples,{noiseM:12,accuracy:15}),null,`execução ${run}`);
+  }
+});
+
+test('rua paralela a 50 m (mesmo sentido) não dispara recálculo falso',()=>{
+  const samples:Sample[]=[];
+  for(let s=0;s<60;s++)samples.push({x:s*8,y:50,heading:90});
+  assert.equal(drive(eastRoute,samples,{noiseM:8,accuracy:12}),null);
+});
+
+test('GPS impreciso (35 m) não usa o atalho por rumo',()=>{
+  const samples:Sample[]=[];
+  for(let s=0;s<10;s++)samples.push({x:100,y:50+s*2,heading:0});
+  assert.equal(drive(eastRoute,samples,{noiseM:0,accuracy:35}),null);
+});
+
+const choice=(extra:Partial<VerifiedRouteChoice>):VerifiedRouteChoice=>({
+  id:'c1',kind:'fast',distanceKm:1.2,durationMinutes:4,routePath:[ll(0,0),ll(300,0),ll(600,0)],
+  routeSteps:[{coords:ll(0,0),distanceFromStartKm:0,type:'depart'} as never],...extra
+} as VerifiedRouteChoice);
+const vehicle={id:'v',consumption:{userConfigured:10,referenceAverage:10}} as never;
+
+test('rota turística (padrão da busca) agora pode ser recalculada',()=>{
+  const tourist=choiceToTrip(choice({kind:'tourist',scenicStop:{name:'Praça',coords:ll(300,0)}}),
+    vehicle,ll(0,0),{name:'Destino',coords:ll(600,0)});
+  assert.equal(eligibleAutomaticReroute(tourist),false,'roteiro sem paradas verificáveis');
+  assert.equal(eligibleWaypointReroute(tourist),true);
+  assert.equal(canAutoReroute(tourist),true);
+  const fast=choiceToTrip(choice({}),vehicle,ll(0,0),{name:'Destino',coords:ll(600,0)});
+  assert.equal(eligibleAutomaticReroute(fast),true);
+  assert.equal(eligibleWaypointReroute(fast),false,'rota rápida continua no caminho original');
+});
+
+test('pontos de passagem: mantém o que está à frente e descarta o já passado',()=>{
+  const trip=choiceToTrip(choice({kind:'tourist',scenicStop:{name:'Praça',coords:ll(300,0)}}),
+    vehicle,ll(0,0),{name:'Destino',coords:ll(600,0)});
+  const path=trip.routePath;
+  assert.deepEqual(pendingRouteWaypoints(trip,path,100,ll(100,60)),[ll(300,0)]);
+  assert.deepEqual(pendingRouteWaypoints(trip,path,400,ll(400,60)),[]);
+  assert.deepEqual(pendingRouteWaypoints(trip,path,null,ll(300,40)),[],'chegou perto do ponto');
+});
+
+test('projeção em circuito de ida e volta prefere a passagem à frente',()=>{
+  const loop:P[]=[ll(0,0),ll(500,0),ll(500,20),ll(0,20)];
+  const p=projectOnRoute(ll(250,8),loop,600)!;
+  assert.ok(p.alongMeters>520,`along=${p.alongMeters}`);
+  assert.ok(projectOnRoute(ll(250,8),loop,0)!.alongMeters<500);
+});
+
+test('recálculo da rota turística pede /routes/adjust pela posição atual e pela praça',async()=>{
+  const trip=choiceToTrip(choice({kind:'tourist',scenicStop:{name:'Praça',coords:ll(300,0)}}),
+    vehicle,ll(0,0),{name:'Destino',coords:ll(600,0)});
+  const origin=ll(150,80);
+  const calls:{url:string;body:any}[]=[];
+  const original=globalThis.fetch;
+  globalThis.fetch=async(input,init)=>{
+    const body=JSON.parse(String(init?.body));calls.push({url:String(input),body});
+    return new Response(JSON.stringify({
+      routePath:[origin,ll(150,0),ll(300,0),ll(600,0)],
+      routeSteps:[{coords:origin,distanceFromStartKm:0,type:'depart'}],
+      distanceKm:.7,drivingMinutes:3,routingSource:'OSRM',stale:false
+    }),{status:200,headers:{'Content-Type':'application/json'}});
+  };
+  try{
+    const next=await requestWaypointReroute(trip,origin,[ll(300,0)],4.2);
+    assert.match(calls[0].url,/\/routes\/adjust$/);
+    assert.deepEqual(calls[0].body.waypoints,[origin,ll(300,0),ll(600,0)]);
+    assert.deepEqual(next.remainingWaypoints,[ll(300,0)]);
+    assert.equal(next.trackedAtKm,4.2);
+    // A route that skips the scenic point is rejected (original kept).
+    globalThis.fetch=async()=>new Response(JSON.stringify({
+      routePath:[origin,ll(150,400),ll(600,0)],
+      routeSteps:[{coords:origin,distanceFromStartKm:0,type:'depart'}],
+      distanceKm:.9,drivingMinutes:3,routingSource:'OSRM'
+    }),{status:200,headers:{'Content-Type':'application/json'}});
+    await assert.rejects(requestWaypointReroute(trip,origin,[ll(300,0)],4.2));
+  }finally{globalThis.fetch=original;}
+});

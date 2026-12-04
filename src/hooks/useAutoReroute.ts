@@ -6,13 +6,16 @@ import {
   eligibleAutomaticReroute,evaluateOffRoute,initialOffRouteState,
   requestAutomaticReroute,confirmStopArrival,initialStopArrivalState,
   routeNeedsRefreshAfterStop,isReliableStopRefreshFix,canApplyRerouteFromLatestGps,REROUTE_COOLDOWN_MS,
+  eligibleWaypointReroute,pendingRouteWaypoints,requestWaypointReroute,
   type ReroutedNavigation
 } from '../services/autoReroute';
 
 export type AutoRerouteNotice='idle'|'recalculating'|'updated'|'unavailable';
 
 /** GPS monitoring remains local. A road-network request starts only after
- * several reliable fixes confirm real motion away from a direct OSRM route. */
+ * reliable fixes confirm real motion away from the route. Verified itineraries
+ * keep their stops; scenic routes, tourist circuits and map-adjusted routes are
+ * recalculated through their pass-through points still ahead. */
 export function useAutoReroute(options:{
   trip:TripPlan;position:DeviceLocation|null;trackedDistanceKm:number;
   roadClosures?: RoadClosure[]; blockedByClosure?: boolean;
@@ -32,7 +35,7 @@ export function useAutoReroute(options:{
   const routeKey=`${options.trip.id}:${options.trip.navigationReroute?.updatedAt||'original'}`;
   useEffect(()=>{
     const oldTrip=lastRouteKey.current.split(':')[0];
-    // Preserve the 60-second throttle when a request replaces the route.
+    // Preserve the request throttle when a request replaces the route.
     const lastAttemptAt=oldTrip===options.trip.id?state.current.lastAttemptAt:0;
     state.current={...initialOffRouteState(),lastAttemptAt};
     stopArrival.current=initialStopArrivalState();
@@ -42,7 +45,7 @@ export function useAutoReroute(options:{
   useEffect(()=>{
     if(!options.enabled){
       inflight.current?.abort();inflight.current=null;
-      state.current={...state.current,outsideSince:null,outsideCount:0,firstOutside:null};
+      state.current={...state.current,outsideSince:null,outsideCount:0,firstOutside:null,crossingSince:null,crossingCount:0};
       stopArrival.current=initialStopArrivalState();
       clearNotice();setNotice('idle');
     }
@@ -53,14 +56,15 @@ export function useAutoReroute(options:{
   },[options.enabled,options.trip.id]);
 
   useEffect(()=>{
-    if(!options.enabled || !eligibleAutomaticReroute(options.trip))return;
+    const itinerary=eligibleAutomaticReroute(options.trip);
+    if(!options.enabled || (!itinerary&&!eligibleWaypointReroute(options.trip)))return;
     const fix=options.position;
     if(!fix){
-      state.current={...state.current,outsideSince:null,outsideCount:0,firstOutside:null};
+      state.current={...state.current,outsideSince:null,outsideCount:0,firstOutside:null,crossingSince:null,crossingCount:0};
       stopArrival.current=initialStopArrivalState();
       return;
     }
-    const arrival=confirmStopArrival(stopArrival.current,options.trip,fix);
+    const arrival=!itinerary?{state:initialStopArrivalState(),visitedId:null}:confirmStopArrival(stopArrival.current,options.trip,fix);
     stopArrival.current=arrival.state;
     if(arrival.visitedId){
       options.onStopVisited(arrival.visitedId);
@@ -70,7 +74,7 @@ export function useAutoReroute(options:{
     if(inflight.current)return;
     const route=options.trip.navigationReroute?.routePath||options.trip.routePath;
     const now=Date.now();
-    const needsStopRefresh=routeNeedsRefreshAfterStop(options.trip);
+    const needsStopRefresh=itinerary&&routeNeedsRefreshAfterStop(options.trip);
     const canRefresh=(needsStopRefresh || options.blockedByClosure)&&isReliableStopRefreshFix(fix,now)&&
       now-state.current.lastAttemptAt>=REROUTE_COOLDOWN_MS;
     const decision=evaluateOffRoute(state.current,fix,route,now);
@@ -80,7 +84,7 @@ export function useAutoReroute(options:{
       // A confirmed stop or a closure ahead can require a new route while
       // the driver remains on the original geometry.
       state.current={...state.current,lastAttemptAt:now,
-        outsideSince:null,outsideCount:0,firstOutside:null};
+        outsideSince:null,outsideCount:0,firstOutside:null,crossingSince:null,crossingCount:0};
     }
     const controller=new AbortController();
     const plannedVisitKey=(options.trip.navigationVisitedStopIds||[]).join('|');
@@ -88,7 +92,12 @@ export function useAutoReroute(options:{
     const plannedRouteVersion=options.trip.navigationReroute?.updatedAt||'original';
     inflight.current=controller;
     clearNotice();setNotice('recalculating');
-    void requestAutomaticReroute(options.trip,fix.coords,options.trackedDistanceKm,controller.signal)
+    const request=itinerary
+      ?requestAutomaticReroute(options.trip,fix.coords,options.trackedDistanceKm,controller.signal)
+      :requestWaypointReroute(options.trip,fix.coords,
+        pendingRouteWaypoints(options.trip,route,state.current.progressMeters??null,fix.coords),
+        options.trackedDistanceKm,controller.signal);
+    void request
       .then(next=>{
         if(controller.signal.aborted || !current.current.enabled ||
           current.current.trip.id!==options.trip.id)return;
