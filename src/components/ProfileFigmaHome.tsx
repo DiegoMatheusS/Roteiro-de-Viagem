@@ -1,6 +1,8 @@
-import {Award,CarFront,ChevronRight,Plus,Settings2,ShieldCheck,X} from 'lucide-react';
+import {Award,CarFront,ChevronRight,MapPinPlus,Plus,Settings2,ShieldCheck,X} from 'lucide-react';
 import type {TravelerProfile,TripPlan,Vehicle} from '../types';
 import {storageService} from '../services/storageService';
+import {useAuth} from '../contexts/AuthContext';
+import {isNativeApp} from '../services/nativeApp';
 import '../role-profile-figma.css';
 
 interface Props {
@@ -32,6 +34,9 @@ export function ProfileFigmaHome({
   const progressKm=Math.max(0,gpsKm-tier.thresholdMin);
   const tierLength=Math.max(1,tier.thresholdMax-tier.thresholdMin);
   const progressDisplay=`${km(progressKm)} / ${km(tierLength)} km`;
+  // Shortcut to the admin card in Configurações, so admins find field registration at a glance.
+  const auth=useAuth();
+  const showAdminShortcut=(isNativeApp()||import.meta.env.DEV)&&(auth.user?.role==='admin'||!!auth.user?.adminPasswordRequired);
 
   return <section className="rdv-profile-figma" aria-label="Perfil e garagem">
     <div className="rdv-profile-scroll">
@@ -101,6 +106,11 @@ export function ProfileFigmaHome({
         </div>}
 
       <div className="rdv-profile-settings-group">
+        {showAdminShortcut&&<button type="button" onClick={onOpenSettings} className="rdv-profile-settings-link">
+          <MapPinPlus size={21} strokeWidth={1.55}/>
+          <span><strong>Cadastrar estabelecimento</strong><small>Administrador · GPS e rua automáticos</small></span>
+          <ChevronRight size={18}/>
+        </button>}
         <button type="button" onClick={onOpenSafety} className="rdv-profile-settings-link">
           <ShieldCheck size={21} strokeWidth={1.55}/>
           <span><strong>Segurança e SOS</strong><small>Contatos e ajuda em emergência</small></span>

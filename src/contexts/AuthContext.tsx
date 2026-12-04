@@ -1,5 +1,5 @@
 import { convoyService } from '../services/convoyService';
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { fuelApi,FuelApiError } from '../services/fuelApi';
 import type { FuelUser } from '../types/fuel';
 import { useModalScrollLock } from '../hooks/useModalScrollLock';
@@ -8,9 +8,17 @@ import {isNativeApp,TravelNative} from '../services/nativeApp';
 
 function readCachedUser():FuelUser|null{
   try{const cached=JSON.parse(localStorage.getItem('rdv_auth_cache_v1')||'null');
-    if(cached?.until>Date.now()&&typeof cached.user?.id==='string'&&typeof cached.user?.displayName==='string')return {...cached.user,role:'user'};}catch{}
+    // Keep a remembered admin role so the in-app admin tools show right away, even before
+    // /auth/me answers on a weak signal. It only drives the UI: the server checks every admin call.
+    if(cached?.until>Date.now()&&typeof cached.user?.id==='string'&&typeof cached.user?.displayName==='string')
+      return {...cached.user,role:cached.user.role==='admin'?'admin':'user'};}catch{}
   return null;
 }
+// Set while a logout still has to reach the server (slow or no signal). The user is signed out
+// on the device at once; the server call finishes in the background and is retried later.
+const LOGOUT_PENDING_KEY='rdv_logout_pending_v1';
+const logoutPending=()=>{try{return localStorage.getItem(LOGOUT_PENDING_KEY)==='1';}catch{return false;}};
+const setLogoutPending=(value:boolean)=>{try{if(value)localStorage.setItem(LOGOUT_PENDING_KEY,'1');else localStorage.removeItem(LOGOUT_PENDING_KEY);}catch{}};
 
 const AuthContext = createContext<{ user: FuelUser | null; loading: boolean; promptLogin: () => void; promptAdminLogin: () => void; logout: () => Promise<void>; clearSession: () => void }>({ user: null, loading: true, promptLogin: () => {}, promptAdminLogin: () => {}, logout: async () => {}, clearSession: () => {} });
 export const useAuth = () => useContext(AuthContext);
@@ -28,16 +36,34 @@ export function AuthProvider({ children, adminOnly = false }: { children: React.
   const [adminSignIn, setAdminSignIn] = useState(false);
   const passwordOnly = adminOnly || adminSignIn;
   const remember=(value:FuelUser|null)=>{if(value)localStorage.setItem('rdv_auth_cache_v1',JSON.stringify({user:value,until:Date.now()+7*86400000}));else localStorage.removeItem('rdv_auth_cache_v1');setUser(value);};
+  // Bumped on logout and login, so a /auth/me answer that left before them cannot bring back the old account.
+  const authGeneration=useRef(0);
+  const serverLogout=useRef<Promise<void>|null>(null);
+  const finishServerLogout=()=>{
+    if(!serverLogout.current&&logoutPending())serverLogout.current=fuelApi('/auth/logout',{method:'POST',body:'{}'})
+      .then(()=>setLogoutPending(false)).finally(()=>{serverLogout.current=null;});
+    return serverLogout.current||Promise.resolve();
+  };
+  // A new sign-in must wait for an earlier logout to reach the server, or its reply could clear the new session cookie.
+  const beforeSignIn=async()=>{await finishServerLogout().catch(()=>{});authGeneration.current++;};
+  const signedIn=(value:FuelUser)=>{setLogoutPending(false);authGeneration.current++;remember(value);};
   useEffect(()=>{
     let disposed=false;
     // Open the app with the session remembered on this device and confirm it with
     // the server in the background. A weak signal must not hold the opening screen.
     // The admin panel always waits for the server, because it depends on the role.
-    if(!adminOnly){
+    if(!adminOnly&&!logoutPending()){
       const cached=readCachedUser();
       if(cached){setUser(cached);setLoading(false);}
     }
-    const load=async()=>{try{const result=await fuelApi<{user:FuelUser|null}>('/auth/me');if(!disposed)remember(result.user);}catch(error){if(disposed)return;// HTTP 429 e outras falhas temporarias nao invalidam a sessao local.
+    const load=async()=>{
+      if(logoutPending()){
+        // The last logout never reached the server: finish it before asking who is signed in.
+        remember(null);
+        try{await finishServerLogout();}catch{if(!disposed)setLoading(false);return;}
+      }
+      const generation=authGeneration.current;
+      try{const result=await fuelApi<{user:FuelUser|null}>('/auth/me');if(!disposed&&generation===authGeneration.current&&!logoutPending())remember(result.user);}catch(error){if(disposed||generation!==authGeneration.current||logoutPending())return;// HTTP 429 e outras falhas temporarias nao invalidam a sessao local.
       if(error instanceof FuelApiError&&error.status<500&&error.status!==429)return;const cached=readCachedUser();if(cached)setUser(current=>current?.id===cached.id?current:cached);}finally{if(!disposed)setLoading(false);}};
     void load();const resume=()=>{if(!document.hidden)void load();};window.addEventListener('online',resume);document.addEventListener('visibilitychange',resume);
     return()=>{disposed=true;window.removeEventListener('online',resume);document.removeEventListener('visibilitychange',resume);};
@@ -48,17 +74,26 @@ export function AuthProvider({ children, adminOnly = false }: { children: React.
     window.addEventListener('rdv:close-overlay',close);
     return()=>window.removeEventListener('rdv:close-overlay',close);
   },[open]);
-  const logout = async () => { await convoyService.stopSharing(); await fuelApi('/auth/logout', { method: 'POST', body: '{}' }); remember(null); };
+  // Sign out on the device at once. Stopping location sharing and telling the server
+  // happen in the background, so a slow connection never leaves the button hanging.
+  const logout = async () => {
+    authGeneration.current++;
+    void convoyService.stopSharing().catch(()=>{});
+    setLogoutPending(true);
+    remember(null);
+    void finishServerLogout().catch(()=>{});
+  };
   const submit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     if (pendingGoogleCredential && !adminOnly) {
       setBusy(true); setError('');
       try {
+        await beforeSignIn();
         const result = await fuelApi<{ user: FuelUser }>('/auth/google', {
           method: 'POST', body: JSON.stringify({ credential: pendingGoogleCredential, password: form.get('password') })
         });
-        remember(result.user); setPendingGoogleCredential(null); setOpen(false);
+        signedIn(result.user); setPendingGoogleCredential(null); setOpen(false);
       } catch (error) { setError((error as Error).message); }
       finally { setBusy(false); }
       return;
@@ -70,8 +105,9 @@ export function AuthProvider({ children, adminOnly = false }: { children: React.
     form.delete('confirmPassword');
     setBusy(true); setError('');
     try {
+      await beforeSignIn();
       const result = await fuelApi<{ user: FuelUser }>(register && !adminOnly ? '/auth/register' : '/auth/login', { method: 'POST', body: JSON.stringify(Object.fromEntries(form)) });
-      remember(result.user); setOpen(false);
+      signedIn(result.user); setOpen(false);
     } catch (error) { setError((error as Error).message); }
     finally { setBusy(false); }
   };
@@ -79,8 +115,9 @@ export function AuthProvider({ children, adminOnly = false }: { children: React.
     if (busy || adminOnly) return;
     setBusy(true); setError('');
     try {
+      await beforeSignIn();
       const result = await fuelApi<{ user: FuelUser }>('/auth/google', { method: 'POST', body: JSON.stringify({ credential }) });
-      remember(result.user); setPendingGoogleCredential(null); setOpen(false);
+      signedIn(result.user); setPendingGoogleCredential(null); setOpen(false);
     } catch (error) {
       if (error instanceof FuelApiError && error.code === 'GOOGLE_LINK_PASSWORD_REQUIRED') {
         setPendingGoogleCredential(credential); setRegister(false);
