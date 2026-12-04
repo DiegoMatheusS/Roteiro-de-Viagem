@@ -75,8 +75,10 @@ export function createApi(options: { db: FuelDatabase; sanitizePhoto:(buffer:Buf
       }
       const token = req.headers.cookie?.split(';').map(c => c.trim()).find(c => c.startsWith('rdv_session='))?.slice(12);
       if (token && /^[a-f0-9]{64}$/.test(token)) {
-        const row = db.prepare(`SELECT u.id,u.display_name,CASE WHEN EXISTS (SELECT 1 FROM google_traveler_sessions gs WHERE gs.token_hash=s.token_hash) THEN 'user' ELSE u.role END AS role FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>? AND u.blocked_at IS NULL AND u.deleted_at IS NULL`).get(createHash('sha256').update(token).digest('hex'), now()) as any;
-        if (row) res.locals.user = { id: row.id, displayName: row.display_name, role: row.role };
+        const row = db.prepare(`SELECT u.id,u.display_name,CASE WHEN EXISTS (SELECT 1 FROM google_traveler_sessions gs WHERE gs.token_hash=s.token_hash) THEN 'user' ELSE u.role END AS role,u.role AS account_role FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>? AND u.blocked_at IS NULL AND u.deleted_at IS NULL`).get(createHash('sha256').update(token).digest('hex'), now()) as any;
+        if (row) res.locals.user = { id: row.id, displayName: row.display_name, role: row.role,
+          // Admin signed in with Google: tell the app to ask for the admin password (no admin rights granted).
+          ...(row.role === 'user' && row.account_role === 'admin' ? { adminPasswordRequired: true } : {}) };
       }
       next();
     } catch (error) { next(error); }
@@ -88,7 +90,8 @@ export function createApi(options: { db: FuelDatabase; sanitizePhoto:(buffer:Buf
     db.prepare('INSERT INTO sessions VALUES(?,?,?)').run(tokenHash, account.id, new Date(Date.now() + 7 * 86400000).toISOString());
     if (travelerOnly) db.prepare('INSERT INTO google_traveler_sessions(token_hash) VALUES(?)').run(tokenHash);
     res.cookie('rdv_session', token, { httpOnly: true, sameSite: 'strict', secure: process.env.NODE_ENV === 'production', path: '/api', maxAge: 7 * 86400000 });
-    return { id: account.id, displayName: account.display_name, role: travelerOnly ? 'user' : account.role };
+    return { id: account.id, displayName: account.display_name, role: travelerOnly ? 'user' : account.role,
+      ...(travelerOnly && account.role === 'admin' ? { adminPasswordRequired: true } : {}) };
   };
   const station = (id: string) => {
     if (!db.prepare("SELECT id FROM stations WHERE id=? AND active=1 AND kind='fuel'").get(id)) throw new ApiError('Posto não encontrado na base de mapas.', 404);

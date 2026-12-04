@@ -99,11 +99,15 @@ test('verified Google login links an existing traveler account without duplicati
     assert.equal(adminAsTraveler.status, 200);
     assert.equal(adminAsTraveler.body.user.id, existingId);
     assert.equal(adminAsTraveler.body.user.role, 'user');
-    assert.equal((await request('/auth/me', undefined, adminAsTraveler.cookie)).body.user.role, 'user');
+    assert.equal(adminAsTraveler.body.user.adminPasswordRequired, true);
+    const meAsTraveler = (await request('/auth/me', undefined, adminAsTraveler.cookie)).body.user;
+    assert.equal(meAsTraveler.role, 'user');
+    assert.equal(meAsTraveler.adminPasswordRequired, true);
     assert.equal((await request('/admin/summary', undefined, adminAsTraveler.cookie)).status, 403);
     const adminByPassword = await request('/auth/login', { email: 'traveler@gmail.com', password: 'Original-password-12345' });
     assert.equal(adminByPassword.status, 200);
     assert.equal(adminByPassword.body.user.role, 'admin');
+    assert.equal(adminByPassword.body.user.adminPasswordRequired, undefined);
     assert.equal((await request('/admin/summary', undefined, adminByPassword.cookie)).status, 200);
 
     // An existing administrator first linking Google must confirm the account password.
