@@ -51,9 +51,37 @@ function nearestProgress(point: Coordinates, route: Coordinates[], expectedKm = 
   }
   return { distanceKm: bestDistance, alongKm: bestAlong };
 }
+/** Speed cameras are announced late on purpose: a banner 1.7 km early is
+ * noise. Normal driving gets 300 m; above the fast-driving speed, 600 m. */
+export const RADAR_ALERT_DISTANCE_KM = 0.3;
+export const RADAR_ALERT_FAST_DISTANCE_KM = 0.6;
+/** At or above this GPS speed the driver counts as "correndo". */
+export const RADAR_ALERT_FAST_SPEED_KMH = 80;
+/** Other alerts (accidents, potholes, closures…) keep the 3 km look-ahead. */
+const ROAD_ALERT_AHEAD_KM = 3;
+
+export interface UpcomingRoadAlertOptions {
+  /** Current GPS speed. Unknown speed uses the normal 300 m distance. */
+  speedKmH?: number | null;
+  /** Alert already on screen. A radar that was announced at 600 m stays
+   * visible if the driver slows down below the fast speed before reaching it. */
+  shownAlertId?: string | null;
+}
+
+export function radarAlertDistanceKm(speedKmH?: number | null): number {
+  return typeof speedKmH === 'number' && Number.isFinite(speedKmH) && speedKmH >= RADAR_ALERT_FAST_SPEED_KMH
+    ? RADAR_ALERT_FAST_DISTANCE_KM : RADAR_ALERT_DISTANCE_KM;
+}
+
+function alertAheadLimitKm(alert: RoadAlert, options: UpcomingRoadAlertOptions): number {
+  if (alert.kind !== 'speed_camera') return ROAD_ALERT_AHEAD_KM;
+  if (options.shownAlertId && options.shownAlertId === alert.id) return RADAR_ALERT_FAST_DISTANCE_KM;
+  return radarAlertDistanceKm(options.speedKmH);
+}
+
 export function upcomingRoadAlert(
   alerts: RoadAlert[], route: Coordinates[], position?: Coordinates, travelledKm = 0,
-  totalKm = 0, currentTime = Date.now()
+  totalKm = 0, currentTime = Date.now(), options: UpcomingRoadAlertOptions = {}
 ): { alert: RoadAlert; distanceKm: number } | null {
   if (!position || route.length < 2) return null;
   const routeLength = segmentTable(route).total;
@@ -68,7 +96,8 @@ export function upcomingRoadAlert(
         alert.source?alert.directionDegrees:null);
       return { alert, distanceKm: found.alongKm - user.alongKm, lateralKm: found.distanceKm };
     })
-    .filter(item => item.lateralKm <= (item.alert.source?0.08:0.35) && item.distanceKm >= -0.15 && item.distanceKm <= 3)
+    .filter(item => item.lateralKm <= (item.alert.source?0.08:0.35) && item.distanceKm >= -0.15 &&
+      item.distanceKm <= alertAheadLimitKm(item.alert, options))
     .sort((a,b) => a.distanceKm - b.distanceKm);
   return upcoming[0] ? { alert: upcoming[0].alert, distanceKm: Math.max(0, upcoming[0].distanceKm) } : null;
 }
