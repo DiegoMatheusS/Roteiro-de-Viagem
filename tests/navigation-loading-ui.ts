@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import sharp from 'sharp';
 import {chromium} from 'playwright';
 import {createServer} from 'vite';
+// A promise that never settles would hang CI for hours: fail fast instead.
+const within=<T,>(promise:Promise<T>,what:string,ms=30000)=>Promise.race([promise,
+  new Promise<never>((_,reject)=>setTimeout(()=>reject(new Error(`Timed out waiting for ${what}`)),ms).unref())]);
 
 // Use real pending raster requests: an empty background style never exercises
 // isStyleLoaded() returning false while the viewport is already interactive.
@@ -47,7 +50,7 @@ try{
   const map=page.locator('[data-map-engine="maplibre-standalone"]');
   const marker=page.locator('.user-live-marker');
   await marker.waitFor({timeout:5000});
-  await tileStarted;
+  await within(tileStarted,'the first base tile request');
   assert.ok(pendingTiles>0,'base tiles are still waiting on the network');
   assert.notEqual(await map.getAttribute('data-map-ready'),'true',
     'this assertion must run before the initial map load completes');
@@ -70,7 +73,7 @@ try{
   tilesReady=new Promise<void>(resolve=>{releaseTiles=resolve;});
   const nextTilesStarted=new Promise<void>(resolve=>{notifyTile=resolve;});
   await page.getByRole('button',{name:'Mover GPS',exact:true}).click();
-  await nextTilesStarted;
+  await within(nextTilesStarted,'tile requests after the GPS camera move');
   await page.waitForTimeout(650);
 
   // Real native pan/pinch events while the tile requests remain unresolved.

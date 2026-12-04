@@ -131,7 +131,8 @@ test('a street turn sweeps the arrow around the corner along the road, in step w
   const f=fixture();
   f.update(-23.5497,10000,{routePath:road,headingDegrees:0});f.advance(1000);
   const turn=f.update(-23.5496,11000,{position:[-23.5496,-46.6299],routePath:road,headingDegrees:90});
-  assert.equal(turn.durationMs,1000);close(turn.headingDegrees!,0);
+  // The arrow already coasted toward the corner and began its sweep there.
+  assert.equal(turn.durationMs,1000);assert.ok(turn.headingDegrees!<45);
   const headings:number[]=[];
   for(let i=0;i<10;i++){
     f.advance(100);const frame=f.motion.snapshot();
@@ -146,11 +147,11 @@ test('a street turn sweeps the arrow around the corner along the road, in step w
 test('lateral GPS noise is held on the street and the arrow points along it',()=>{
   const f=fixture();
   const fix=(lat:number,lon:number,heading:number)=>{
-    const sample=f.update(lat,undefined,{position:[lat,-46.63+lon],routePath:road,headingDegrees:heading,accuracyMeters:6});
+    const sample=f.update(lat,undefined,{position:[lat,-46.63+lon],routePath:road,headingDegrees:heading,accuracyMeters:6,speedMetersPerSecond:5});
     f.advance(1000);return sample;
   };
-  fix(-23.54995,0,0);
-  for(const [lat,lon,heading] of [[-23.54985,0.00004,8],[-23.54976,-0.00005,354],[-23.54968,0.00003,6]] as const){
+  fix(-23.54998,0,0);
+  for(const [lat,lon,heading] of [[-23.54993,0.00004,8],[-23.54988,-0.00005,354],[-23.54983,0.00003,6]] as const){
     const sample=fix(lat,lon,heading);
     close(sample.target![1],-46.63);close(sample.targetHeadingDegrees!,0);
   }
@@ -208,4 +209,38 @@ test('north wrap takes the short turn and stationary GPS noise cannot rotate the
   close(f.motion.snapshot().headingDegrees!,0);f.advance(500);
   f.update(-23.5499,12000,{headingDegrees:230,speedMetersPerSecond:0});f.advance(1000);
   close(f.motion.snapshot().headingDegrees!,1);f.motion.destroy();
+});
+const north=(point:CameraPoint)=>(point[0]+23.55)*111195;
+test('on the route the arrow reaches where the car is now, not a whole GPS interval behind',()=>{
+  const f=fixture();
+  const fix=(meters:number,speed=10)=>f.update(-23.55+meters/111195,undefined,{position:[-23.55+meters/111195,-46.63],
+    routePath:road,headingDegrees:0,speedMetersPerSecond:speed,accuracyMeters:5});
+  fix(0);f.advance(1000);
+  for(const meters of [10,20]){fix(meters);f.advance(1000);}
+  const shown=north(f.motion.snapshot().position!);
+  assert.ok(shown>27&&shown<=31,`arrow on the car (~30 m), not at the last fix (20 m): ${shown.toFixed(1)}`);
+  f.motion.destroy();
+});
+test('a late fix or a short tunnel keeps the arrow moving along the road, then it waits',()=>{
+  const f=fixture();
+  const fix=(meters:number)=>f.update(-23.55+meters/111195,undefined,{position:[-23.55+meters/111195,-46.63],
+    routePath:road,headingDegrees:0,speedMetersPerSecond:4,accuracyMeters:5});
+  fix(0);f.advance(1000);fix(4);f.advance(1000);
+  // No further fix: from here on the arrow coasts at the last speed.
+  const atFix=north(f.motion.snapshot().position!);
+  f.advance(1500);const coasting=north(f.motion.snapshot().position!);
+  assert.ok(coasting-atFix>5,`still moving without a fix (${(coasting-atFix).toFixed(1)} m)`);
+  f.advance(5000);const stopped=north(f.motion.snapshot().position!);
+  assert.ok(Math.abs(stopped-(atFix+12))<0.5,`coasts 3 s at 4 m/s, then stops (${atFix.toFixed(1)} -> ${stopped.toFixed(1)})`);
+  assert.equal(f.pending.size,0,'no animation work while waiting');
+  f.motion.destroy();
+});
+test('braking to a stop settles the arrow on the stopped car instead of ahead of it',()=>{
+  const f=fixture();
+  const fix=(meters:number,speed:number)=>{f.update(-23.55+meters/111195,undefined,{position:[-23.55+meters/111195,-46.63],
+    routePath:road,headingDegrees:0,speedMetersPerSecond:speed,accuracyMeters:5});f.advance(1000);};
+  fix(0,10);fix(10,10);fix(17,4);fix(19,1);fix(19.5,0.2);fix(19.5,0);fix(19.5,0);
+  const shown=north(f.motion.snapshot().position!);
+  assert.ok(Math.abs(shown-19.5)<2.5,`stopped arrow near the car (${shown.toFixed(1)} m vs 19.5 m)`);
+  f.motion.destroy();
 });

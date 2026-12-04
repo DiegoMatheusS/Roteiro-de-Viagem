@@ -1,7 +1,11 @@
 import type {CameraPoint} from './mapCameraController';
 import {shortestHeadingTransition,validGpsHeading} from './gpsHeading';
 import {navigationRoadHeading} from './navigationRoadHeading';
-import {locateOnRoute,pointAlongRoute,routeHeadingAt} from './routeDisplayTrack';
+import {locateOnRoute,pointAlongRoute,routeHeadingAt,routeLength} from './routeDisplayTrack';
+
+/** A late fix (or a short tunnel) keeps the arrow moving along the road at the
+ * last speed for this long before it stops and waits for GPS. */
+const ROUTE_COAST_MS=3000;
 
 export interface GpsDisplayInput {
   position?:CameraPoint;
@@ -66,7 +70,7 @@ export function createGpsDisplayMotion(paint:(point:CameraPoint,heading?:number)
   let pendingTurn:{heading:number;origin:CameraPoint}|undefined;
   // Road-locked display: the arrow travels along the route geometry, by
   // distance, instead of cutting corners in a straight line between fixes.
-  let track:{path:CameraPoint[];fromS:number;toS:number;headingOffset:number}|undefined;
+  let track:{path:CameraPoint[];fromS:number;toS:number;headingOffset:number;speed:number;coastS:number}|undefined;
   let trackS:number|undefined;
   let frame:number|null=null,destroyed=false;
   let hidden=typeof document!=='undefined'&&document.hidden;
@@ -76,11 +80,13 @@ export function createGpsDisplayMotion(paint:(point:CameraPoint,heading?:number)
     const remaining=Math.max(0,startedAt+duration-clock.now());
     const fraction=duration>0?Math.min(1,Math.max(0,1-remaining/duration)):1;
     if(track){
-      const s=track.fromS+(track.toS-track.fromS)*fraction;
-      const road=routeHeadingAt(track.path,s),end=routeHeadingAt(track.path,track.toS);
-      return {position:pointAlongRoute(track.path,s),target:pointAlongRoute(track.path,track.toS),durationMs:remaining,
-        ...(road!==null&&end!==null?{headingDegrees:normalized(road+track.headingOffset*(1-fraction)),
-          targetHeadingDegrees:normalized(end)}:{})};
+      const elapsed=clock.now()-startedAt;
+      const s=trackAlong(elapsed);
+      const end=duration>0&&elapsed<duration?track.toS:s;
+      const road=routeHeadingAt(track.path,s),last=routeHeadingAt(track.path,end);
+      return {position:pointAlongRoute(track.path,s),target:pointAlongRoute(track.path,end),durationMs:remaining,
+        ...(road!==null&&last!==null?{headingDegrees:normalized(road+track.headingOffset*(1-fraction)),
+          targetHeadingDegrees:normalized(last)}:{})};
     }
     return {position:[from[0]+(target[0]-from[0])*fraction,from[1]+(target[1]-from[1])*fraction],
       target:[...target],durationMs:remaining,
@@ -88,12 +94,20 @@ export function createGpsDisplayMotion(paint:(point:CameraPoint,heading?:number)
         headingDegrees:normalized(fromHeading+(targetHeading-fromHeading)*fraction),
         targetHeadingDegrees:normalized(targetHeading)}:{})};
   };
+  /** Distance along the road shown `elapsed` ms after the last fix: the
+   * animation to the car's position, then coasting at the last speed. */
+  function trackAlong(elapsed:number):number{
+    if(!track)return 0;
+    if(duration>0&&elapsed<duration)return track.fromS+(track.toS-track.fromS)*Math.max(0,elapsed/duration);
+    return Math.min(track.coastS,track.toS+track.speed*Math.max(0,elapsed-duration)/1000);
+  }
+  const coasting=()=>!!track&&track.speed>0&&trackAlong(clock.now()-startedAt)<track.coastS;
   const tick=()=>{
     frame=null;
     if(destroyed||hidden)return;
     const state=snapshot();
     if(state.position)paint(state.position,state.headingDegrees);
-    if(state.durationMs>0)frame=clock.request(tick);
+    if(state.durationMs>0||coasting())frame=clock.request(tick);
   };
   const clear=()=>{
     cancel();from=target=raw=stationaryAnchor=undefined;track=undefined;trackS=undefined;
@@ -116,48 +130,77 @@ export function createGpsDisplayMotion(paint:(point:CameraPoint,heading?:number)
     if(course!==null&&road!==null&&headingDifference(course,road)>110&&
       (!sameRoute||located.along<trackS!-5))return null;
     let currentS:number|undefined;
-    if(sameRoute){
-      const remaining=Math.max(0,startedAt+duration-clock.now());
-      const fraction=duration>0?Math.min(1,Math.max(0,1-remaining/duration)):1;
-      currentS=track!.fromS+(track!.toS-track!.fromS)*fraction;
-    }else if(previous.position)currentS=locateOnRoute(path,previous.position,input.travelledKm,input.totalKm,40)?.along;
-    let targetS=located.along;
-    if(sameRoute&&!state.jump&&!state.disconnected){
+    if(sameRoute)currentS=trackAlong(clock.now()-startedAt);
+    else if(previous.position)currentS=locateOnRoute(path,previous.position,input.travelledKm,input.totalKm,40)?.along;
+    const speed=input.speedMetersPerSecond;
+    const moving=!state.stopped&&speed!=null&&Number.isFinite(speed)&&speed>0.5?speed:0;
+    let targetS=located.along,reset=!sameRoute||state.jump||state.disconnected;
+    if(!reset){
       if(state.stopped)targetS=trackS!;
       else{
         // GPS noise along the street makes the arrow surge and brake on each
         // fix. Doppler speed is far steadier: blend it with the position.
-        const speed=input.speedMetersPerSecond;
-        const predicted=trackS!+(speed!=null&&Number.isFinite(speed)&&speed>0?speed*state.interval/1000:located.along-trackS!);
+        const predicted=trackS!+(moving>0?moving*state.interval/1000:located.along-trackS!);
         const innovation=located.along-predicted;
-        targetS=Math.abs(innovation)>Math.max(25,accuracy*3)?located.along:predicted+innovation*0.5;
+        if(Math.abs(innovation)>Math.max(25,accuracy*3)){targetS=located.along;reset=true;}
+        else targetS=predicted+innovation*0.5;
         // Never drive the arrow backwards on noise; a large rewind is real.
-        if(targetS<trackS!&&located.along>trackS!-Math.max(20,accuracy*2))targetS=trackS!;
+        if(targetS<trackS!){
+          if(located.along>trackS!-Math.max(20,accuracy*2))targetS=trackS!;
+          else{targetS=located.along;reset=true;}
+        }
       }
     }
     // A reliable GPS course (moving faster than walking) still pointing along
     // the old street means a noisy fix crossed the corner early: stop where
     // the road still agrees with the course instead of turning the arrow.
-    if(course!==null&&sameRoute&&targetS>trackS!&&headingDifference(routeHeadingAt(path,trackS!)??course,course)<=60){
-      let guarded=targetS;
-      while(guarded>trackS!&&headingDifference(routeHeadingAt(path,guarded)??course,course)>20)guarded=Math.max(trackS!,guarded-1);
-      targetS=guarded;
-    }
+    const agreeing=(value:number,floor:number)=>{
+      if(course===null||value<=floor||headingDifference(routeHeadingAt(path,floor)??course,course)>60)return value;
+      let guarded=value;
+      while(guarded>floor&&headingDifference(routeHeadingAt(path,guarded)??course,course)>20)guarded=Math.max(floor,guarded-1);
+      return guarded;
+    };
+    if(!reset)targetS=agreeing(targetS,trackS!);
     trackS=targetS;
+    // The fix says where the car was; by the end of this animation it has
+    // driven on. Aim there, along the road, so the arrow sits on the car
+    // instead of a whole GPS interval behind it.
+    const total=routeLength(path);
+    let displayS=Math.min(total,targetS+(state.disconnected?0:moving*state.cadence/1000));
+    if(!reset&&currentS!==undefined&&moving>=2){
+      // Correct the arrow gradually: between half and one and a half times
+      // the car's speed, so it never brakes or surges on a single fix. Far
+      // ahead of the car it holds; far behind it catches up at once.
+      const step=moving*state.cadence/1000,ahead=currentS-displayS;
+      if(ahead>step)displayS=currentS;
+      else if(-ahead<=3*step+10)displayS=Math.min(total,Math.max(currentS+step*0.5,Math.min(currentS+step*1.5,displayS)));
+    }
+    // Nearly stopped (no clamp above) and ahead of the car, it glides back.
+    displayS=agreeing(displayS,Math.min(displayS,Math.max(targetS,currentS??targetS)));
     const animate=currentS!==undefined&&!state.jump&&!state.disconnected;
-    const fromS=animate?currentS!:targetS;
+    const fromS=animate?currentS!:displayS;
     const startRoad=routeHeadingAt(path,fromS);
     // Continue from the heading on screen; the difference fades out while moving.
     const headingOffset=animate&&previous.headingDegrees!==undefined&&startRoad!==null
       ?shortestHeadingTransition(startRoad,previous.headingDegrees)-startRoad:0;
     cancel();pendingTurn=undefined;
-    track={path,fromS,toS:targetS,headingOffset};
-    from=pointAlongRoute(path,fromS);target=pointAlongRoute(path,targetS);startedAt=clock.now();
+    // Coasting has no new evidence: it may follow a gently curving road but
+    // stops where a sharp turn begins, instead of turning the arrow into it.
+    const coastLimit=(start:number,end:number)=>{
+      for(let along=start;along<end;along+=1){
+        const here=routeHeadingAt(path,along),ahead=routeHeadingAt(path,along+3);
+        if(here!==null&&ahead!==null&&headingDifference(here,ahead)>6)return along;
+      }
+      return end;
+    };
+    track={path,fromS,toS:displayS,headingOffset,speed:moving,
+      coastS:coastLimit(displayS,agreeing(Math.min(total,displayS+moving*ROUTE_COAST_MS/1000),displayS))};
+    from=pointAlongRoute(path,fromS);target=pointAlongRoute(path,displayS);startedAt=clock.now();
     fromHeading=targetHeading=undefined;
-    duration=animate&&(fromS!==targetS||Math.abs(headingOffset)>0.01)?state.cadence:0;
+    duration=animate&&(fromS!==displayS||Math.abs(headingOffset)>0.01)?state.cadence:0;
     const result=snapshot();
     if(result.position)paint(result.position,result.headingDegrees);
-    if(duration>0)frame=clock.request(tick);
+    if(duration>0||coasting())frame=clock.request(tick);
     return result;
   };
   const visibility=()=>{hidden=document.hidden;clear();};

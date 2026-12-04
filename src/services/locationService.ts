@@ -88,7 +88,7 @@ function watchActiveDeviceLocation(
 ): () => void {
   if (isNativeApp()) {
     let stopped = false; let id: string | null = null;
-    void NativeGeolocation.watchPosition({ enableHighAccuracy: true, maximumAge: 3000, timeout: 15000, interval: 2000, minimumUpdateInterval: 1000 }, (position, error) => { if (stopped) return; if (error || !position) { onError('Confira a permissão de localização precisa e o GPS.'); return; } try { onPosition(readDeviceLocation(position as unknown as GeolocationPosition)); } catch (error) { onError((error as Error).message); } }).then(watchId => { id = watchId; if (stopped) void NativeGeolocation.clearWatch({ id }).catch(()=>{}); }).catch(error => { if (!stopped) onError(error.message); });
+    void NativeGeolocation.watchPosition({ enableHighAccuracy: true, maximumAge: 3000, timeout: 15000, interval: 1000, minimumUpdateInterval: 500 }, (position, error) => { if (stopped) return; if (error || !position) { onError('Confira a permissão de localização precisa e o GPS.'); return; } try { onPosition(readDeviceLocation(position as unknown as GeolocationPosition)); } catch (error) { onError((error as Error).message); } }).then(watchId => { id = watchId; if (stopped) void NativeGeolocation.clearWatch({ id }).catch(()=>{}); }).catch(error => { if (!stopped) onError(error.message); });
     return () => { stopped = true; if (id) void NativeGeolocation.clearWatch({ id }).catch(()=>{}); };
   }
   let stopped = false;

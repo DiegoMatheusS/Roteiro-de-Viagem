@@ -21,6 +21,9 @@ export interface RoleRouteOptions {
   selectedRouteId?: string;
   modalityColor: string;
   userLocation?: Coordinates;
+  /** Travelled-line resolution in meters (default 20). Guidance uses 2 m with
+   * the arrow's road-locked position, so grey ends under the arrow. */
+  progressStepMeters?: number;
   travelledDistanceKm: number;
   totalRouteKm: number;
   navigationMode: boolean;
@@ -235,7 +238,7 @@ export function updateRoleVectorRoutes(gl: MapLibreMap, options: RoleRouteOption
   const existing = gl.getSource(SOURCE) as GeoJSONSource | undefined;
   const progressKey=(options.navigationMode||options.blueRoute)
     ?routeProgressRenderKey(options.routePath,options.userLocation,
-      options.travelledDistanceKm,options.totalRouteKm):null;
+      options.travelledDistanceKm,options.totalRouteKm,options.progressStepMeters):null;
   const old=lastRender.get(gl);
   const theme=options.theme??'light';
   const night=theme==='dark';

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {locateOnRoute,pointAlongRoute,routeHeadingAt,routeLength} from '../src/services/routeDisplayTrack';
+import {routeProgressRenderKey} from '../src/services/routeProgress';
 import type {CameraPoint} from '../src/services/mapCameraController';
 
 const road:CameraPoint[]=[[-23.55,-46.63],[-23.5496,-46.63],[-23.5496,-46.6285]];
@@ -25,4 +26,11 @@ test('road direction sweeps through a corner and is exact on straight streets',(
   const sweep=[-6,-3,0,3,6].map(offset=>routeHeadingAt(road,north+offset)!);
   for(let i=1;i<sweep.length;i++)assert.ok(sweep[i]>sweep[i-1]);
   near(sweep[0],0,1e-6);near(sweep.at(-1)!,90,1e-6);
+});
+
+test('guidance redraws the grey travelled line every 2 m under the arrow, not every 20 m',()=>{
+  const keys=(step?:number)=>new Set([0,3,6,9,12,15].map(meters=>
+    routeProgressRenderKey(road,[-23.55+meters/111195,-46.63],0,0,step))).size;
+  assert.equal(keys(),1,'default 20 m buckets');
+  assert.equal(keys(2),6);
 });

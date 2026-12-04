@@ -319,3 +319,24 @@ test('navigation waits for real GPS and passes motion preference to the entry an
   session.update({...input,reducedMotion:true});
   assert.deepEqual(calls[1],[input.position,true]);
 });
+
+test('per-frame tracking: arrow frames move the camera only while following; GPS fixes do not ease',()=>{
+  const calls:string[]=[],tracked:Array<[number,number,number|undefined]>=[];
+  const camera:CameraPort={zoom:()=>18,stop:()=>{calls.push('stop');},firstGpsFix:()=>{calls.push('first');},
+    focus:()=>{},fitRoute:()=>{},recenter:()=>{calls.push('recenter');},follow:()=>{calls.push('follow');},
+    track:(point,bearing)=>{tracked.push([point[0],point[1],bearing]);}};
+  const session=createNavigationCameraSession(camera,()=>{});
+  const fix={...input,followDurationMs:1000};
+  session.frame([-23.5,-46.6],10);assert.equal(tracked.length,0,'no camera before the first fix');
+  session.update(fix);session.update({...fix,position:[-23.501,-46.6]});
+  assert.deepEqual(calls,['first'],'the display frames own the follow');
+  session.frame([-23.5005,-46.6],12);assert.deepEqual(tracked,[[-23.5005,-46.6,12]]);
+  session.explore();session.frame([-23.5006,-46.6],12);assert.equal(tracked.length,1,'exploring never moves the camera');
+  session.update({...fix,position:[-23.502,-46.6],centerRequest:1});
+  session.frame([-23.502,-46.6],0);assert.equal(tracked.length,2);
+  session.update({...fix,position:[-23.503,-46.6],followUser:false});
+  session.frame([-23.503,-46.6],0);assert.equal(tracked.length,2,'follow disabled');
+  session.update({...fix,position:[-23.504,-46.6],reducedMotion:true});
+  session.frame([-23.504,-46.6],0);assert.equal(tracked.length,2,'reduced motion keeps the old jump-per-fix camera');
+  assert.equal(calls.at(-1),'follow');
+});

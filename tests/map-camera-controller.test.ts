@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {createHybridCameraPort,createStandaloneMapLibreCameraPort,nextCameraMode,recenterZoom} from '../src/services/mapCameraController';
+import {createHybridCameraPort,createStandaloneMapLibreCameraPort,nextCameraMode,recenterZoom,isTrackEvent} from '../src/services/mapCameraController';
 
 test('opening screen hides the temporary map and attribution until account setup ends',()=>{
   const startup=readFileSync(new URL('../src/components/StartupMap.tsx',import.meta.url),'utf8');
@@ -274,4 +274,24 @@ test('first live fix animates directly into the close driving view on both rende
   assert.deepEqual(calls[0],['flyTo',point,18.5,{duration:0.75,easeLinearity:0.3}]);
   assert.deepEqual(calls[1],['easeTo',{center:[-46.63,-23.55],zoom:18.5,pitch:55,padding:{top:0,right:0,bottom:0,left:0},duration:750}]);
   assert.equal(calls[2][0],'jumpTo');
+});
+
+test('MapLibre tracking jumps per frame with the arrow heading, waits for entry flights, blends in and zooms with the frames',()=>{
+  let time=0,zoom=18.5,center={lat:-23.5,lng:-46.6},bearing=0;
+  const jumps:Array<{options:Record<string,unknown>;event:unknown}>=[],eases:unknown[]=[];
+  const port=createStandaloneMapLibreCameraPort({getZoom:()=>zoom,getPitch:()=>55,stop(){},fitBounds(){},
+    getCenter:()=>center,getBearing:()=>bearing,
+    jumpTo:(options,event)=>{jumps.push({options,event});if(options.zoom!==undefined)zoom=options.zoom as number;},
+    easeTo:options=>{eases.push(options);}},()=>0,()=>time);
+  port.firstGpsFix([-23.5,-46.6],false);
+  time=300;port.track!([-23.5001,-46.6],5);assert.equal(jumps.length,0,'entry flight still running');
+  time=800;port.track!([-23.5002,-46.6],10);
+  assert.equal(jumps.length,1);assert.ok(isTrackEvent(jumps[0].event));
+  assert.ok((jumps[0].options.bearing as number)<1,'blends from the current camera');
+  time=1200;port.track!([-23.5003,-46.6],10);
+  assert.deepEqual(jumps.at(-1)!.options.center,[-46.6,-23.5003]);assert.equal(jumps.at(-1)!.options.bearing,10);
+  port.zoomToTurn!([-23.5003,-46.6],19,false);assert.equal(eases.length,1,'only the entry flight eased');
+  time=1650;port.track!([-23.5004,-46.6],10);
+  const mid=jumps.at(-1)!.options.zoom as number;assert.ok(mid>18.5&&mid<19);
+  time=2200;port.track!([-23.5005,-46.6],10);assert.equal(jumps.at(-1)!.options.zoom,19);
 });

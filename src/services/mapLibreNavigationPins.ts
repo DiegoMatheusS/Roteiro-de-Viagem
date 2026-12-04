@@ -100,7 +100,8 @@ export interface NavigationPinController {
 }
 
 /** Markers stay mounted across GPS updates; setLngLat doesn't reset the viewport. */
-export function createRoleNavigationPins(map:MapLibreMap):NavigationPinController {
+export function createRoleNavigationPins(map:MapLibreMap,
+  onFrame?:(point:RolePosition,heading?:number)=>void):NavigationPinController {
   const current = new Map<Kind,{marker:Marker;element:HTMLButtonElement;label:string;roadStyle:boolean}>();
   let destroyed=false;
   let lastHeading:number|null=null;
@@ -109,6 +110,7 @@ export function createRoleNavigationPins(map:MapLibreMap):NavigationPinControlle
     live?.marker.setLngLat(toNavigationLngLat(point));
     if(live&&heading!==undefined)
       lastHeading=arrowHeadingStyle(live.element.querySelector('svg'),lastHeading,heading,null,true);
+    onFrame?.(point,heading);
   });
   const drop=(kind:Kind)=>{
     const pin=current.get(kind);

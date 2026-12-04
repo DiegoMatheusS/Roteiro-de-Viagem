@@ -43,3 +43,10 @@ test('do not reuse startup fix across distinct trips or convoy tracking sessions
   assert.equal(canReuseWarmGpsForSession('gps-2'),false);
   assert.equal(canReuseWarmGpsForSession(''),false);
 });
+
+test('Android navigation GPS asks for one fix per second, not one every two seconds',()=>{
+  // A two-second cadence left the driving arrow about 25 m behind the car at
+  // 45 km/h and turned it only after the corner (navigation drive simulator).
+  const provider=readFileSync(new URL('../src/services/locationService.ts',import.meta.url),'utf8');
+  assert.match(provider,/NativeGeolocation\.watchPosition\(\{[^}]*interval: 1000, minimumUpdateInterval: 500 \}/);
+});
