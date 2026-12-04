@@ -63,7 +63,7 @@ test('Cloudflare proxy preserves real account sessions, moderation permissions, 
   try {
     await t.test('only the authenticated proxy can supply a client address', () => {
       const request = (key: string, address: string) => ({ get: (name: string) => new Headers({ 'X-Rdv-Proxy-Key': key, 'X-Rdv-Client-Ip': address }).get(name), ip: '127.0.0.1', socket: {} }) as any;
-      assert.equal(clientIp(request(secret, '2001:db8::1')), '2001:db8::1');
+      assert.equal(clientIp(request(secret, '2001:db8::1')), '2001:db8:0:0::/64');
       assert.equal(clientIp(request('forged', '1.2.3.4')), '127.0.0.1');
       assert.equal(clientIp(request(secret, '1.2.3.4, 5.6.7.8')), '127.0.0.1');
       process.env.WEB_PROXY_SECRET = '';
@@ -100,7 +100,9 @@ test('Cloudflare proxy preserves real account sessions, moderation permissions, 
     await t.test('registration limits follow the real visitor and ignore forged visitor headers', async () => {
       for (let i = 0; i < 4; i++) assert.equal((await call('/auth/register', { email: `test${i}@example.invalid`, displayName: 'Teste', password: 'fixture-password-123' })).status, 201);
       assert.equal((await call('/auth/register', { email: 'limited@example.invalid', displayName: 'Teste', password: 'fixture-password-123' })).status, 429);
-      assert.equal((await call('/auth/register', { email: 'other@example.invalid', displayName: 'Teste', password: 'fixture-password-123' }, '2001:db8::2')).status, 201);
+      // Another address in the same IPv6 /64 is the same subscriber and shares the quota.
+      assert.equal((await call('/auth/register', { email: 'same-net@example.invalid', displayName: 'Teste', password: 'fixture-password-123' }, '2001:db8::2')).status, 429);
+      assert.equal((await call('/auth/register', { email: 'other@example.invalid', displayName: 'Teste', password: 'fixture-password-123' }, '2001:db8:1::2')).status, 201);
     });
     await t.test('logout revokes the proxied session', async () => {
       assert.equal((await call('/auth/logout', {})).status, 200);

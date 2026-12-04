@@ -4,6 +4,8 @@ const securityHeaders = {
   'X-Content-Type-Options': 'nosniff',
   'X-Frame-Options': 'DENY',
   'Referrer-Policy': 'strict-origin-when-cross-origin',
+  // HTTPS only from now on for this host (no preload, so a custom domain can still opt out later).
+  'Strict-Transport-Security': 'max-age=31536000',
   // Safe baseline for the HTML, maps and Google sign-in (no script-src restriction yet).
   'Content-Security-Policy': "base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'",
 };
