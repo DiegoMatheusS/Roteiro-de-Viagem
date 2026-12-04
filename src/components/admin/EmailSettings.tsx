@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { fuelApi } from '../../services/fuelApi';
-import { buttonClass, inputClass } from './shared';
+import { buttonClass, inputClass, primaryButtonClass } from './shared';
 
 export function EmailSettings({ onEmailChanged }: { onEmailChanged: (message: string) => void }) {
   const [currentEmail, setCurrentEmail] = useState('');
@@ -60,7 +60,7 @@ export function EmailSettings({ onEmailChanged }: { onEmailChanged: (message: st
         <input name="currentPassword" type="password" required autoComplete="current-password" maxLength={128} className={`${inputClass} mt-1`} />
       </label>
       {error && <p role="alert" className="text-sm text-rose-700">{error}</p>}
-      <button type="submit" disabled={busy} className={`${buttonClass} bg-emerald-700 text-white border-emerald-700`}>
+      <button type="submit" disabled={busy} className={primaryButtonClass}>
         {busy ? 'Alterando e-mail...' : 'Salvar novo e-mail'}
       </button>
     </form>

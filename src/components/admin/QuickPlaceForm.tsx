@@ -3,7 +3,7 @@ import type L from 'leaflet';
 import { getCurrentDeviceLocation } from '../../services/locationService';
 import { TILE_PROVIDERS } from '../../services/mapStyles';
 import { isTouristPlace, type PLACE_KINDS } from '../../types/admin';
-import { buttonClass, inputClass } from './shared';
+import { buttonClass, inputClass, primaryButtonClass } from './shared';
 import { TourismPurposeSelect } from './TourismPurposeSelect';
 import 'leaflet/dist/leaflet.css';
 
@@ -113,7 +113,7 @@ export function QuickPlaceForm({ kinds, busy, onSave }: {
     </div>
     {isTouristPlace(kind) && <TourismPurposeSelect value={tourismPurpose} onChange={setTourismPurpose} disabled={busy} />}
     {error && <p role="alert" className="text-sm text-rose-700">{error}</p>}
-    <button disabled={busy || !coords || !kind || !name.trim()} className={`${buttonClass} bg-emerald-700 text-white`}>
+    <button disabled={busy || !coords || !kind || !name.trim()} className={primaryButtonClass}>
       {busy ? 'Cadastrando…' : 'Salvar estabelecimento'}
     </button>
   </form>;

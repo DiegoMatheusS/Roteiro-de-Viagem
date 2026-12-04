@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { buttonClass, inputClass } from './shared';
+import { buttonClass, inputClass, primaryButtonClass } from './shared';
 import { fuelApi } from '../../services/fuelApi';
 
 const localNow = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16);
@@ -21,6 +21,6 @@ export function TollTariffEditor({ placeId, onChange }: { placeId: string; onCha
   </div><p className="text-xs text-slate-500">Validade de 90 dias a partir da conferência. Cadastre carro e moto separadamente; use zero para uma categoria isenta.</p>
     <label className="flex gap-2 text-xs"><input required type="checkbox" />Conferi esta tarifa para a categoria e o sentido selecionados.</label>
     {error && <p role="alert" className="text-sm text-rose-700">{error}</p>}{message && <p role="status" className="text-sm text-emerald-700">{message}</p>}
-    <button disabled={busy} className={`${buttonClass} bg-emerald-600 text-white border-emerald-600`}>{busy ? 'Publicando...' : 'Publicar tarifa'}</button>
+    <button disabled={busy} className={primaryButtonClass}>{busy ? 'Publicando...' : 'Publicar tarifa'}</button>
   </form>;
 }

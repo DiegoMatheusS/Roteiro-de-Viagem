@@ -3,7 +3,7 @@ import { fuelApi } from '../../services/fuelApi';
 import { FUEL_OPTIONS, type FuelKind, type PriceDraft } from '../../types/fuel';
 import type { PageResult, PendingPrice, ReviewPhoto } from '../../types/admin';
 import { PriceEditor } from '../PriceEditor';
-import { History, Pager, buttonClass, inputClass, stamp } from './shared';
+import { History, Pager, buttonClass, inputClass, stamp, warningButtonClass, dangerButtonClass } from './shared';
 
 const empty = <T,>(): PageResult<T> => ({ items: [], total: 0, page: 1, pageSize: 20 });
 export function FuelQueue({ onChange }: { onChange: () => void }) {
@@ -31,7 +31,7 @@ export function FuelQueue({ onChange }: { onChange: () => void }) {
       {price.photoId && <img loading="lazy" src={`/api/photos/${price.photoId}`} alt={`Evidência de ${price.stationName}`} className="max-h-64 object-contain rounded-xl" />}
       <PriceEditor busy={busy} observedAt={price.observedAt} initial={[{ fuelType: price.fuelType as FuelKind, customLabel: price.customLabel, price: price.price }]}
         onSubmit={(prices, observedAt) => act(`/admin/stations/${encodeURIComponent(price.stationId)}/prices`, { prices, observedAt, pendingPriceId: price.id, photoId: price.photoId || null, confirmed: true }, 'Preço aprovado e publicado.')} />
-      <button disabled={busy} className={`${buttonClass} text-rose-700`} onClick={() => act(`/admin/review/prices/${price.id}`, { action: 'reject' }, 'Preço rejeitado.').catch(() => {})}>Rejeitar valor de {FUEL_OPTIONS.find(f => f.id === price.fuelType)?.label}</button>
+      <button disabled={busy} className={dangerButtonClass} onClick={() => act(`/admin/review/prices/${price.id}`, { action: 'reject' }, 'Preço rejeitado.').catch(() => {})}>Rejeitar valor de {FUEL_OPTIONS.find(f => f.id === price.fuelType)?.label}</button>
     </article>)}
     {!prices.total && <p className="text-sm text-slate-500">Nenhum valor manual pendente.</p>}
     <Pager result={prices} onPage={page => loadPrices(page).catch(error => setError(error.message))} />
@@ -43,6 +43,6 @@ function PhotoCard({ photo, busy, onPublish, onReview }: { photo: ReviewPhoto; b
     <div className="grid lg:grid-cols-2 gap-5 items-start"><a href={`/api/photos/${photo.id}`} target="_blank" rel="noopener noreferrer" className="bg-slate-50 rounded-xl p-3 block"><img loading="lazy" src={`/api/photos/${photo.id}`} alt={`Foto dos preços de ${photo.stationName}`} className="w-full max-h-96 object-contain" /><span className="text-xs text-emerald-700 mt-2 block">Abrir foto maior</span></a><PriceEditor busy={busy} observedAt={photo.observedAt} onSubmit={onPublish} /></div>
     <History items={photo.history} />
     <label className="block text-xs font-semibold">Motivo da rejeição ou pedido de nova foto<input maxLength={300} value={notes} onChange={e => setNotes(e.target.value)} className={`${inputClass} mt-1`} /></label>
-    <div className="flex flex-wrap gap-3"><button disabled={busy} onClick={() => onReview('reject', notes).catch(() => {})} className={`${buttonClass} text-rose-700`}>Rejeitar</button><button disabled={busy || !notes.trim()} onClick={() => onReview('request_new', notes).catch(() => {})} className={`${buttonClass} text-amber-800`}>Solicitar nova foto</button></div>
+    <div className="flex flex-wrap gap-3"><button disabled={busy} onClick={() => onReview('reject', notes).catch(() => {})} className={dangerButtonClass}>Rejeitar</button><button disabled={busy || !notes.trim()} onClick={() => onReview('request_new', notes).catch(() => {})} className={warningButtonClass}>Solicitar nova foto</button></div>
   </article>;
 }

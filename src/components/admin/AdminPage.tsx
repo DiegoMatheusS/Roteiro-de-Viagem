@@ -16,6 +16,8 @@ import { PasswordSettings } from './PasswordSettings';
 import { EmailSettings } from './EmailSettings';
 import { FeedbackEmailStatus } from './FeedbackEmailStatus';
 import './admin.css';
+// Importada pelo Vite: o repositório roteiroadmin publica só a pasta assets/, sem os arquivos de public/.
+import ruavoLogo from '../../assets/ruavo-logo.png';
 
 const tabs = [ ['places', 'Cadastro'], ['requests', 'Solicitações'], ['users', 'Usuários'], ['audit', 'Histórico de ações'], ['settings', 'Configurações'] ] as const;
 const requestTabs = [ ['fuel', 'Combustíveis e fotos'], ['lodgingRates', 'Diárias de hospedagem'], ['tolls', 'Tarifas de pedágio'], ['roadAlerts', 'Alertas de estrada'], ['comments', 'Comentários'], ['reports', 'Denúncias'] ] as const;
@@ -40,8 +42,8 @@ const stats: { key: string; label: string; icon: LucideIcon; tone: string; targe
 ];
 
 function Brand({ appUrl }: { appUrl: string }) {
-  const content = <><img src="/ruavo-logo.png" alt="" className="h-9 w-9 rounded-xl object-contain" />
-    <span className="leading-tight"><span className="block text-[15px] font-extrabold tracking-tight text-slate-900">RUAVO</span>
+  const content = <><img src={ruavoLogo} alt="" width="44" height="44" className="h-11 w-11 shrink-0 rounded-2xl bg-white object-contain p-0.5 shadow-[0_1px_3px_rgb(16_24_40_/_.12)] ring-1 ring-slate-200" />
+    <span className="leading-tight"><span className="block text-lg font-extrabold tracking-tight text-slate-900">RUAVO</span>
       <span className="block text-[11px] font-semibold uppercase tracking-[.14em] text-blue-600">Admin</span></span></>;
   return appUrl
     ? <a href={appUrl} className="flex items-center gap-3 rounded-xl" aria-label="RUAVO, abrir aplicativo">{content}</a>
@@ -69,8 +71,8 @@ export default function AdminPage({ standalone = false }: { standalone?: boolean
     <main className="flex flex-1 items-center justify-center px-4 pb-16">
       {auth.loading ? <p role="status" className="text-sm text-slate-500">Verificando acesso...</p> :
       <section className="w-full max-w-md rounded-3xl border bg-white p-7 sm:p-9 shadow-[0_24px_48px_-24px_rgb(16_24_40_/_.25)] space-y-5">
-        <span className="inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-blue-50 text-blue-600"><ShieldCheck size={24} aria-hidden="true" /></span>
-        <div className="space-y-2"><h2 className="text-xl font-bold">Acesso exclusivo do administrador</h2>
+        <div className="flex flex-col items-center gap-3 pb-2 text-center"><img src={ruavoLogo} alt="RUAVO" width="96" height="96" className="h-24 w-24 object-contain" /><span className="inline-flex items-center gap-1.5 rounded-full bg-blue-50 px-3 py-1 text-xs font-bold uppercase tracking-[.12em] text-blue-700"><ShieldCheck size={14} aria-hidden="true" />Área do administrador</span></div>
+        <div className="space-y-2 text-center"><h2 className="text-xl font-bold">Acesso exclusivo do administrador</h2>
           <p className="text-sm leading-relaxed text-slate-600">Entre com uma conta autorizada para gerenciar o aplicativo.</p></div>
         {notice && <p role="status" className="text-sm text-emerald-800 bg-emerald-50 rounded-xl p-3">{notice}</p>}
         {!auth.user && <button onClick={auth.promptLogin} className="w-full rounded-xl bg-blue-600 px-4 py-3.5 font-bold text-white shadow-sm hover:bg-blue-700">Entrar como administrador</button>}
