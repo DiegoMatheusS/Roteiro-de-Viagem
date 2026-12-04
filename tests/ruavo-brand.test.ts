@@ -37,6 +37,10 @@ test('Android app name, legacy package ID, splash and all launcher resources upd
   assert.match(read('capacitor.config.ts'),/appName: 'RUAVO'/);
   assert.match(read('capacitor.config.ts'),/br\.com\.roteirodeviagem\.app/);
   assert.match(read('android/app/src/main/res/values/strings.xml'),/name="app_name">RUAVO/);
+  // APK de teste (debug) também mostra a marca, sem o antigo "Roteiro de Viagem (Teste)".
+  const gradle=read('android/app/build.gradle');
+  assert.match(gradle,/resValue 'string', 'app_name', 'Ruavo'/);
+  assert.doesNotMatch(gradle,/Roteiro de Viagem/);
   const manifest=read('android/app/src/main/AndroidManifest.xml');
   assert.match(manifest,/android:icon="@mipmap\/ic_launcher"/);
   assert.match(manifest,/android:roundIcon="@mipmap\/ic_launcher_round"/);
