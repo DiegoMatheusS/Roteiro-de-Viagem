@@ -14,7 +14,9 @@ export interface VerifiedRouteChoice {
   routeSteps: NavigationManeuver[];
   /** passThrough: a famous street, bridge or scenic road the route drives along, not a stop. */
   scenicStop?: { name: string; kind?: string; coords: [number, number]; passThrough?: boolean; extraMinutes?: number };
-  trafficStatus: 'unavailable';
+  /** live: duration already includes current traffic (TomTom). */
+  trafficStatus: 'unavailable' | 'live';
+  trafficDelayMinutes?: number;
   tollStatus: 'unchecked';
   /** Explicit source; only a genuine server response is marked OSRM. */
   source?:'OSRM'|'offline-graph';
@@ -26,7 +28,11 @@ export type RoutePreference = 'fast' | 'tourist';
 export function prioritizeRoleRoutes(options: VerifiedRouteChoice[], preference:RoutePreference='tourist'): VerifiedRouteChoice[] {
   const byTime=(a:VerifiedRouteChoice,b:VerifiedRouteChoice)=>a.durationMinutes-b.durationMinutes
     || Number(b.kind==='fast')-Number(a.kind==='fast') || a.distanceKm-b.distanceKm;
-  if(preference==='fast')return [...options].sort(byTime);
+  // The fast route is a plain road route: one that detours through an
+  // attraction is only picked when no plain route exists.
+  const withAttraction=(choice:VerifiedRouteChoice)=>Number(Boolean(choice.scenicStop)||
+    choice.kind==='tourist'||choice.kind==='panoramic'||choice.kind==='stroll');
+  if(preference==='fast')return [...options].sort((a,b)=>withAttraction(a)-withAttraction(b)||byTime(a,b));
   const rank:Record<VerifiedRouteChoice['kind'],number> = {
     panoramic:0,tourist:1,stroll:2,alternative:3,fast:3
   };
@@ -67,7 +73,7 @@ export function offlineChoiceFromGraph(graph:import('./offlineRoadGraph').Offlin
   };
 }
 export async function fetchRouteChoices(originCoords: [number, number], destinationCoords: [number, number], signal?: AbortSignal,
-  preference:RoutePreference='tourist') {
+  preference:RoutePreference='fast') {
   if(typeof navigator!=='undefined' && navigator.onLine===false)
     return fetchOfflineRouteChoice(originCoords,destinationCoords,signal);
   try{

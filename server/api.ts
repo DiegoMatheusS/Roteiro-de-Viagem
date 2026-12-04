@@ -104,7 +104,8 @@ export function createApi(options: { db: FuelDatabase; sanitizePhoto:(buffer:Buf
   registerPlacePhotoRoutes(app, {db,mapFetch:options.mapFetch,limit});
   const roadClosures = createRoadClosureService(options.traffic);
   registerRoadClosureRoutes(app, roadClosures, limit);
-  registerItineraryRoutes(app, { db, mapFetch: options.mapFetch, limit, roadClosures });
+  registerItineraryRoutes(app, { db, mapFetch: options.mapFetch, limit, roadClosures,
+    trafficKey: options.traffic?.key || (() => process.env.TOMTOM_TRAFFIC_API_KEY || '') });
   registerTouristRoutes(app, { db, mapFetch: options.mapFetch, limit, roadClosures });
   registerSharingRoutes(app, db, limit);
   registerTravelerStateRoutes(app, db, limit);

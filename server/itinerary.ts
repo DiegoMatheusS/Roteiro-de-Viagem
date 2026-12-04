@@ -7,12 +7,14 @@ import { avoidClosedRoads, closedRoadError, type RoadClosureService } from './ro
 import { findBlockingRoadClosure } from '../src/services/roadClosures';
 import { distanceBetweenKm } from '../src/services/gpsTracking';
 import { PASS_THROUGH_KINDS, SCENIC_KINDS, acceptableDetour, rankScenicCandidates, scenicChoiceKind } from './scenicRoute';
+import { liveTrafficSeconds } from './routeTraffic';
 import { sampleRoutePath, type LocationSelection, type MandatoryStop, type SuggestedStop } from '../src/types/itinerary';
 
 const locationDto = (row: any): LocationSelection => ({ id: row.id, name: row.name, address: row.address, coords: [row.lat, row.lng], sourceUrl: row.source_url, category: row.category || row.kind });
-export function registerItineraryRoutes(app: Express, options: { db: FuelDatabase; mapFetch?: MapFetch; roadClosures: RoadClosureService; limit: (key: string, max: number, window: number) => void }) {
+export function registerItineraryRoutes(app: Express, options: { db: FuelDatabase; mapFetch?: MapFetch; roadClosures: RoadClosureService; limit: (key: string, max: number, window: number) => void; trafficKey?: () => string }) {
   const { db, limit, roadClosures } = options;
   const mapFetch = options.mapFetch || fetch;
+  const trafficKeyOf = options.trafficKey || (() => process.env.TOMTOM_TRAFFIC_API_KEY || '');
   const findLocation = (id: unknown) => {
     if (typeof id !== 'string' || id.length > 150) throw new ApiError('Escolha uma localização real na busca.');
     const place = db.prepare('SELECT * FROM stations WHERE id=?').get(id) as any;
@@ -109,6 +111,23 @@ export function registerItineraryRoutes(app: Express, options: { db: FuelDatabas
     };
     for (const { route, geometry } of routes) addOption(route, geometry, options.length === 0 ? 'fast' : 'alternative');
     if (!options.length && blocked) throw closedRoadError();
+    // With live traffic (TomTom key configured), the "fast" route is the one
+    // with the shortest travel time in current traffic. Without it, OSRM's
+    // own estimate (distance and road speeds) decides, as before.
+    let trafficDataAvailable = false;
+    const traffic = await liveTrafficSeconds(options.map(option => option.routePath), mapFetch,
+      (trafficKeyOf() || '').trim());
+    if (traffic) {
+      trafficDataAvailable = true;
+      options.forEach((option, index) => {
+        const live = Math.ceil(traffic[index] / 60);
+        option.trafficDelayMinutes = Math.max(0, live - option.durationMinutes);
+        option.durationMinutes = live;
+        option.trafficStatus = 'live';
+      });
+      options.sort((a, b) => a.durationMinutes - b.durationMinutes || a.distanceKm - b.distanceKm);
+      options.forEach((option, index) => { option.kind = index === 0 ? 'fast' : 'alternative'; });
+    }
     // Rolê prioriza experiências reais: buscar atrações próximas ao trajeto rodoviário,
     // não apenas no ponto médio (que pode estar longe de vias acessíveis).
     if (options.length && distanceBetweenKm(origin,destination) > 1.5) {
@@ -164,7 +183,7 @@ export function registerItineraryRoutes(app: Express, options: { db: FuelDatabas
     const roleOrder: Record<string, number> = {panoramic:0,tourist:1,stroll:2,alternative:3,fast:4};
     options.sort((a,b)=>(roleOrder[a.kind]??4)-(roleOrder[b.kind]??4)
       || a.durationMinutes-b.durationMinutes);
-    res.json({options:options.map(({signature,...option})=>option),trafficDataAvailable:false});
+    res.json({options:options.map(({signature,...option})=>option),trafficDataAvailable});
   }));
 
   app.post('/api/routes/itinerary', asyncRoute(async (req, res) => {
