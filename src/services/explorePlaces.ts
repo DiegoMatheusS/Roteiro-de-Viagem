@@ -1,13 +1,13 @@
 import type {Place} from '../types/admin';
 import {PLACE_KINDS,TOURIST_PLACE_KINDS} from '../types/admin';
-import {placeIconKind} from './placeIconKind';
+import {isPolicePlace,placeIconKind} from './placeIconKind';
 import type {ExploreArea, ExploreCoords, ExploreFilter, ExplorePlace} from '../types/explore';
 import {EXPLORE_CATALOG} from '../catalogs/explore';
 
 const touristKinds = new Set<string>(TOURIST_PLACE_KINDS);
 const natureKinds = new Set(['park', 'square', 'waterfall', 'lake', 'nature_reserve', 'trail', 'beach', 'viewpoint']);
 const cultureKinds = new Set(['museum', 'theatre', 'historic', 'church', 'bridge', 'tourist_street']);
-const businessKinds=new Set(['police','restaurant','supermarket','shopping','inn','cafe','hotel','other']);
+const businessKinds=new Set(['restaurant','supermarket','shopping','inn','cafe','hotel','other']);
 const metropolitanCities = new Set(['São Paulo','Arujá','Barueri','Biritiba Mirim','Caieiras','Cajamar',
   'Carapicuíba','Cotia','Diadema','Embu das Artes','Embu-Guaçu','Ferraz de Vasconcelos',
   'Francisco Morato','Franco da Rocha','Guararema','Guarulhos','Itapecerica da Serra','Itapevi',
@@ -71,7 +71,7 @@ export function mergeExplorePlaces(
     }
   }
   for (const source of imported) {
-    if (!source.active || !(touristKinds.has(placeIconKind(source.kind,source.name))||businessKinds.has(placeIconKind(source.kind,source.name))) ||
+    if (!source.active || isPolicePlace(source) || !(touristKinds.has(placeIconKind(source.kind,source.name))||businessKinds.has(placeIconKind(source.kind,source.name))) ||
       !Number.isFinite(source.lat) || !Number.isFinite(source.lng) ||
       Math.abs(source.lat) > 90 || Math.abs(source.lng) > 180) continue;
     const place = sourceToExplore(source);
@@ -98,6 +98,7 @@ export function filterExplorePlaces(
 ): ExplorePlace[] {
   const terms = normalizeExploreText(query).split(' ').filter(Boolean);
   return places.filter(place => {
+    if (place.kind === 'police') return false;
     if (area !== 'all' && exploreArea(place) !== area) return false;
     // A destination explicitly searched for remains reachable beyond the nearby radius.
     if (filter === 'near' && origin && !terms.length && exploreDistanceKm(origin, place.coords) > 120) return false;

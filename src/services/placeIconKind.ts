@@ -30,3 +30,8 @@ export function placeIconKind(kind:Place['kind'],name=''):Place['kind']{
   if(/^restaurante(?:\s|$)/.test(label))return 'restaurant';
   return kind;
 }
+
+/** Police stations are kept for the SOS lookup, never offered as passeios. */
+export function isPolicePlace(place:Pick<Place,'kind'|'name'>):boolean{
+  return placeIconKind(place.kind,place.name)==='police';
+}

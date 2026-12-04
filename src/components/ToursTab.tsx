@@ -237,7 +237,7 @@ export function ToursTab({currentVehicle,onStartTrip,onSaveTrip,savedTripIds}:To
       <InteractiveMap roadStyle initialStyle="light" userLiveCoords={origin}
         focusedCoords={mapFocus} focusedZoom={12.5} placeDensityMode="all"
         onGoToPlace={place=>void loadRoute(allPlaces.find(item=>item.id===place.id)??place,false,true)}
-        showFuelStations={false} className="w-full h-full"/>
+        showFuelStations={false} hidePolicePlaces className="w-full h-full"/>
       <button type="button" className="rdv-explore-map-gps" aria-label="Centralizar nas redondezas do GPS"
         onClick={centerOnGps}><LocateFixed size={22}/></button>
       {nearest!==null&&<span className="rdv-explore-distance-badge"
