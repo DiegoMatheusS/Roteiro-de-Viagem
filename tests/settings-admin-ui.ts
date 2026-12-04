@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
-import {chromium} from 'playwright';
+import {chromium,type Browser} from 'playwright';
 import {createServer} from 'vite';
 
 // The admin "Cadastrar estabelecimento" entry lives in Configurações (Android app / dev build only).
 const vite=await createServer({server:{host:'127.0.0.1',port:3000,strictPort:true}});
 await vite.listen();
-let browser;
+let browser:Browser|undefined;
 try{
   browser=await chromium.launch({headless:true,executablePath:process.env.PLAYWRIGHT_EXECUTABLE_PATH,
     args:['--no-sandbox','--disable-dev-shm-usage','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
