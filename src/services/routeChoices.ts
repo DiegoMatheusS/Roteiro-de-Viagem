@@ -14,7 +14,9 @@ export interface VerifiedRouteChoice {
   routeSteps: NavigationManeuver[];
   /** passThrough: a famous street, bridge or scenic road the route drives along, not a stop. */
   scenicStop?: { name: string; kind?: string; coords: [number, number]; passThrough?: boolean; extraMinutes?: number };
-  trafficStatus: 'unavailable';
+  /** live: duration already includes current traffic (TomTom). */
+  trafficStatus: 'unavailable' | 'live';
+  trafficDelayMinutes?: number;
   tollStatus: 'unchecked';
   /** Explicit source; only a genuine server response is marked OSRM. */
   source?:'OSRM'|'offline-graph';
