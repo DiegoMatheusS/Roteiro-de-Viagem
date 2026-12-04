@@ -9,7 +9,7 @@ let browser:Browser|undefined;
 try{
   browser=await chromium.launch({headless:true,executablePath:process.env.PLAYWRIGHT_EXECUTABLE_PATH,
     args:['--no-sandbox','--disable-dev-shm-usage','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
-  const openSettings=async(user:object|null)=>{
+  const openSettings=async(user:object|null,options:{meDelayMs?:number;cached?:object;beforeSettings?:(page:import('playwright').Page)=>Promise<void>}={})=>{
     const page=await browser!.newPage({viewport:{width:390,height:844}});
     const errors:string[]=[];page.on('pageerror',error=>errors.push(error.message));
     await page.addInitScript(`Object.defineProperty(navigator,'geolocation',{value:{
@@ -17,9 +17,17 @@ try{
       watchPosition(){return 1;},clearWatch(){}}});`);
     await page.route(/^https:\/\//,route=>route.abort());
     await page.route('**/api/**',route=>route.fulfill({json:{available:false,places:[],stations:[],items:[]}}));
-    await page.route('**/api/auth/me',route=>route.fulfill({json:{user}}));
+    await page.route('**/api/auth/me',async route=>{
+      if(options.meDelayMs)await new Promise(resolve=>setTimeout(resolve,options.meDelayMs));
+      await route.fulfill({json:{user}}).catch(()=>{});
+    });
+    if(options.cached)await page.addInitScript(cached=>{
+      if(!sessionStorage.getItem('seeded')){sessionStorage.setItem('seeded','1');
+        localStorage.setItem('rdv_auth_cache_v1',JSON.stringify({user:cached,until:Date.now()+86400000}));}
+    },options.cached);
     await page.goto('http://127.0.0.1:3000/');
     await page.getByRole('button',{name:'Aba Perfil'}).click();
+    await options.beforeSettings?.(page);
     await page.getByRole('region',{name:'Perfil e garagem'}).getByRole('button',{name:'Configurações'}).click();
     await page.getByRole('navigation',{name:'Categorias de configurações'}).waitFor();
     return {page,errors};
@@ -50,6 +58,40 @@ try{
   {
     const {page}=await openSettings({id:'u1',displayName:'Viajante',role:'user'});
     assert.equal(await page.getByRole('region',{name:'Administrador'}).count(),0,'regular travelers never see the admin card');
+    await page.close();
+  }
+  {
+    // Admins see a shortcut on the profile screen, and the card shows at once from the
+    // remembered session even while /auth/me is still slow.
+    const admin={id:'a1',displayName:'Admin',role:'admin'};
+    const {page,errors}=await openSettings(admin,{meDelayMs:20000,cached:admin,beforeSettings:async page=>{
+      await page.getByRole('region',{name:'Perfil e garagem'}).getByRole('button',{name:/Cadastrar estabelecimento/}).waitFor({timeout:5000});
+    }});
+    await page.getByRole('region',{name:'Administrador'}).getByRole('button',{name:'Cadastrar estabelecimento'}).waitFor({timeout:5000});
+    assert.deepEqual(errors,[]);
+    await page.close();
+  }
+  {
+    // "Sair da conta" signs out at once even when the server takes long to answer.
+    const traveler={id:'u1',displayName:'Viajante',role:'user'};
+    const {page,errors}=await openSettings(traveler);
+    let logoutCalls=0;
+    await page.route('**/api/auth/logout',async route=>{logoutCalls++;await new Promise(resolve=>setTimeout(resolve,15000));await route.fulfill({json:{ok:true}}).catch(()=>{});});
+    await page.getByRole('navigation',{name:'Categorias de configurações'}).getByRole('button',{name:'Conta'}).click();
+    const account=page.getByRole('region',{name:'Configurações da conta'});
+    await account.getByText('Conectado: Viajante').waitFor();
+    const started=Date.now();
+    await account.getByRole('button',{name:'Sair da conta'}).click();
+    await account.getByRole('status').getByText('Você saiu da conta.').waitFor({timeout:2000});
+    await account.getByRole('button',{name:'Entrar / Criar conta'}).waitFor({timeout:2000});
+    assert.ok(Date.now()-started<2000,'logout must not wait for the server');
+    assert.equal(logoutCalls,1,'the server logout still runs in the background');
+    assert.equal(await page.evaluate(()=>localStorage.getItem('rdv_auth_cache_v1')),null);
+    // A /auth/me answer that comes back while the logout is pending must not sign the user back in.
+    await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
+    await page.waitForTimeout(500);
+    assert.equal(await account.getByText('Conectado: Viajante').count(),0);
+    assert.deepEqual(errors,[]);
     await page.close();
   }
   console.log('settings admin UI ok');

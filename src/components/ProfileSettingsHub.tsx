@@ -46,6 +46,7 @@ export function ProfileSettingsHub({profile,onUpdateProfile,accountLabel,onLogin
   const auth=useAuth();
   const [addPlaceOpen,setAddPlaceOpen]=useState(false);
   const [addPlaceNotice,setAddPlaceNotice]=useState('');
+  const [signedOutNotice,setSignedOutNotice]=useState(false);
   // Field registration lives only in the Android app: the public website blocks /api/admin.
   // The backend still authorizes every request.
   const fieldAdminApp=isNativeApp()||import.meta.env.DEV;
@@ -149,10 +150,11 @@ export function ProfileSettingsHub({profile,onUpdateProfile,accountLabel,onLogin
         className="w-full rounded-xl border border-slate-200 px-3 py-3 flex items-center justify-between text-sm font-semibold">
         Meu perfil e nível <ChevronRight size={18}/>
       </button>
-      <button type="button" onClick={accountLabel?onLogout:onLogin}
+      <button type="button" onClick={()=>{if(accountLabel){setSignedOutNotice(true);onLogout();}else{setSignedOutNotice(false);onLogin();}}}
         className={`w-full rounded-xl px-3 py-3 font-semibold text-sm ${accountLabel?'border border-rose-200 bg-white text-rose-700':'bg-blue-600 text-white'}`}>
         {accountLabel?'Sair da conta':'Entrar / Criar conta'}
       </button>
+      {signedOutNotice&&!accountLabel&&<p role="status" className="text-xs font-semibold text-emerald-800">Você saiu da conta.</p>}
     </section>}
     {category==='privacidade'&&<section role="region" aria-label="Configurações de Privacidade"
       className="bg-white rounded-2xl p-4 border border-slate-200 space-y-4">
