@@ -31,6 +31,7 @@ import {createRegisteredBuildingController} from '../services/mapRegisteredBuild
 import {listOfflineRegions} from '../services/offlineMapStorage';
 import {offlineRegionReady,type OfflineRegion} from '../services/offlineMapRegions';
 import {offlineRasterStyle,registerOfflineMapProtocol} from '../services/offlineMapLibre';
+import {cachedMapUrl,registerRouteMapProtocol} from '../services/routeMapCache';
 import {OFFLINE_REGIONS_CHANGED,readSelectedOfflineRegionId,writeSelectedOfflineRegionId,
   usableOfflineRegion,offlineRegionContains} from '../services/offlineMapSelection';
 import {selectRoleVectorMarkers,type RoleVectorMarker} from '../services/vectorPlaceData';
@@ -65,6 +66,13 @@ const reducedMotion=()=>window.matchMedia?.('(prefers-reduced-motion: reduce)')?
 /** Public maps: native MapLibre owns the canvas, camera and gestures.
  * No Leaflet map or bridge is created in this renderer. Existing pin controllers
  * keep the same actions, data validation and incremental updates. */
+/** The street style goes through the route-map cache, so a route saved on
+ * this phone keeps its map when the signal drops. */
+const routeAwareBaseStyle=(style:MapStyleType,theme:Parameters<typeof standaloneBaseStyle>[1])=>{
+  const base=standaloneBaseStyle(style,theme);
+  return typeof base==='string'?cachedMapUrl(base):base;
+};
+
 export default function StandaloneNavigationMap(props:MapRendererProps & {onUnavailable:(style?:MapStyleType,viewport?:MapFallbackViewport)=>void}){
   const container=useRef<HTMLDivElement>(null);
   const {theme:appearanceTheme}=useMapAppearance();
@@ -162,6 +170,7 @@ export default function StandaloneNavigationMap(props:MapRendererProps & {onUnav
     if(!container.current)return;
     if(!canRenderVectorMap()){latest.current.onUnavailable(styleRef.current);return;}
     registerOfflineMapProtocol();
+    registerRouteMapProtocol();
     let disposed=false,loaded=false,failed=false;
     let map:GlMap;
     let captureFallback:(()=>MapFallbackViewport|undefined)|undefined;
@@ -187,7 +196,7 @@ export default function StandaloneNavigationMap(props:MapRendererProps & {onUnav
         style:needsInitialStyleRecovery
           ?{version:8,sources:{},layers:[{id:'role-local-loading',type:'background',
             paint:{'background-color':'#e5e7eb'}}]}
-          :standaloneBaseStyle(activeStyle,activeTheme),
+          :routeAwareBaseStyle(activeStyle,activeTheme),
         center:origin?[origin[1],origin[0]]:[-51.9,-14.2],zoom:origin?(p.navigationMode?NAVIGATION_ENTRY_ZOOM:11):4,
         minZoom:1,maxZoom:TILE_PROVIDERS[activeStyle].maxZoom,bearing:0,
         pitch:0,maxPitch:65,
@@ -550,7 +559,7 @@ export default function StandaloneNavigationMap(props:MapRendererProps & {onUnav
       },12000);
       try{
         map.setMaxZoom(region?19:TILE_PROVIDERS[style].maxZoom);
-        map.setStyle(region?offlineRasterStyle(region):standaloneBaseStyle(style,activeTheme),{diff:false});
+        map.setStyle(region?offlineRasterStyle(region):routeAwareBaseStyle(style,activeTheme),{diff:false});
       }catch{fail();}
     };
     const onNetworkOffline=()=>{

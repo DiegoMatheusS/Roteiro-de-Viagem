@@ -6,6 +6,9 @@ import { TripPlan, Vehicle, Achievement, ConvoyParticipant, MeetingPoint } from 
 import { InteractiveMap } from './InteractiveMap';
 import { Speedometer } from './Speedometer';
 import { VoiceGuidanceControl } from './VoiceGuidanceControl';
+import { RouteOfflineMapControl } from './RouteOfflineMapControl';
+import { routeMapSignature } from '../services/routeMapTiles';
+import { isNativeApp } from '../services/nativeApp';
 import '../role-navigation-figma.css';
 import {useMapAppearance} from '../hooks/useMapAppearance';
 import { nextNavigationGuidance } from '../services/navigationGuidance';
@@ -88,6 +91,7 @@ export const ActiveTripModal: React.FC<ActiveTripModalProps> = ({
   const [showHomeConfirm, setShowHomeConfirm] = useState(false);
   const [dismissedGpsStop,setDismissedGpsStop]=useState(false);
   const [showRouteDetails,setShowRouteDetails] = useState(false);
+  const [offlineChipHidden,setOfflineChipHidden]=useState(false);
   const [stopDecision,setStopDecision]=useState<'complete'|'skip'|null>(null);
   const [stopBusy,setStopBusy]=useState(false);
   const [stopError,setStopError]=useState<string|null>(null);
@@ -109,6 +113,16 @@ export const ActiveTripModal: React.FC<ActiveTripModalProps> = ({
   const rerouted=trip.navigationReroute;
   const navigationPath=rerouted?.routePath||trip.routePath;
   const navigationSteps=rerouted?.routeSteps||trip.routeSteps;
+  // Saving the map needs the app's own User-Agent (OpenFreeMap terms), which
+  // only the Android app sends; the web version has no offline mode anyway.
+  const offlineMapAvailable=useMemo(()=>{try{return isNativeApp();}catch{return false;}},[]);
+  const routeMapId=useMemo(()=>`${trip.id}:${routeMapSignature(navigationPath)}`,[trip.id,navigationPath]);
+  useEffect(()=>{
+    // The hint shows when navigation opens and leaves on its own.
+    setOfflineChipHidden(false);
+    const timer=setTimeout(()=>setOfflineChipHidden(true),20000);
+    return ()=>clearTimeout(timer);
+  },[isOpen,trip.id]);
   const usingLocalRoadGraph=rerouted?.source==='offline-graph'||(!rerouted&&trip.routingSource==='offline-graph');
   const distanceTraveledKm=tracking.distanceKm;
   const routeTravelledKm=rerouted?Math.max(0,distanceTraveledKm-rerouted.trackedAtKm):distanceTraveledKm;
@@ -299,6 +313,8 @@ export const ActiveTripModal: React.FC<ActiveTripModalProps> = ({
             rerouteNotice==='updated'?' Rota atualizada':
             rerouteNotice==='unavailable'?' Rota anterior mantida':''}
         </div>}
+      {offlineMapAvailable&&!offlineChipHidden&&!showRouteDetails&&!tracking.error&&<RouteOfflineMapControl compact
+        routeId={routeMapId} tripId={trip.id} path={navigationPath} onDismiss={()=>setOfflineChipHidden(true)}/>}
       {usingLocalRoadGraph&&<div role="status" className="rdv-nav-route-warning">
         Trajeto offline sem orientações de conversão. Siga a sinalização das ruas e não manuseie o aparelho enquanto dirige.
         O tempo é estimado e não considera trânsito ao vivo ou restrições ausentes no pacote.
@@ -374,6 +390,7 @@ export const ActiveTripModal: React.FC<ActiveTripModalProps> = ({
             onClick={()=>setShowRouteDetails(false)}><ChevronDown size={17}/></button>
         </div>
         <RouteConditionsStatus trip={trip} conditions={conditions}/>
+        {offlineMapAvailable&&<RouteOfflineMapControl routeId={routeMapId} tripId={trip.id} path={navigationPath}/>}
         {rerouted&&<p className="text-xs text-amber-800">Os dados de clima, combustível e pedágios do roteiro original podem estar desatualizados após o recálculo.</p>}
         {nextStop&&<p className="text-xs text-slate-700">Próxima parada: {nextStop.name}</p>}
         {!!trip.navigationVisitedStopIds?.length&&<p className="text-xs text-emerald-800">
