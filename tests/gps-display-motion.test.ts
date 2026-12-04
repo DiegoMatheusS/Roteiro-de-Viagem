@@ -19,6 +19,7 @@ function fixture(){
   return {motion,update,advance,paints,pending};
 }
 const close=(actual:number,expected:number)=>assert.ok(Math.abs(actual-expected)<1e-9,`${actual} ~= ${expected}`);
+const closeAngle=(actual:number,expected:number)=>assert.ok(Math.abs(((actual-expected+540)%360)-180)<1e-6,`${actual}° ~= ${expected}°`);
 
 test('one-second fixes yield many monotonic frames and never extrapolate beyond the last real fix',()=>{
   const f=fixture();f.update(-23.55);f.advance(1000);
@@ -119,30 +120,71 @@ test('off-route GPS uses real movement course rather than an unrelated street or
   assert.equal(navigationRoadHeading([],[-23.55,-46.63],220,0,6),null);
   assert.equal(navigationRoadHeading(road,[-23.5498,-46.63],180,10,6),180,'real turnaround faces the direction driven');
 });
-test('a verified street turn rotates the display gradually while preserving the same GPS timing',()=>{
-  const f=fixture();f.update(-23.5497,10000,{routePath:road,headingDegrees:0});f.advance(1000);
+const offRoad=(point:CameraPoint)=>{
+  // Distance in meters to the north street (lon -46.63 up to -23.5496) or the east street.
+  const lonScale=111195*Math.cos(point[0]*Math.PI/180);
+  const north=Math.hypot((point[1]+46.63)*lonScale,Math.max(0,point[0]+23.5496)*111195);
+  const east=Math.hypot((point[0]+23.5496)*111195,Math.max(0,-46.63-point[1])*lonScale);
+  return Math.min(north,east);
+};
+test('a street turn sweeps the arrow around the corner along the road, in step with movement',()=>{
+  const f=fixture();
+  f.update(-23.5497,10000,{routePath:road,headingDegrees:0});f.advance(1000);
   const turn=f.update(-23.5496,11000,{position:[-23.5496,-46.6299],routePath:road,headingDegrees:90});
-  close(turn.headingDegrees!,0);close(turn.targetHeadingDegrees!,90);f.advance(500);
-  close(f.motion.snapshot().headingDegrees!,45);f.advance(500);close(f.motion.snapshot().headingDegrees!,90);
+  assert.equal(turn.durationMs,1000);close(turn.headingDegrees!,0);
+  const headings:number[]=[];
+  for(let i=0;i<10;i++){
+    f.advance(100);const frame=f.motion.snapshot();
+    headings.push(frame.headingDegrees!);
+    assert.ok(offRoad(frame.position!)<0.05,`never cuts the corner (${offRoad(frame.position!).toFixed(2)} m)`);
+  }
+  assert.ok(headings.some(angle=>angle>20&&angle<70),'intermediate angles through the corner');
+  for(let i=1;i<headings.length;i++)assert.ok(headings[i]>=headings[i-1]-1e-9,'rotation is monotonic');
+  f.update(-23.5496,12000,{position:[-23.5496,-46.6298],routePath:road,headingDegrees:90});f.advance(1000);
+  close(f.motion.snapshot().headingDegrees!,90);f.motion.destroy();
 });
-test('an inverted GPS course or a noisy fix across the corner cannot turn the driving view',()=>{
+test('lateral GPS noise is held on the street and the arrow points along it',()=>{
+  const f=fixture();
+  const fix=(lat:number,lon:number,heading:number)=>{
+    const sample=f.update(lat,undefined,{position:[lat,-46.63+lon],routePath:road,headingDegrees:heading,accuracyMeters:6});
+    f.advance(1000);return sample;
+  };
+  fix(-23.54995,0,0);
+  for(const [lat,lon,heading] of [[-23.54985,0.00004,8],[-23.54976,-0.00005,354],[-23.54968,0.00003,6]] as const){
+    const sample=fix(lat,lon,heading);
+    close(sample.target![1],-46.63);close(sample.targetHeadingDegrees!,0);
+  }
+  f.motion.destroy();
+});
+test('a fix behind the arrow cannot pull it backwards; a large rewind is real',()=>{
+  const f=fixture();
+  const fix=(lat:number)=>{const sample=f.update(lat,undefined,{position:[lat,-46.63],routePath:road,headingDegrees:0,accuracyMeters:5,speedMetersPerSecond:0.8});f.advance(1000);return sample;};
+  fix(-23.5499);const ahead=fix(-23.5496).target![0];
+  close(fix(-23.54963).target![0],ahead);
+  assert.ok(fix(-23.55).target![0]<ahead-0.0001,'a GPS rewind of over 20 m is followed');
+  f.motion.destroy();
+});
+test('an inverted GPS course on an advancing fix is noise; a real turnaround and a missed turn use raw GPS',()=>{
   const f=fixture();
   const fix=(position:CameraPoint,headingDegrees:number,speedMetersPerSecond=10)=>{
     const sample=f.update(position[0],undefined,{position,headingDegrees,speedMetersPerSecond,routePath:road,accuracyMeters:8});
     f.advance(750);
     return sample;
   };
-  fix([-23.5498,-46.63],0);
-  close(fix([-23.54973,-46.63],179).targetHeadingDegrees!,0);
-  fix([-23.54966,-46.63],2);
-  close(fix([-23.54962,-46.62994],2).targetHeadingDegrees!,0);
-  fix([-23.54961,-46.63],0);
-  close(fix([-23.5496,-46.62993],86).targetHeadingDegrees!,90);
-  close(fix([-23.54959,-46.62991],260,0).targetHeadingDegrees!,90);
-  close(fix([-23.5496,-46.62998],270).targetHeadingDegrees!,270);
+  fix([-23.5499,-46.63],0);
+  closeAngle(fix([-23.54983,-46.63],179).targetHeadingDegrees!,0);
+  fix([-23.54976,-46.63],2);
+  // Turning around: moving back along the street, course reversed.
+  closeAngle(fix([-23.54990,-46.63],180).targetHeadingDegrees!,180);
   f.motion.destroy();
+  const g=fixture();
+  for(const [lat,heading] of [[-23.5498,0],[-23.5497,0],[-23.54955,0],[-23.5493,0]] as const){
+    const sample=g.update(lat,undefined,{position:[lat,-46.63],headingDegrees:heading,routePath:road,accuracyMeters:5});g.advance(1000);
+    if(lat===-23.5493){close(sample.target![0],-23.5493);closeAngle(sample.targetHeadingDegrees!,0);}
+  }
+  g.motion.destroy();
 });
-test('a slow turn without GPS course is confirmed by successive positions past the corner',()=>{
+test('a slow turn without GPS course follows the road around the corner',()=>{
   const f=fixture();
   const fix=(position:CameraPoint)=>{
     const sample=f.update(position[0],undefined,{position,routePath:road,accuracyMeters:3,
@@ -150,13 +192,14 @@ test('a slow turn without GPS course is confirmed by successive positions past t
     f.advance(1000);
     return sample;
   };
-  fix([-23.54961,-46.63]);
-  for(let step=1;step<=5;step++){
-    const result=fix([-23.5496,-46.63+step*.00001]);
-    close(result.targetHeadingDegrees!,0);
-    assert.ok(result.durationMs>0,'a seta continua avançando enquanto confirma a curva');
+  close(fix([-23.54975,-46.63]).targetHeadingDegrees!,0);
+  let last=0;
+  for(let step=0;step<=14;step++){
+    const result=fix(step<7?[-23.54975+step*.00002,-46.63]:[-23.5496,-46.63+(step-6)*.00002]);
+    assert.ok(result.durationMs>0,'a seta continua avançando na curva');
+    assert.ok(result.targetHeadingDegrees!>=last-1e-9);last=result.targetHeadingDegrees!;
   }
-  close(fix([-23.5496,-46.62991]).targetHeadingDegrees!,90);
+  close(last,90);
   f.motion.destroy();
 });
 test('north wrap takes the short turn and stationary GPS noise cannot rotate the arrow',()=>{

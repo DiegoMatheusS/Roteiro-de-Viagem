@@ -1,6 +1,7 @@
 import type {CameraPoint} from './mapCameraController';
 import {shortestHeadingTransition,validGpsHeading} from './gpsHeading';
 import {navigationRoadHeading} from './navigationRoadHeading';
+import {locateOnRoute,pointAlongRoute,routeHeadingAt} from './routeDisplayTrack';
 
 export interface GpsDisplayInput {
   position?:CameraPoint;
@@ -63,6 +64,10 @@ export function createGpsDisplayMotion(paint:(point:CameraPoint,heading?:number)
   let startedAt=0,duration=0,receivedAt:number|undefined,sampleTime:number|undefined;
   let stationaryAnchor:CameraPoint|undefined;
   let pendingTurn:{heading:number;origin:CameraPoint}|undefined;
+  // Road-locked display: the arrow travels along the route geometry, by
+  // distance, instead of cutting corners in a straight line between fixes.
+  let track:{path:CameraPoint[];fromS:number;toS:number;headingOffset:number}|undefined;
+  let trackS:number|undefined;
   let frame:number|null=null,destroyed=false;
   let hidden=typeof document!=='undefined'&&document.hidden;
   const cancel=()=>{if(frame!==null)clock.cancel(frame);frame=null;};
@@ -70,6 +75,13 @@ export function createGpsDisplayMotion(paint:(point:CameraPoint,heading?:number)
     if(!from||!target)return {durationMs:0};
     const remaining=Math.max(0,startedAt+duration-clock.now());
     const fraction=duration>0?Math.min(1,Math.max(0,1-remaining/duration)):1;
+    if(track){
+      const s=track.fromS+(track.toS-track.fromS)*fraction;
+      const road=routeHeadingAt(track.path,s),end=routeHeadingAt(track.path,track.toS);
+      return {position:pointAlongRoute(track.path,s),target:pointAlongRoute(track.path,track.toS),durationMs:remaining,
+        ...(road!==null&&end!==null?{headingDegrees:normalized(road+track.headingOffset*(1-fraction)),
+          targetHeadingDegrees:normalized(end)}:{})};
+    }
     return {position:[from[0]+(target[0]-from[0])*fraction,from[1]+(target[1]-from[1])*fraction],
       target:[...target],durationMs:remaining,
       ...(fromHeading!==undefined&&targetHeading!==undefined?{
@@ -84,9 +96,69 @@ export function createGpsDisplayMotion(paint:(point:CameraPoint,heading?:number)
     if(state.durationMs>0)frame=clock.request(tick);
   };
   const clear=()=>{
-    cancel();from=target=raw=stationaryAnchor=undefined;
+    cancel();from=target=raw=stationaryAnchor=undefined;track=undefined;trackS=undefined;
     fromHeading=targetHeading=undefined;lastPath=undefined;pendingTurn=undefined;
     receivedAt=sampleTime=undefined;duration=0;
+  };
+  /** Route mode, or null to show raw GPS (off route, turnaround, no route). */
+  const routeFollow=(input:GpsDisplayInput,next:CameraPoint,previous:GpsDisplayFrame,
+    state:{routeChanged:boolean;stopped:boolean;disconnected:boolean;jump:boolean;cadence:number;interval:number}):GpsDisplayFrame|null=>{
+    const path=input.routePath;
+    if(!path||path.length<2)return null;
+    const accuracy=Number.isFinite(input.accuracyMeters)?input.accuracyMeters!:12;
+    const located=locateOnRoute(path,next,input.travelledKm,input.totalKm,Math.max(15,Math.min(35,accuracy+10)));
+    if(!located)return null;
+    const sameRoute=track?.path===path&&trackS!==undefined&&!state.routeChanged;
+    const course=validGpsHeading(input.headingDegrees,input.speedMetersPerSecond);
+    const road=routeHeadingAt(path,located.along);
+    // Driving against the route: a real turnaround moves back along it.
+    // One inverted GPS course on an advancing fix is just noise.
+    if(course!==null&&road!==null&&headingDifference(course,road)>110&&
+      (!sameRoute||located.along<trackS!-5))return null;
+    let currentS:number|undefined;
+    if(sameRoute){
+      const remaining=Math.max(0,startedAt+duration-clock.now());
+      const fraction=duration>0?Math.min(1,Math.max(0,1-remaining/duration)):1;
+      currentS=track!.fromS+(track!.toS-track!.fromS)*fraction;
+    }else if(previous.position)currentS=locateOnRoute(path,previous.position,input.travelledKm,input.totalKm,40)?.along;
+    let targetS=located.along;
+    if(sameRoute&&!state.jump&&!state.disconnected){
+      if(state.stopped)targetS=trackS!;
+      else{
+        // GPS noise along the street makes the arrow surge and brake on each
+        // fix. Doppler speed is far steadier: blend it with the position.
+        const speed=input.speedMetersPerSecond;
+        const predicted=trackS!+(speed!=null&&Number.isFinite(speed)&&speed>0?speed*state.interval/1000:located.along-trackS!);
+        const innovation=located.along-predicted;
+        targetS=Math.abs(innovation)>Math.max(25,accuracy*3)?located.along:predicted+innovation*0.5;
+        // Never drive the arrow backwards on noise; a large rewind is real.
+        if(targetS<trackS!&&located.along>trackS!-Math.max(20,accuracy*2))targetS=trackS!;
+      }
+    }
+    // A reliable GPS course (moving faster than walking) still pointing along
+    // the old street means a noisy fix crossed the corner early: stop where
+    // the road still agrees with the course instead of turning the arrow.
+    if(course!==null&&sameRoute&&targetS>trackS!&&headingDifference(routeHeadingAt(path,trackS!)??course,course)<=60){
+      let guarded=targetS;
+      while(guarded>trackS!&&headingDifference(routeHeadingAt(path,guarded)??course,course)>20)guarded=Math.max(trackS!,guarded-1);
+      targetS=guarded;
+    }
+    trackS=targetS;
+    const animate=currentS!==undefined&&!state.jump&&!state.disconnected;
+    const fromS=animate?currentS!:targetS;
+    const startRoad=routeHeadingAt(path,fromS);
+    // Continue from the heading on screen; the difference fades out while moving.
+    const headingOffset=animate&&previous.headingDegrees!==undefined&&startRoad!==null
+      ?shortestHeadingTransition(startRoad,previous.headingDegrees)-startRoad:0;
+    cancel();pendingTurn=undefined;
+    track={path,fromS,toS:targetS,headingOffset};
+    from=pointAlongRoute(path,fromS);target=pointAlongRoute(path,targetS);startedAt=clock.now();
+    fromHeading=targetHeading=undefined;
+    duration=animate&&(fromS!==targetS||Math.abs(headingOffset)>0.01)?state.cadence:0;
+    const result=snapshot();
+    if(result.position)paint(result.position,result.headingDegrees);
+    if(duration>0)frame=clock.request(tick);
+    return result;
   };
   const visibility=()=>{hidden=document.hidden;clear();};
   if(typeof document!=='undefined')document.addEventListener('visibilitychange',visibility);
@@ -118,6 +190,12 @@ export function createGpsDisplayMotion(paint:(point:CameraPoint,heading?:number)
       raw=[...point];receivedAt=now;sampleTime=timestamp;lastPath=input.routePath;
       if(ignoreJitter&&input.enabled&&!input.reducedMotion&&!routeChanged)return snapshot();
       const next=ignoreJitter?stationaryAnchor!:point;
+      if(input.enabled&&!input.reducedMotion){
+        const located=routeFollow(input,next,previous,{routeChanged,stopped,disconnected:elapsed>4000||interval>4000,cadence,
+          interval,jump:!!previous.position&&distance(previous.position,next)>Math.max(100,Math.max(0,input.speedMetersPerSecond??0)*3)});
+        if(located)return located;
+      }
+      track=undefined;trackS=undefined;
       const roadHeading=input.enabled?navigationRoadHeading(input.routePath,next,input.headingDegrees,
         input.speedMetersPerSecond,input.accuracyMeters,input.travelledKm,input.totalKm):null;
       const disconnected=elapsed>4000||interval>4000;
