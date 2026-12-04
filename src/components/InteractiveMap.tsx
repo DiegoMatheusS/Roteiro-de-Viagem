@@ -43,7 +43,7 @@ import type { NavigationPins, NavigationPinController } from '../services/mapLib
 import { arrowHeadingStyle } from '../services/gpsHeading';
 import { setGpsMarkerState,shouldShowDestinationPin } from '../services/gpsMarkerState';
 import {createGpsDisplayMotion} from '../services/gpsDisplayMotion';
-import {NAVIGATION_ENTRY_ZOOM, createHybridCameraPort, type CameraMode } from '../services/mapCameraController';
+import {NAVIGATION_ENTRY_ZOOM, NAVIGATION_ENTRY_MS, createHybridCameraPort, type CameraMode } from '../services/mapCameraController';
 import {mapRouteFitKey,shouldFitMapRoute,shouldAutoFitRouteCamera} from '../services/mapRouteFit';
 import { bindManualMapZoom } from '../services/mapUserZoomGestures';
 import {createNavigationIdleFollow} from '../services/navigationIdleFollow';
@@ -262,6 +262,18 @@ const HybridInteractiveMap: React.FC<MapRendererProps & {resumeViewport?:MapFall
   const livePinGroupRef = useRef<L.LayerGroup | null>(null);
   const liveFallbackRef = useRef<L.Marker | null>(null);
   const liveMotionRef=useRef<ReturnType<typeof createGpsDisplayMotion>|null>(null);
+  // An entry or recenter flight owns the fallback camera until it lands.
+  const fallbackCameraBusyUntilRef=useRef(0);
+  const followUserRef=useRef(followUser);followUserRef.current=followUser;
+  // Leaflet owns this camera: it rides the arrow every display frame while it
+  // follows, so a road-locked or coasting arrow never drifts off center.
+  const followArrowFrameRef=useRef((point:[number,number])=>{
+    const map=mapInstanceRef.current;
+    if(!map||!navigationModeRef.current||!followUserRef.current||followSuspendedRef.current||!lastFollowRef.current||
+      performance.now()<fallbackCameraBusyUntilRef.current||
+      (window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches??false))return;
+    createHybridCameraPort(map).track!(point);
+  });
   const liveFallbackHeadingRef = useRef<number|null>(null);
   const progressGroupRef = useRef<L.LayerGroup | null>(null);
   const milestoneGroupRef=useRef<L.LayerGroup|null>(null);
@@ -451,6 +463,7 @@ const HybridInteractiveMap: React.FC<MapRendererProps & {resumeViewport?:MapFall
         cameraModeChangeRef.current?.('following');
         const reducedMotion=window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches??false;
         // Leaflet owns the fallback camera, so never move MapLibre independently.
+        if(!reducedMotion)fallbackCameraBusyUntilRef.current=performance.now()+550;
         createHybridCameraPort(map).recenter(point,true,reducedMotion,policeOverviewRef.current);
         policeOverviewRef.current=false;
         return true;
@@ -612,6 +625,7 @@ const HybridInteractiveMap: React.FC<MapRendererProps & {resumeViewport?:MapFall
     const map = mapInstanceRef.current;
     const reducedMotion=window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ?? false;
     // Hybrid map: Leaflet is the only camera owner. MapLibre follows its viewport.
+    if(!reducedMotion)fallbackCameraBusyUntilRef.current=performance.now()+550;
     createHybridCameraPort(map).recenter(userLiveCoords,navigationModeRef.current,reducedMotion,true);
     // GPS/readiness changes retry a pending command, never a consumed one.
   }, [centerOnUserRequest,userLiveCoords?.[0],userLiveCoords?.[1],hasMapReady]);
@@ -1058,7 +1072,7 @@ const HybridInteractiveMap: React.FC<MapRendererProps & {resumeViewport?:MapFall
     void import('../services/mapLibreNavigationPins').then(({createRoleNavigationPins})=>{
       if (disposed || vectorMapRef.current!==gl) return;
       try {
-        const controller=createRoleNavigationPins(gl);
+        const controller=createRoleNavigationPins(gl,point=>followArrowFrameRef.current(point));
         controller.update(navigationPinInputs.current);
         vectorNavigationController.current=controller;
         navigationPinGroupRef.current?.clearLayers();
@@ -1169,6 +1183,7 @@ const HybridInteractiveMap: React.FC<MapRendererProps & {resumeViewport?:MapFall
   useEffect(()=>{
     const motion=createGpsDisplayMotion((point,heading)=>{
       liveFallbackRef.current?.setLatLng(point);
+      followArrowFrameRef.current(point);
       if(heading!==undefined)liveFallbackHeadingRef.current=arrowHeadingStyle(
         liveFallbackRef.current?.getElement()?.querySelector('svg')??null,liveFallbackHeadingRef.current,heading,null,true);
     });
@@ -1719,10 +1734,12 @@ const HybridInteractiveMap: React.FC<MapRendererProps & {resumeViewport?:MapFall
     if (!changed) return;
     if (!last && !followSuspendedRef.current) {
       const reducedMotion=window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ?? false;
+      if(!reducedMotion)fallbackCameraBusyUntilRef.current=performance.now()+NAVIGATION_ENTRY_MS;
       createHybridCameraPort(map).firstGpsFix(target,reducedMotion);
     } else if (followUser && !followSuspendedRef.current) {
       const reducedMotion=window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ?? false;
-      createHybridCameraPort(map).follow(target,reducedMotion,motion?.durationMs);
+      // Animated display frames pan the camera themselves (followArrowFrameRef).
+      if(reducedMotion)createHybridCameraPort(map).follow(target,reducedMotion,motion?.durationMs);
     }
     lastFollowRef.current = target;
     followRefreshRef.current=false;

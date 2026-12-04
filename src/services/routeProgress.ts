@@ -120,10 +120,11 @@ export function routeProgressIndex(
 /** Quantize the snapped position to 20m so sparse road geometries update the
  * drawn line without uploading thousands of GeoJSON coordinates every GPS tick. */
 export function routeProgressRenderKey(
-  path:Coordinates[],location?:Coordinates,travelledKm=0,totalKm=0
+  path:Coordinates[],location?:Coordinates,travelledKm=0,totalKm=0,stepMeters=20
 ):string|null{
   const point=projectRouteProgress(path,location,travelledKm,totalKm);
-  return point?`${point.segmentStart}:${Math.floor(point.fraction*point.segmentMeters/20)}`:null;
+  const step=Number.isFinite(stepMeters)&&stepMeters>0?stepMeters:20;
+  return point?`${point.segmentStart}:${Math.floor(point.fraction*point.segmentMeters/step)}`:null;
 }
 
 /** Divide a linha rodoviária em trechos percorridos e a percorrer.

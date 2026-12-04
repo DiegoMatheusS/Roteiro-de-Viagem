@@ -34,6 +34,8 @@ test('GPS-only navigation renders do not repeatedly publish visible POIs',()=>{
   const source=readFileSync(new URL('../src/components/StandaloneNavigationMap.tsx',import.meta.url),'utf8');
   assert.match(source,/if\(placesChanged\|\|viewportDirty\)\{publishPlaces\(\);viewportDirty=false;\}/);
   assert.match(source,/if\(mapUpdates.paused\(\)\)requestRender\(\)/);
-  assert.match(source,/map\.on\('moveend',publishViewport\)/);
+  // Real moves publish on moveend; per-frame GPS tracking moves do not.
+  assert.match(source,/const publishMovedViewport=\(event:unknown\)=>\{if\(!isTrackEvent\(event\)\)publishViewport\(\);\};/);
+  assert.match(source,/map\.on\('moveend',publishMovedViewport\)/);
   assert.match(source,/const publishViewport=\(\)=>\{/);
 });

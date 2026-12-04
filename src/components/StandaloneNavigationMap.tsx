@@ -9,13 +9,13 @@ import type {MapRendererProps} from './InteractiveMap';
 import {canRenderVectorMap,applyRoleVectorPalette} from '../services/mapVectorStyle';
 import {useMapAppearance} from '../hooks/useMapAppearance';
 import type {MapTheme} from '../services/mapAppearance';
-import {createStandaloneMapLibreCameraPort,orientMapLibreCamera,NAVIGATION_ENTRY_ZOOM} from '../services/mapCameraController';
+import {createStandaloneMapLibreCameraPort,orientMapLibreCamera,NAVIGATION_ENTRY_ZOOM,isTrackEvent} from '../services/mapCameraController';
 import {createNavigationCameraSession} from '../services/navigationCameraSession';
 import {createNavigationIdleFollow} from '../services/navigationIdleFollow';
 import {createMapGestureUpdates} from '../services/mapGestureUpdates';
 import {assessMapLoadFailure,shouldReloadAfterReconnect} from '../services/mapNetworkRecovery';
 import {mapRouteFitKey,shouldFitMapRoute,shouldAutoFitRouteCamera} from '../services/mapRouteFit';
-import {decideRouteRender,stableList,mapPixelRatio} from '../services/mapRouteRenderPolicy';
+import {decideRouteRender,stableList,mapPixelRatio,routeRenderGapMs} from '../services/mapRouteRenderPolicy';
 import {bindManualMapZoom} from '../services/mapUserZoomGestures';
 import {bindMapResumeRefresh} from '../services/mapResumeRefresh';
 import {updateRoleVectorRoutes,queryRoleVectorAlternative,queryRoleRouteEditPoint} from '../services/mapLibreRouteLayers';
@@ -288,7 +288,31 @@ export default function StandaloneNavigationMap(props:MapRendererProps & {onUnav
       editablePin=marker;editedAt=key;
     };
     let visibleKey='';
-    const navigation=createRoleNavigationPins(map);
+    // The travelled (grey) part ends under the arrow, not at the raw GPS fix.
+    let arrowPoint:[number,number]|undefined;
+    const routeOptions=(p:typeof latest.current)=>({routePath:p.routePath||[],alternatives:p.routeAlternatives||[],
+      selectedRouteId:p.selectedRouteId,modalityColor:COLORS[p.routeModality||'panoramica'],
+      userLocation:p.navigationMode&&p.userLiveCoords&&arrowPoint?arrowPoint:p.userLiveCoords,
+      progressStepMeters:p.navigationMode?2:undefined,
+      travelledDistanceKm:p.travelledDistanceKm||0,
+      totalRouteKm:p.totalRouteKm||0,navigationMode:p.navigationMode??false,blueRoute:p.blueRoute??false,theme:activeTheme,policeActive:Boolean(p.policeRoute)});
+    const refreshRouteProgress=(point:[number,number])=>{
+      arrowPoint=point;
+      const p=latest.current;
+      if(!loaded||!map.isStyleLoaded()||!p.userLiveCoords||!(p.routePath?.length)||userInteracting()||lastRouteRenderAt===-Infinity)return;
+      const now=performance.now();
+      // Same upload budget as GPS renders: 250 ms, up to 1 s on long routes.
+      if(now-lastRouteRenderAt<routeRenderGapMs(p.routePath.length))return;
+      lastRouteRenderAt=now;
+      lastRouteFeatureCount=updateRoleVectorRoutes(map,routeOptions(p));
+    };
+    // Every display frame of the arrow also places the camera (when it is
+    // following), so arrow and map move and turn together.
+    const navigation=createRoleNavigationPins(map,(point,heading)=>{
+      if(disposed||failed||!latest.current.navigationMode)return;
+      camera.frame(point,courseModeRef.current?(heading??course??0):0);
+      refreshRouteProgress(point);
+    });
     const trip=createRoleTripPins(map,{openFuel:(id,section)=>setStation({id,section})});
     const weather=createRoleWeatherPins(map);
     const alerts=createRoleMaplibreRoadAlertController(map,(entry,marker)=>{
@@ -417,10 +441,7 @@ export default function StandaloneNavigationMap(props:MapRendererProps & {onUnav
           routeDeferred=false;
           lastRouteRenderAt=now;
           lastRouteRenderInputs=routeInputs;
-          lastRouteFeatureCount=updateRoleVectorRoutes(map,{routePath:p.routePath||[],alternatives:p.routeAlternatives||[],
-            selectedRouteId:p.selectedRouteId,modalityColor:COLORS[p.routeModality||'panoramica'],
-            userLocation:p.userLiveCoords,travelledDistanceKm:p.travelledDistanceKm||0,
-            totalRouteKm:p.totalRouteKm||0,navigationMode:p.navigationMode??false,blueRoute:p.blueRoute??false,theme:activeTheme,policeActive:Boolean(p.policeRoute)});
+          lastRouteFeatureCount=updateRoleVectorRoutes(map,routeOptions(p));
         }
         const featureCount=lastRouteFeatureCount;
         if(featureCount>0)container.current?.setAttribute('data-role-vector-routes',String(featureCount));
@@ -633,14 +654,18 @@ export default function StandaloneNavigationMap(props:MapRendererProps & {onUnav
       }
       lastDrivingViewport=now;publishViewport();
     };
-    const markBusy=()=>{
+    const markBusy=(event?:unknown)=>{
+      if(isTrackEvent(event))return;
       const root=container.current?.parentElement;
       if(root&&!disposed)root.dataset.mapIdle='false';
     };
     map.on('movestart',markBusy);
     map.on('zoom',updateRadarZoom);
     map.on('idle',publishIdle);
-    map.on('moveend',publishViewport);
+    // Per-frame tracking ends a move every frame; publish those at most once
+    // a second through publishDrivingViewport, like the old GPS easing.
+    const publishMovedViewport=(event:unknown)=>{if(!isTrackEvent(event))publishViewport();};
+    map.on('moveend',publishMovedViewport);
     map.on('move',publishDrivingViewport);
     // Begin exploring on deliberate gestures only. Do not count programmatic
     // GPS panning, and never recenter while fingers are still on the canvas.
@@ -802,7 +827,7 @@ export default function StandaloneNavigationMap(props:MapRendererProps & {onUnav
       map.off('click',select);map.off('dragstart',userGesture);map.off('zoomstart',userZoomGesture);map.off('rotatestart',userGesture);map.off('pitchstart',userGesture);
       editablePin?.remove();
       closurePopup?.remove();
-      map.off('error',onError);map.off('webglcontextlost',fail);map.off('load',load);map.off('idle',retry);map.off('moveend',publishViewport);map.off('idle',publishIdle);map.off('movestart',markBusy);map.off('style.load',styleLoaded);
+      map.off('error',onError);map.off('webglcontextlost',fail);map.off('load',load);map.off('idle',retry);map.off('moveend',publishMovedViewport);map.off('idle',publishIdle);map.off('movestart',markBusy);map.off('style.load',styleLoaded);
       navigation.destroy();trip.destroy();weather.destroy();alerts.destroy();markers.destroy();
       registeredBuildings.destroy();
       map.stop();map.remove();

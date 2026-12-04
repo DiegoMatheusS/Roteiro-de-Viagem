@@ -35,7 +35,15 @@ export interface CameraPort {
   follow(point:CameraPoint,reducedMotion:boolean,durationMs?:number):void;
   /** Optional: native turn zoom, never invoked by the raster/Leaflet fallback. */
   zoomToTurn?(point:CameraPoint,zoom:number,reducedMotion:boolean,durationMs?:number):void;
+  /** Optional: place the camera on the driving arrow for one animation frame.
+   * Center and rotation then come from the same frame as the arrow, so the
+   * map turns exactly as the arrow sweeps through a corner. */
+  track?(point:CameraPoint,bearing?:number):void;
 }
+/** Tag on camera events caused by per-frame tracking, so listeners that do
+ * heavy work on moveend can tell them from a real move. */
+export const TRACK_EVENT={roleTrack:true} as const;
+export const isTrackEvent=(event:unknown)=>Boolean((event as {roleTrack?:boolean}|null)?.roleTrack);
 interface LeafletCamera {
   getZoom():number;
   stop():unknown;
@@ -49,6 +57,8 @@ interface LeafletCamera {
 /** Current production camera owner: both Leaflet overlays and MapLibre bridge use its viewport. */
 export function createHybridCameraPort(map:LeafletCamera):CameraPort {
   return {
+    // One display frame of the arrow: no easing, the frames are the animation.
+    track:point=>{map.panTo(point,{animate:false});},
     zoom:()=>map.getZoom(),
     stop:()=>{map.stop();},
     firstGpsFix(point,reducedMotion=true){
@@ -83,7 +93,9 @@ interface StandaloneMapLibreCamera {
   getPitch?():number;
   getContainer?():{clientHeight:number};
   stop():unknown;
-  jumpTo(options:{center:[number,number];zoom?:number;bearing?:number;pitch?:number;padding?:CameraInsets}):unknown;
+  getCenter?():{lng:number;lat:number};
+  getBearing?():number;
+  jumpTo(options:{center:[number,number];zoom?:number;bearing?:number;pitch?:number;padding?:CameraInsets},eventData?:unknown):unknown;
   easeTo(options:{center:[number,number];zoom?:number;bearing?:number;pitch?:number;padding?:CameraInsets;
     duration:number;easing?:(t:number)=>number;easeId?:string}):unknown;
   fitBounds(bounds:[[number,number],[number,number]],options:{
@@ -93,7 +105,7 @@ interface StandaloneMapLibreCamera {
 interface CameraInsets {top:number;right:number;bottom:number;left:number}
 /** Standalone-only adapter. Never used while MapLibre is inside Leaflet. */
 export function createStandaloneMapLibreCameraPort(
-  map:StandaloneMapLibreCamera,getBearing?:()=>number
+  map:StandaloneMapLibreCamera,getBearing?:()=>number,now:()=>number=()=>performance.now()
 ):CameraPort {
   const lngLat=([lat,lon]:CameraPoint):[number,number]=>[lon,lat];
   const orientation=()=>{
@@ -108,6 +120,15 @@ export function createStandaloneMapLibreCameraPort(
   let pendingView:ReturnType<typeof navigationView>|null=null;
   let pendingZoom:number|undefined;
   const linear=(t:number)=>t;
+  // Per-frame tracking. Another camera animation (entry, recenter, focus)
+  // keeps the camera until it ends; tracking then blends in from where the
+  // camera is instead of jumping to the arrow.
+  let tracking=false,animatingUntil=0;
+  let blend:{start:number;center:[number,number];bearing:number}|null=null;
+  let zoomMove:{from:number;to:number;start:number;duration:number}|null=null;
+  const TRACK_BLEND_MS=350,TRACK_ZOOM_MS=900;
+  const smooth=(t:number)=>t<=0?0:t>=1?1:t*t*(3-2*t);
+  const animating=(durationMs:number)=>{tracking=false;blend=null;zoomMove=null;animatingUntil=now()+durationMs;};
   const followAnimation=(durationMs?:number)=>durationMs===undefined?{}:{easing:linear,easeId:'role-gps-follow'};
   const continuingView=()=>{
     // A GPS fix can arrive during the recenter animation. Carry its target
@@ -121,18 +142,18 @@ export function createStandaloneMapLibreCameraPort(
     zoom:()=>map.getZoom(),
     // The session invokes this once before a manual gesture starts. MapLibre
     // 6 does not forward an allowGestures argument on the public Map.stop().
-    stop:()=>{pendingView=null;pendingZoom=undefined;map.stop();},
+    stop:()=>{pendingView=null;pendingZoom=undefined;tracking=false;blend=null;zoomMove=null;animatingUntil=0;map.stop();},
     firstGpsFix(point,reducedMotion=true){
       pendingView=reducedMotion?null:navigationView();
       pendingZoom=reducedMotion?undefined:NAVIGATION_START_ZOOM;
       const view={center:lngLat(point),zoom:NAVIGATION_START_ZOOM,...orientation(),...navigationView()};
       if(reducedMotion)map.jumpTo(view);
-      else map.easeTo({...view,duration:NAVIGATION_ENTRY_MS});
+      else{animating(NAVIGATION_ENTRY_MS);map.easeTo({...view,duration:NAVIGATION_ENTRY_MS});}
     },
     focus(point,zoom,reducedMotion=true){
       pendingZoom=undefined;
       if(reducedMotion)map.jumpTo({center:lngLat(point),zoom,...orientation()});
-      else map.easeTo({center:lngLat(point),zoom,duration:1200,...orientation()});
+      else{animating(1200);map.easeTo({center:lngLat(point),zoom,duration:1200,...orientation()});}
     },
     fitRoute(points,padding){
       const valid=points.filter(([lat,lon])=>Number.isFinite(lat)&&Number.isFinite(lon)&&Math.abs(lat)<=90&&Math.abs(lon)<=180);
@@ -157,7 +178,7 @@ export function createStandaloneMapLibreCameraPort(
       pendingView=navigation&&restoreNavigationView?navigationView():null;
       const view=pendingView??{};
       if(reducedMotion){map.jumpTo({center:lngLat(point),zoom,...orientation(),...view});pendingView=null;}
-      else map.easeTo({center:lngLat(point),zoom,duration:550,...orientation(),...view});
+      else{animating(550);map.easeTo({center:lngLat(point),zoom,duration:550,...orientation(),...view});}
     },
     follow(point,reducedMotion,durationMs){
       const view=continuingView();
@@ -167,9 +188,42 @@ export function createStandaloneMapLibreCameraPort(
     zoomToTurn(point,zoom,reducedMotion,durationMs){
       // One owner, one camera move: keep the vehicle centered through zoom.
       pendingZoom=zoom;
+      if(tracking&&!reducedMotion){
+        // The frame loop owns the camera: zoom in step with it.
+        zoomMove={from:map.getZoom(),to:zoom,start:now(),duration:TRACK_ZOOM_MS};
+        return;
+      }
       const view=continuingView();
       if(reducedMotion){map.jumpTo({center:lngLat(point),...view,zoom,...orientation()});pendingView=null;}
       else map.easeTo({center:lngLat(point),...view,zoom,duration:durationMs??235,...followAnimation(durationMs),...orientation()});
+    },
+    track(point,bearing){
+      const time=now();
+      if(time<animatingUntil)return;
+      if(!tracking){
+        tracking=true;
+        const center=map.getCenter?.();
+        blend=center?{start:time,center:[center.lat,center.lng],bearing:map.getBearing?.()??0}:null;
+      }
+      let target=point,heading=bearing??getBearing?.();
+      if(blend){
+        const t=smooth((time-blend.start)/TRACK_BLEND_MS);
+        target=[blend.center[0]+(point[0]-blend.center[0])*t,blend.center[1]+(point[1]-blend.center[1])*t];
+        if(heading!==undefined&&Number.isFinite(heading)){
+          const delta=((heading-blend.bearing+540)%360)-180;
+          heading=blend.bearing+delta*t;
+        }
+        if(t>=1)blend=null;
+      }
+      let zoom:number|undefined;
+      if(zoomMove){
+        const t=smooth((time-zoomMove.start)/zoomMove.duration);
+        zoom=zoomMove.from+(zoomMove.to-zoomMove.from)*t;
+        if(t>=1)zoomMove=null;
+      }
+      const view=continuingView();
+      map.jumpTo({center:lngLat(target),...view,...(zoom===undefined?{}:{zoom}),
+        ...(heading!==undefined&&Number.isFinite(heading)?{bearing:heading}:{})},TRACK_EVENT);
     }
   };
 }

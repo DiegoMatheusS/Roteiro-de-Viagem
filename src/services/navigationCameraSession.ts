@@ -31,6 +31,11 @@ export function createNavigationCameraSession(camera:CameraPort,onMode:(mode:Cam
   let lastReducedMotion=false;
   let manualZoom=false;
   let nearTurnZoom=false;
+  let followUser=true;
+  /** The display animation drives the camera every frame (see frame()). */
+  const tracks=(input:NavigationCameraInput)=>!!camera.track&&!input.reducedMotion&&input.followDurationMs!==undefined;
+  let tracked=false;
+  let lastFrame:CameraPoint|null=null;
   const mode=(next:boolean)=>{
     if(exploring===next)return;
     exploring=next;onMode(next?'exploring':'following');
@@ -47,6 +52,15 @@ export function createNavigationCameraSession(camera:CameraPort,onMode:(mode:Cam
     return true;
   };
   return {
+    /** One display frame of the driving arrow. While following, the camera
+     * sits on it with the arrow's own heading; exploring, a stale fix, a
+     * reduced-motion preference or north-up maps never move it here. */
+    frame(point:CameraPoint,bearing?:number){
+      if(!navigating||exploring||!followUser||!tracked||!currentFixAvailable||!lastCameraPoint||
+        !point.every(Number.isFinite))return;
+      lastFrame=[...point];
+      camera.track!(point,bearing);
+    },
     snapshot(){
       return {mode:(exploring?'exploring':'following') as CameraMode,
         centerRequest,position:last?[...last] as CameraPoint:null};
@@ -80,8 +94,10 @@ export function createNavigationCameraSession(camera:CameraPort,onMode:(mode:Cam
     update(input:NavigationCameraInput){
       navigating=input.navigationMode;
       lastReducedMotion=input.reducedMotion;
+      followUser=input.followUser;
+      tracked=navigating&&tracks(input);
       if(!navigating){
-        last=null;lastCameraPoint=null;lastBearing=undefined;currentFixAvailable=false;
+        last=null;lastCameraPoint=null;lastBearing=undefined;currentFixAvailable=false;lastFrame=null;
         manualZoom=false;nearTurnZoom=false;mode(false);
       }
       const point=input.position;
@@ -121,6 +137,12 @@ export function createNavigationCameraSession(camera:CameraPort,onMode:(mode:Cam
           // as competing animations on the same GPS sample.
           const zoomed=turnZoom(input,point);
           if(zoomed){
+            lastCameraPoint=[...point];lastBearing=input.bearing;
+          }else if(tracked){
+            // frame() places the camera; a follow easing would fight it. A
+            // north/course toggle while no frame runs (stopped) applies now.
+            if(input.followUser&&input.bearing!==undefined&&input.bearing!==lastBearing)
+              camera.follow(lastFrame??point,input.reducedMotion);
             lastCameraPoint=[...point];lastBearing=input.bearing;
           }else if(changed&&input.followUser){
             // Heading can rotate while stopped; do not follow GPS stationary drift.
