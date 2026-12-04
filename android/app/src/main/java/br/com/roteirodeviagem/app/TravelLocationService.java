@@ -41,6 +41,14 @@ public class TravelLocationService extends Service implements LocationListener, 
   private double distanceKm=0;
   private Location previous;
   private long lastSend=0;
+  /** Quando o último fix do chip GPS foi aceito (relógio monotônico). */
+  private long lastGpsFixElapsed=0;
+  /** Fix de satélite: precisão máxima para guiar e somar distância. */
+  static final float GPS_MAX_ACCURACY_METERS=50f;
+  /** Fix de rede/fused (Wi-Fi, celular): só posiciona a seta, sem somar distância. */
+  static final float ASSIST_MAX_ACCURACY_METERS=100f;
+  /** Com GPS recente, fixes de rede (menos precisos) são ignorados. */
+  static final long GPS_PRIORITY_MS=3000;
   private LocationManager manager;
   private SensorManager sensors;
   private Sensor rotationSensor;
@@ -100,8 +108,36 @@ public class TravelLocationService extends Service implements LocationListener, 
     startForeground(41,notification); running=true;
     if(sensors!=null&&rotationSensor!=null)sensors.registerListener(this,rotationSensor,SensorManager.SENSOR_DELAY_UI);
     try { manager.removeUpdates(this); manager.requestLocationUpdates(LocationManager.GPS_PROVIDER,750,0,this); }
-    catch(SecurityException|IllegalArgumentException error) { stopSelf(); }
+    catch(SecurityException|IllegalArgumentException error) { stopSelf(); return START_NOT_STICKY; }
+    requestAssistUpdates();
     return START_NOT_STICKY;
+  }
+  /** Dentro de casa ou em garagem o provedor só-GPS pode ficar minutos sem fix,
+   * enquanto Início/Explorar (fused) já mostram a posição. Assina também o
+   * provedor fused (Android 12+) ou o de rede, e aproveita um fix recente. */
+  private void requestAssistUpdates() {
+    String assist=assistProvider();
+    if(assist!=null) {
+      try { if(manager.isProviderEnabled(assist)) manager.requestLocationUpdates(assist,1000,0,this); }
+      catch(SecurityException|IllegalArgumentException ignored) { /* GPS segue sozinho. */ }
+    }
+    for(String provider:new String[]{LocationManager.GPS_PROVIDER,assist}) {
+      if(provider==null) continue;
+      try { Location cached=manager.getLastKnownLocation(provider); if(cached!=null) onLocationChanged(cached); }
+      catch(SecurityException|IllegalArgumentException ignored) {}
+    }
+  }
+  private String assistProvider() {
+    if(manager==null) return null;
+    java.util.List<String> providers=manager.getAllProviders();
+    if(Build.VERSION.SDK_INT>=31 && providers.contains(LocationManager.FUSED_PROVIDER)) return LocationManager.FUSED_PROVIDER;
+    return providers.contains(LocationManager.NETWORK_PROVIDER)?LocationManager.NETWORK_PROVIDER:null;
+  }
+  /** Regra pura (testável): aceita o fix para posicionar a seta? */
+  static boolean acceptFix(boolean fromGps,boolean hasAccuracy,float accuracy,long nowMillis,long timestampMillis,long sinceLastGpsMillis) {
+    if(!isFreshGpsFix(nowMillis,timestampMillis) || !hasAccuracy) return false;
+    if(fromGps) return accuracy<=GPS_MAX_ACCURACY_METERS;
+    return accuracy<=ASSIST_MAX_ACCURACY_METERS && sinceLastGpsMillis>GPS_PRIORITY_MS;
   }
   private void persist() { if(!tripId.isEmpty()) pref.edit().putString("tripId",tripId).putLong("distance",Double.doubleToLongBits(distanceKm)).apply(); }
   /** Discard cached fixes older than 6 s before tracking, distance or convoy upload. */
@@ -110,16 +146,22 @@ public class TravelLocationService extends Service implements LocationListener, 
     return age>=-5000 && age<=6000;
   }
   @Override public void onLocationChanged(Location location) {
-    if(!isFreshGpsFix(System.currentTimeMillis(),location.getTime()) || !location.hasAccuracy() || location.getAccuracy()>50) { previous=null; return; }
+    boolean fromGps=LocationManager.GPS_PROVIDER.equals(location.getProvider());
+    long elapsed=android.os.SystemClock.elapsedRealtime();
+    long sinceGps=lastGpsFixElapsed==0?Long.MAX_VALUE:elapsed-lastGpsFixElapsed;
+    if(!acceptFix(fromGps,location.hasAccuracy(),location.getAccuracy(),System.currentTimeMillis(),location.getTime(),sinceGps)) { if(fromGps) previous=null; return; }
+    if(fromGps) lastGpsFixElapsed=elapsed;
     JSObject pos=new JSObject(); JSArray coords=new JSArray(); coords.put((Object)location.getLatitude()); coords.put((Object)location.getLongitude());
     pos.put("coords",coords); pos.put("accuracyMeters",location.getAccuracy());
     declinationDegrees=new GeomagneticField((float)location.getLatitude(),(float)location.getLongitude(),(float)location.getAltitude(),location.getTime()).getDeclination(); pos.put("timestamp",location.getTime()); pos.put("speedMetersPerSecond",location.hasSpeed()?location.getSpeed():org.json.JSONObject.NULL); pos.put("headingDegrees",location.hasBearing() && Float.isFinite(location.getBearing()) ? location.getBearing() : org.json.JSONObject.NULL); lastPosition=pos;
-    if(!tripId.isEmpty() && previous!=null) {
+    if(location.getAccuracy()>GPS_MAX_ACCURACY_METERS) {
+      // Fix grosseiro de rede: mostra a posição, mas não soma distância.
+    } else if(!tripId.isEmpty() && previous!=null) {
       double seconds=(location.getTime()-previous.getTime())/1000.0, meters=previous.distanceTo(location);
       if(seconds>0 && seconds<=30 && meters/seconds*3.6<=200 && meters>=Math.max(3,(previous.getAccuracy()+location.getAccuracy())/2)) { distanceKm+=meters/1000; previous=location; persist(); }
       else if(seconds>30 || meters/Math.max(seconds,0.001)*3.6>200) previous=location;
     } else previous=location;
-    if(convoyId!=null && !convoyId.isEmpty() && System.currentTimeMillis()-lastSend>=5000) {
+    if(location.getAccuracy()<=GPS_MAX_ACCURACY_METERS && convoyId!=null && !convoyId.isEmpty() && System.currentTimeMillis()-lastSend>=5000) {
       lastSend=System.currentTimeMillis(); String group=convoyId, token=locationToken, targetOrigin=origin, targetCookie=cookie;
       JSObject data=new JSObject(); data.put("enabled",true); data.put("locationToken",token); data.put("coords",coords); data.put("accuracyMeters",location.getAccuracy()); java.text.SimpleDateFormat format=new java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'",java.util.Locale.US); format.setTimeZone(java.util.TimeZone.getTimeZone("UTC")); data.put("timestamp",format.format(new java.util.Date(location.getTime())));
       io.execute(() -> { int status=send(group,data.toString(),targetOrigin,targetCookie); if((status==401 || status==403 || status==404 || status==409) && group.equals(convoyId) && token.equals(locationToken)) { convoyId=""; activeConvoyId=""; if(tripId.isEmpty()) stopSelf(); } });
@@ -144,7 +186,7 @@ public class TravelLocationService extends Service implements LocationListener, 
     if(Double.isFinite(heading))deviceHeadingDegrees=heading;
   }
   @Override public void onAccuracyChanged(Sensor sensor,int accuracy) {}
-  @Override public void onProviderDisabled(String provider) { previous=null; lastPosition=null; }
+  @Override public void onProviderDisabled(String provider) { if(LocationManager.GPS_PROVIDER.equals(provider)) { previous=null; lastPosition=null; } }
   @Override public void onTaskRemoved(Intent rootIntent) { stopForUser();super.onTaskRemoved(rootIntent); }
   @Override public void onProviderEnabled(String provider) {}
   @Override public void onStatusChanged(String provider,int status,Bundle extras) {}
