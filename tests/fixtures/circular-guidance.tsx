@@ -1,4 +1,4 @@
-import React,{useState} from 'react';
+import React,{useEffect,useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {ActiveTripModal} from '../../src/components/ActiveTripModal';
 import type { ReroutedNavigation } from '../../src/services/autoReroute';
@@ -28,6 +28,35 @@ function Fixture(){
   const [scenario,setScenario]=useState('start');
   const [reroute, setReroute] = useState<ReroutedNavigation>();
   const isDirect = new URLSearchParams(location.search).has('closure');
+  // Scenic "Rota turística" (default of the destination search): the driver
+  // turns north into a street that is not on the route, one GPS fix a second.
+  const isDetour = new URLSearchParams(location.search).has('detour');
+  const [detourSecond,setDetourSecond]=useState(0);
+  useEffect(()=>{
+    if(!isDetour||reroute)return;
+    const timer=setInterval(()=>setDetourSecond(value=>value+1),1000);
+    return ()=>clearInterval(timer);
+  },[isDetour,reroute]);
+  if(isDetour){
+    const detourPath:[number,number][]=[[0,0],[0,.005],[0,.01]];
+    const scenic:[number,number]=[0,.007];
+    const trip={...draft,routePath:detourPath,routeSteps:[
+        {coords:detourPath[0],distanceFromStartKm:0,type:'depart',name:'Saída'},
+        {coords:detourPath[2],distanceFromStartKm:1.1,type:'arrive',name:'Destino'}] as NavigationManeuver[],
+      destinationCoords:detourPath[2],distanceKm:1.1,durationMinutes:4,isCircular:false,
+      routingSource:'OSRM' as const,waypointOrder:[detourPath[0],scenic,detourPath[2]],
+      stops:[{id:'scenic-1',name:'Praça',category:'endereco' as const,lat:scenic[0],lng:scenic[1],description:'Passagem turística no caminho',recommendedMinutes:0}],
+      navigationReroute:reroute};
+    const lat=reroute?.originCoords[0]??detourSecond*.00008;
+    return <ActiveTripModal isOpen trip={trip} vehicle={vehicle}
+      tracking={{status:'ready',lastKnownPosition:null,error:null,gpsStoppedByUser:false,retry:()=>{},distanceKm:.3,speedKmH:29,deviceHeadingDegrees:null,
+        position:{coords:[lat,.003],accuracyMeters:5,speedMetersPerSecond:8,headingDegrees:0,timestamp:Date.now()}}}
+      conditions={{busy:false,weatherError:'',tollError:'',refresh:()=>{}}}
+      onClose={()=>{}} onEndTrip={()=>{}} onCompleteTrip={()=>({newAchievements:[],leveledUp:false})}
+      onOpenSos={()=>{}} onOpenShareModal={()=>{}} onReturnHome={()=>{}}
+      onNavigationReroute={setReroute} onStopVisited={()=>{}}
+      onManualStopComplete={()=>false} onSkipStop={()=>false}/>;
+  }
   const isCrossing=scenario.startsWith('crossing');
   const path=isDirect?circuit.slice(0,2):isCrossing?crossing:circuit;
   const distanceKm=isCrossing?(scenario==='crossing-out'?1:5):scenario==='start'?0:3.98;
