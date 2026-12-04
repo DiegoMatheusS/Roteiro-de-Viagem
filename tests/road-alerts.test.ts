@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { openDatabase } from '../server/db';
 import { createApi } from '../server/app';
 import { distanceToRouteKm } from '../server/roadAlerts';
-import { upcomingRoadAlert } from '../src/services/roadAlertDistance';
+import { radarAlertDistanceKm, RADAR_ALERT_FAST_SPEED_KMH, upcomingRoadAlert } from '../src/services/roadAlertDistance';
 import { roadAlertBannerText } from '../src/services/roadAlertPresentation';
 import {roadAlertSeverity,roadAlertLayerPriority} from '../src/services/roadAlertPriority';
 import { DatabaseSync } from 'node:sqlite';
@@ -223,4 +223,35 @@ test('new hazard categories and nearby community checks require three independen
     assert.equal((await call('POST','/road-alerts/route',{routePath:route})).data.alerts.length,kinds.length-1);
     assert.equal((await call('POST',endpoint,{...sample,present:true},admin.cookie)).status,409);
   } finally { await new Promise<void>(resolve=>server.close(()=>resolve())); db.close(); }
+});
+
+test('radar só aparece a 300 m, ou 600 m quando o carro está acima de 80 km/h', () => {
+  const radar = { kind: 'speed_camera' as const, createdAt: new Date().toISOString(),
+    expiresAt: new Date(Date.now() + 60000).toISOString(), note:'', id:'r', lat:-23.5, lng:-46.59 };
+  const kmToLng = (km: number) => km / (111.195 * Math.cos(23.5 * Math.PI / 180));
+  const at = (km: number): [number, number] => [-23.5, -46.59 - kmToLng(km)];
+  const now = Date.now();
+  // 1,7 km antes: nada, nem rápido.
+  assert.equal(upcomingRoadAlert([radar],route,at(1.7),0,2,now,{speedKmH:110}),null);
+  // 450 m antes: só aparece em velocidade.
+  assert.equal(upcomingRoadAlert([radar],route,at(0.45),0,2,now,{speedKmH:60}),null);
+  assert.equal(upcomingRoadAlert([radar],route,at(0.45),0,2,now),null);
+  assert.equal(upcomingRoadAlert([radar],route,at(0.45),0,2,now,{speedKmH:79}),null);
+  assert.equal(upcomingRoadAlert([radar],route,at(0.45),0,2,now,{speedKmH:RADAR_ALERT_FAST_SPEED_KMH})?.alert.id,'r');
+  // 250 m antes: aparece em qualquer velocidade.
+  const near = upcomingRoadAlert([radar],route,at(0.25),0,2,now,{speedKmH:40});
+  assert.equal(near?.alert.id,'r');
+  assert.ok(Math.abs((near?.distanceKm ?? 0) - 0.25) < 0.02);
+  // Já mostrado a 600 m: continua na tela se o motorista frear antes do radar.
+  assert.equal(upcomingRoadAlert([radar],route,at(0.45),0,2,now,{speedKmH:50,shownAlertId:'r'})?.alert.id,'r');
+  // Radar que ficou para trás não volta.
+  assert.equal(upcomingRoadAlert([radar],route,[-23.5,-46.585],0,2,now,{speedKmH:100}),null);
+  assert.equal(radarAlertDistanceKm(null), 0.3);
+  assert.equal(radarAlertDistanceKm(95), 0.6);
+});
+
+test('outros alertas continuam avisando a até 3 km', () => {
+  const pothole = { kind: 'pothole' as const, createdAt: new Date().toISOString(),
+    expiresAt: new Date(Date.now() + 60000).toISOString(), note:'', id:'p', lat:-23.5, lng:-46.58 };
+  assert.ok((upcomingRoadAlert([pothole],route,[-23.5,-46.599],0,2,Date.now(),{speedKmH:30})?.distanceKm ?? 0) > 1.5);
 });

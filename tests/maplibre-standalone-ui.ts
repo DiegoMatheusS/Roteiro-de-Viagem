@@ -392,7 +392,7 @@ try{
     await page.getByRole('button',{name:'Fechar opções de alerta',exact:true}).click();
   }
   await page.route('**/api/road-alerts/route',route=>route.fulfill({json:{alerts:[{
-    id:'pardal:navigation',kind:'speed_camera',source:'pardal',lat:0,lng:.004,
+    id:'pardal:navigation',kind:'speed_camera',source:'pardal',lat:0,lng:.002,
     cameraKind:'FIXED',limitKmh:50,createdAt:new Date().toISOString(),expiresAt:new Date(Date.now()+60000).toISOString()
   }]}}));
   await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));

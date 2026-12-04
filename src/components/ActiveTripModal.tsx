@@ -172,9 +172,13 @@ export const ActiveTripModal: React.FC<ActiveTripModalProps> = ({
       fixLat!==undefined&&fixLng!==undefined?[fixLat,fixLng]:undefined,routeTravelledKm,routeDistanceKm),
     [isOpen,outsideCorridor,refreshingStopRoute,usingLocalRoadGraph,blockedByClosure,navigationPath,navigationSteps,
       fixLat,fixLng,routeTravelledKm,routeDistanceKm]);
+  const shownRoadAlertId=useRef<string|null>(null);
+  const gpsSpeedKmH=tracking.speedKmH;
   const upcoming=useMemo(()=>isOpen&&fixLat!==undefined&&fixLng!==undefined
-    ?upcomingRoadAlert(roadAlerts.alerts,navigationPath,[fixLat,fixLng],routeTravelledKm,routeDistanceKm):null,
-    [isOpen,roadAlerts.alerts,navigationPath,fixLat,fixLng,routeTravelledKm,routeDistanceKm]);
+    ?upcomingRoadAlert(roadAlerts.alerts,navigationPath,[fixLat,fixLng],routeTravelledKm,routeDistanceKm,Date.now(),
+      {speedKmH:gpsSpeedKmH,shownAlertId:shownRoadAlertId.current}):null,
+    [isOpen,roadAlerts.alerts,navigationPath,fixLat,fixLng,routeTravelledKm,routeDistanceKm,gpsSpeedKmH]);
+  shownRoadAlertId.current=upcoming?.alert.id??null;
 
   if (!isOpen) return null;
 
