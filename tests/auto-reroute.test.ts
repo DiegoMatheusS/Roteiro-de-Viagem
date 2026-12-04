@@ -61,7 +61,7 @@ test('recalcula somente após 3 posições boas e seis segundos longe da rua',()
   const next=evaluateOffRoute(state,fix(10500,[-23.4985,-46.4988]),path,now+10500);
   assert.equal(next.trigger,false,'Sem bombardeamento de solicitações após um recálculo');
 });
-test('sem rede não reenvia antes de 60 s e permite nova tentativa após confirmação',()=>{
+test('sem rede não reenvia antes de 20 s e permite nova tentativa após confirmação',()=>{
  let state=initialOffRouteState();
  const positions=[0,3500,7000,10500,14000,18000,64000,67500,71000,74500].map(
    (ms,i)=>fix(ms,[-23.4984,-46.4995+i*0.00026]));
@@ -71,7 +71,7 @@ test('sem rede não reenvia antes de 60 s e permite nova tentativa após confirm
    state=out.state;
    if(out.trigger)hits.push(gps.timestamp);
  }
- assert.equal(REROUTE_COOLDOWN_MS,60000);
+ assert.equal(REROUTE_COOLDOWN_MS,20000);
  assert.equal(hits.length,2);
  assert.ok(hits[1]-hits[0]>=REROUTE_COOLDOWN_MS);
 });
@@ -152,8 +152,8 @@ test('mapa não anuncia conversões antigas quando o GPS confiável sai do corre
  const hud=readFileSync(new URL('../src/components/ActiveTripModal.tsx',import.meta.url),'utf8');
  // Route scans are memoized on the GPS fix and route; the rule they enforce is unchanged.
  assert.match(hud,/const outsideCorridor=useMemo\(\s*\(\)=>isOpen&&!!gpsFix&&isGpsOutsideRouteCorridor\(gpsFix,navigationPath\)/);
- assert.match(hud,/const nextTurn=useMemo\(\(\)=>\(!isOpen\|\|outsideCorridor\|\|refreshingStopRoute\|\|usingLocalRoadGraph\|\|blockedByClosure\)\?null:\s*nextNavigationGuidance/);
- assert.match(hud,/outsideCorridor\?'Fora da rota':refreshingStopRoute\?'Parada atendida':'Na rota'/);
+ assert.match(hud,/const nextTurn=useMemo\(\(\)=>\(!isOpen\|\|outsideCorridor\|\|recalculating\|\|refreshingStopRoute\|\|usingLocalRoadGraph\|\|blockedByClosure\)\?null:\s*nextNavigationGuidance/);
+ assert.match(hud,/recalculating\?'Recalculando\.\.\.':outsideCorridor\?'Fora da rota':refreshingStopRoute\?'Parada atendida':'Na rota'/);
 });
 
 const planStops=[
@@ -402,12 +402,12 @@ test('o GPS solicita rota após parada mesmo sem desvio e oculta conversões ant
  const read=(file:string)=>readFileSync(new URL('../'+file,import.meta.url),'utf8');
  const hook=read('src/hooks/useAutoReroute.ts');
  const hud=read('src/components/ActiveTripModal.tsx');
- assert.match(hook,/const needsStopRefresh=routeNeedsRefreshAfterStop\(options\.trip\)/);
+ assert.match(hook,/const needsStopRefresh=itinerary&&routeNeedsRefreshAfterStop\(options\.trip\)/);
  assert.match(hook,/const canRefresh=\(needsStopRefresh \|\| options\.blockedByClosure\)&&isReliableStopRefreshFix\(fix,now\)&&/);
  assert.match(hook,/now-state\.current\.lastAttemptAt>=REROUTE_COOLDOWN_MS/);
  assert.match(hook,/if\(!canRefresh&&!decision\.trigger\)return/);
  assert.match(hud,/const refreshingStopRoute=useMemo\(\(\)=>routeNeedsRefreshAfterStop\(trip\),\[trip\]\)/);
- assert.match(hud,/const nextTurn=useMemo\(\(\)=>\(!isOpen\|\|outsideCorridor\|\|refreshingStopRoute\|\|usingLocalRoadGraph\|\|blockedByClosure\)\?null/);
+ assert.match(hud,/const nextTurn=useMemo\(\(\)=>\(!isOpen\|\|outsideCorridor\|\|recalculating\|\|refreshingStopRoute\|\|usingLocalRoadGraph\|\|blockedByClosure\)\?null/);
  assert.match(hud,/Atualizando trajeto para as paradas restantes/);
  assert.match(hud,/Rota anterior mantida até atualizar/);
 });

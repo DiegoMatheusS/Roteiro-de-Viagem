@@ -16,7 +16,7 @@ import { useViewportRoadClosures } from '../hooks/useViewportRoadClosures';
 import { findBlockingRoadClosure } from '../services/roadClosures';
 import { splitRouteAtPosition } from '../services/routeProgress';
 import { useAutoReroute } from '../hooks/useAutoReroute';
-import { isGpsOutsideRouteCorridor,eligibleAutomaticReroute,remainingRerouteStops,routeNeedsRefreshAfterStop,canEditStopsWhileStationary,canConfirmStopManually,requestAutomaticReroute,type ReroutedNavigation } from '../services/autoReroute';
+import { isGpsOutsideRouteCorridor,eligibleAutomaticReroute,canAutoReroute,remainingRerouteStops,routeNeedsRefreshAfterStop,canEditStopsWhileStationary,canConfirmStopManually,requestAutomaticReroute,type ReroutedNavigation } from '../services/autoReroute';
 import { RoadAlertReporter } from './RoadAlertReporter';
 import { useRoadAlerts } from '../hooks/useRoadAlerts';
 import { upcomingRoadAlert } from '../services/roadAlertDistance';
@@ -167,10 +167,11 @@ export const ActiveTripModal: React.FC<ActiveTripModalProps> = ({
   const refreshingStopRoute=useMemo(()=>routeNeedsRefreshAfterStop(trip),[trip]);
   // The last verified line remains on screen while a newly attended stop
   // changes the itinerary. Never voice turns based on its old waypoint list.
-  const nextTurn=useMemo(()=>(!isOpen||outsideCorridor||refreshingStopRoute||usingLocalRoadGraph||blockedByClosure)?null:
+  const recalculating=rerouteNotice==='recalculating';
+  const nextTurn=useMemo(()=>(!isOpen||outsideCorridor||recalculating||refreshingStopRoute||usingLocalRoadGraph||blockedByClosure)?null:
     nextNavigationGuidance(navigationPath,navigationSteps,
       fixLat!==undefined&&fixLng!==undefined?[fixLat,fixLng]:undefined,routeTravelledKm,routeDistanceKm),
-    [isOpen,outsideCorridor,refreshingStopRoute,usingLocalRoadGraph,blockedByClosure,navigationPath,navigationSteps,
+    [isOpen,outsideCorridor,recalculating,refreshingStopRoute,usingLocalRoadGraph,blockedByClosure,navigationPath,navigationSteps,
       fixLat,fixLng,routeTravelledKm,routeDistanceKm]);
   const shownRoadAlertId=useRef<string|null>(null);
   const gpsSpeedKmH=tracking.speedKmH;
@@ -298,13 +299,13 @@ export const ActiveTripModal: React.FC<ActiveTripModalProps> = ({
         <span className="rdv-nav-guidance-copy">
           <strong>{blockedByClosure?'Interdição à frente':nextTurn?
             (nextTurn.meters>=1000?`${(nextTurn.meters/1000).toFixed(1).replace('.',',')} km`:`${nextTurn.meters} m`):
-            isGpsActive?(outsideCorridor?'Fora da rota':refreshingStopRoute?'Parada atendida':'Na rota'):'Aguardando GPS'}</strong>
+            isGpsActive?(recalculating?'Recalculando...':outsideCorridor?'Fora da rota':refreshingStopRoute?'Parada atendida':'Na rota'):'Aguardando GPS'}</strong>
           <span>{blockedByClosure ? (rerouteNotice === 'recalculating' ? 'Buscando desvio rodoviário' : 'Desvio rodoviário ainda indisponível') : nextTurn?<>
             <span>{nextTurn.direction==='right'?'À direita':nextTurn.direction==='left'?'À esquerda':
               nextTurn.direction==='roundabout'?'Na rotatória':
               nextTurn.direction==='arrive'?'Chegando ao destino':'Siga em frente'}</span>
             {nextTurn.road&&<> na <span>{nextTurn.road}</span></>}
-          </>:isGpsActive?(refreshingStopRoute?'Atualizando trajeto para as paradas restantes':outsideCorridor?(eligibleAutomaticReroute(trip)?'Aguardando recálculo rodoviário':'Siga com atenção · recálculo indisponível'):usingLocalRoadGraph?'Acompanhe o traçado e a sinalização':'Siga a rota'):'Ative a localização para receber instruções'}</span>
+          </>:isGpsActive?(recalculating?'Buscando nova rota pela sua posição':refreshingStopRoute?'Atualizando trajeto para as paradas restantes':outsideCorridor?(canAutoReroute(trip)?'Aguardando recálculo rodoviário':'Siga com atenção · recálculo indisponível'):usingLocalRoadGraph?'Acompanhe o traçado e a sinalização':'Siga a rota'):'Ative a localização para receber instruções'}</span>
         </span>
       </div>
       {(!isGpsActive||refreshingStopRoute||rerouteNotice!=='idle')&&
