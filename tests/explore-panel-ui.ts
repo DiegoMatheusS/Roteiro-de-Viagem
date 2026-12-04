@@ -132,6 +132,16 @@ try{
     assert.match(await region.locator('[data-traffic-control] [role="status"]').innerText(),/indisponíveis/,
       'quando a API não tem dados, o botão deve explicar a ausência do trânsito');
     await region.getByRole('button',{name:'Ocultar trânsito completo',exact:true}).click();
+    {
+      const gpsBox=(await region.getByRole('button',{name:'Centralizar nas redondezas do GPS'}).boundingBox())!;
+      const trafficBox=(await region.getByRole('button',{name:'Mostrar trânsito',exact:true}).boundingBox())!;
+      const mapBox=(await region.locator('.rdv-explore-map').boundingBox())!;
+      const sheetTop=(await page.locator('.rdv-explore-sheet').boundingBox())!.y;
+      assert.ok(Math.abs(gpsBox.x+gpsBox.width-(trafficBox.x+trafficBox.width))<=1,'GPS alinhado à direita com o trânsito');
+      assert.ok(gpsBox.y>=trafficBox.y+trafficBox.height,'GPS fica abaixo do botão de trânsito, sem sobrepor');
+      assert.ok(gpsBox.x>mapBox.x+mapBox.width/2,'GPS no lado direito do mapa');
+      assert.ok(gpsBox.y+gpsBox.height<=sheetTop,'GPS não fica escondido pela folha de passeios');
+    }
     await region.getByRole('button',{name:'Centralizar nas redondezas do GPS'}).click();
     await centered();
     assert.equal(photoRequests,0,'o painel fechado não carrega fotografias fora de vista');

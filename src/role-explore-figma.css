@@ -86,8 +86,10 @@
   box-shadow:0 4px 10px #184ec01c;
   font-size:12px;font-weight:700;pointer-events:none;
 }
+/* GPS fica à direita, logo abaixo do botão de trânsito (top:70px + 48px + 8px de folga),
+   longe do cabeçalho e acima da folha de passeios. */
 .rdv-explore-map-gps {
-  position:absolute;z-index:6;top:16px;left:16px;
+  position:absolute;z-index:6;top:126px;right:16px;
   display:grid;place-items:center;width:48px;height:48px;
   border:1px solid #dce4ee;border-radius:50%;background:#fff;color:#235ddd;
   box-shadow:0 4px 16px #1a354324;
