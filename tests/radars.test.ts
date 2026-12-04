@@ -146,15 +146,15 @@ test('route selection respects active flags, enforced direction, nearby parallel
     const unknown=forward.find(r=>r.lng===-46.593);assert.ok(unknown);assert.equal(unknown.limitKmh,null);
     const backward=radarAlertsForRoute(db,[...route].reverse(),time);
     assert.deepEqual(backward.map(r=>r.lng).sort((a,b)=>a-b),[-46.594,-46.593]);
-    const upcoming=upcomingRoadAlert(forward,route,route[0],0,2,time);
+    const upcoming=upcomingRoadAlert(forward,route,route[0],0,2,time,{speedKmH:100});
     assert.ok(upcoming);
     assert.equal(upcoming.alert.lng,-46.595);
     assert.match(roadAlertBannerText(upcoming.alert.kind,upcoming.distanceKm,upcoming.alert),/60 km\/h/);
     const semaphore=forward.find(r=>r.cameraKind==='RED_LIGHT');assert.ok(semaphore);
     assert.equal(roadAlertTitle(semaphore),'Fiscalização de semáforo');
-    assert.equal(upcomingRoadAlert([forward[0]],[...route].reverse(),route[1],0,2,time),null);
+    assert.equal(upcomingRoadAlert([forward[0]],[...route].reverse(),route[1],0,2,time,{speedKmH:100}),null);
     const farParallel:RoadAlert={...forward[0],lat:-23.502,directionDegrees:null};
-    assert.equal(upcomingRoadAlert([farParallel],route,route[0],0,2,time),null);
+    assert.equal(upcomingRoadAlert([farParallel],route,route[0],0,2,time,{speedKmH:100}),null);
   }finally{db.close();}
 });
 
@@ -279,7 +279,7 @@ test('official fixed cameras use the existing map and route with source, limits 
     assert.equal(der?.directionDegrees,90);
     assert.equal(der?.cameraKm,42.75);
     assert.equal(der?.limitKmh,80);
-    assert.equal(upcomingRoadAlert(along,route,route[0],0,2)?.alert.id,der?.id);
+    assert.equal(upcomingRoadAlert(along,route,route[0],0,2,Date.now(),{speedKmH:100})?.alert.id,der?.id);
     assert.equal(radarAlertsForRoute(db,[...route].reverse(),Date.now(),true).find(a=>a.source==='der-sp')?.directionDegrees,270);
     assert.equal(await (await fetch(base+'/radars/export.csv')).text(),csv(east));
     const status=await (await fetch(base+'/radars/status')).json() as {officialSources:ReturnType<typeof officialRadarStatus>};
