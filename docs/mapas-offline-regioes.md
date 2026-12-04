@@ -14,6 +14,16 @@ Os arquivos `src/services/offlineMapRegions.ts` e `src/services/offlineMapStorag
 - Rejeitar imagem de erro HTML, tile fora dos limites, zoom fora do pacote ou região sem permissão.
 - Nenhuma requisição externa é feita pelos serviços; não ocorre varredura de área, prefetch ou alteração de provedores atuais.
 
+## Mapa da rota sem internet (dez/2026)
+
+Na navegação do app Android, o botão **Salvar mapa da rota** (aviso no início da navegação e em *Detalhes do trajeto*) guarda no aparelho o mapa de ruas do OpenFreeMap ao longo da rota. Se o sinal cair, ou o app abrir sem internet, o mapa da rota continua aparecendo.
+
+- `src/services/routeMapTiles.ts`: tiles até o zoom 14 num corredor de ~600 m em volta da rota, em ordem do início ao fim, com os tiles de zoom menor antes de cada tile.
+- `src/services/routeMapCache.ts`: protocolo `ruavo-ofm://` no MapLibre. Tiles salvos são lidos do aparelho primeiro (sem gastar dados); estilo, sprites e fontes vêm da rede, com a cópia salva como reserva. Tiles são guardados sem a versão do dado na URL, então um mapa salvo continua servindo quando o OpenFreeMap publica uma versão nova.
+- `src/services/routeMapStore.ts`: IndexedDB `ruavo-route-maps-v1`. Até 4 rotas salvas, apagadas após 30 dias; tiles em comum entre rotas não são baixados de novo.
+- Cada toque é um download iniciado pelo usuário, com no máximo 3.000 tiles, 50 MB e 4 requisições em paralelo. Rotas mais longas são salvas em trechos ("Salvar próximo trecho"). O Android envia o `User-Agent` `RUAVO-Android` (`capacitor.config.ts`). Por isso o download é só no app Android e nunca automático.
+- Sem um pacote salvo, nada muda: o mapa segue carregando da internet normalmente.
+
 ## Restrições reais de provedores
 
 A política de `tile.openstreetmap.org` proíbe download em massa e uso offline; o app **não** deve usar essa origem para salvar regiões.

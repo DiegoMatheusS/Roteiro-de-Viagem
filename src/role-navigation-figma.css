@@ -100,6 +100,23 @@
   font-size:11px;
   font-weight:600;
 }
+.rdv-nav-offline-chip {
+  position:absolute;z-index:26;
+  top:calc(var(--rdv-nav-guidance-top) + var(--rdv-nav-guidance-height) + 43px);
+  left:16px;max-width:calc(100% - 32px);
+  display:flex;flex-wrap:wrap;align-items:center;gap:4px;
+  padding:3px 4px 3px 10px;border-radius:12px;
+  background:#fff;border:1px solid #d6e2f5;box-shadow:0 2px 6px #3143531a;
+}
+.rdv-nav-offline-chip > button:first-child {display:flex;align-items:center;gap:6px;min-height:34px;color:#245ee6;font-size:12px;font-weight:600;text-align:left;}
+.rdv-nav-offline-chip > button:first-child:disabled {color:#4b5d73;}
+.rdv-nav-offline-chip-close {display:flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:9px;color:#6c7b87;}
+.rdv-nav-offline-chip p {width:100%;margin:0 0 4px;color:#b42318;font-size:11px;}
+.rdv-nav-offline-map {display:flex;flex-direction:column;align-items:flex-start;gap:6px;padding:12px 0;margin-top:8px;border-top:1px solid #e2e8f0;font-size:12px;}
+.rdv-nav-offline-map strong {font-size:13px;}
+.rdv-nav-offline-map p {margin:0;color:#475569;line-height:1.35;}
+.rdv-nav-offline-map p[role="status"] {color:#166534;}
+.rdv-nav-offline-map p[role="status"] svg {display:inline;vertical-align:-2px;}
 .rdv-nav-route-warning {
   position:absolute;z-index:24;pointer-events:none;
   top:calc(var(--rdv-nav-guidance-top) + var(--rdv-nav-guidance-height) + 80px);
@@ -309,6 +326,7 @@
 /* Low-glare navigation UI follows explicit map appearance; light remains default. */
 .rdv-nav-figma-root[data-role-theme="dark"] {background:#1b2d47;color:#f1f5f9;}
 .rdv-nav-figma-root[data-role-theme="dark"] .rdv-nav-bottom {background:#374151;color:#f1f5f9;}
+.rdv-nav-figma-root[data-role-theme="dark"] .rdv-nav-offline-chip,
 .rdv-nav-figma-root[data-role-theme="dark"] .rdv-nav-extra-panel,
 .rdv-nav-figma-root[data-role-theme="dark"] .rdv-nav-gps-status,
 .rdv-nav-figma-root[data-role-theme="dark"] .rdv-nav-map-button,
@@ -316,6 +334,9 @@
 .rdv-nav-figma-root[data-role-theme="dark"] .rdv-nav-bottom-button,
 .rdv-nav-figma-root[data-role-theme="dark"] .rdv-nav-extra-heading button,
 .rdv-nav-figma-root[data-role-theme="dark"] .rdv-nav-extra-action {background:#334155;color:#e2e8f0;border-color:#475569;}
+.rdv-nav-figma-root[data-role-theme="dark"] .rdv-nav-offline-chip > button:first-child {color:#93c5fd;}
+.rdv-nav-figma-root[data-role-theme="dark"] .rdv-nav-offline-map p {color:#cbd5e1;}
+.rdv-nav-figma-root[data-role-theme="dark"] .rdv-nav-offline-map p[role="status"] {color:#86efac;}
 .rdv-nav-figma-root[data-role-theme="dark"] .rdv-nav-bottom-button.rdv-nav-end {background:#c62828;color:#fff;}
 .rdv-nav-figma-root[data-role-theme="dark"] .rdv-nav-left-controls .rdv-speedometer {background:#1e293b;border-color:#475569;}
 .rdv-nav-figma-root[data-role-theme="dark"] .rdv-nav-left-controls > button {background:#1e293b;color:#fbbf24;border-color:#785d25;}
