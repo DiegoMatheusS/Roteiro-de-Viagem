@@ -34,7 +34,8 @@ test('web, viagem, comboio e serviço nativo consultam a mesma política de fres
     'Rastreamento Android precisa validar sessão, serviço ativo e frescor');
   const android=read('android/app/src/main/java/br/com/roteirodeviagem/app/TravelLocationService.java');
   assert.match(android,/return age>=-5000 && age<=6000/);
-  assert.match(android,/!isFreshGpsFix\(System\.currentTimeMillis\(\),location\.getTime\(\)\)/);
+  assert.match(android,/!isFreshGpsFix\(nowMillis,timestampMillis\)/);
+  assert.match(android,/acceptFix\(fromGps,location\.hasAccuracy\(\),location\.getAccuracy\(\),System\.currentTimeMillis\(\),location\.getTime\(\),sinceGps\)/);
 });
 
 test('GPS nativo não mantém direção ativa quando serviço para, sinal vence ou muda de viagem',()=>{

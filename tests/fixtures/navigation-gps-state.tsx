@@ -16,6 +16,8 @@ function Fixture(){
     centerOnUserRequest={request} showFuelStations={false}/></div>
     <output data-testid="gps-status">{tracking.status}</output>
     <output data-testid="speed">{tracking.speedKmH??'unknown'}</output>
+    <output data-testid="gps-error">{tracking.error??''}</output>
+    <output data-testid="gps-last-known">{tracking.lastKnownPosition?'yes':'no'}</output>
     <button disabled={!fix} onClick={()=>setRequest(value=>value+1)}>GPS</button>
     <button onClick={()=>setTrip('gps-2')}>Outra viagem</button>
   </>;
