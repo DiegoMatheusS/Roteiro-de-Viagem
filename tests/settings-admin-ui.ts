@@ -9,7 +9,7 @@ let browser:Browser|undefined;
 try{
   browser=await chromium.launch({headless:true,executablePath:process.env.PLAYWRIGHT_EXECUTABLE_PATH,
     args:['--no-sandbox','--disable-dev-shm-usage','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
-  const openSettings=async(user:object|null,options:{meDelayMs?:number;cached?:object;beforeSettings?:(page:import('playwright').Page)=>Promise<void>}={})=>{
+  const openSettings=async(user:object|null,options:{meDelayMs?:number;cached?:object;onHome?:(page:import('playwright').Page)=>Promise<void>;beforeSettings?:(page:import('playwright').Page)=>Promise<void>}={})=>{
     const page=await browser!.newPage({viewport:{width:390,height:844}});
     const errors:string[]=[];page.on('pageerror',error=>errors.push(error.message));
     await page.addInitScript(`Object.defineProperty(navigator,'geolocation',{value:{
@@ -26,6 +26,7 @@ try{
         localStorage.setItem('rdv_auth_cache_v1',JSON.stringify({user:cached,until:Date.now()+86400000}));}
     },options.cached);
     await page.goto('http://127.0.0.1:3000/');
+    await options.onHome?.(page);
     await page.getByRole('button',{name:'Aba Perfil'}).click();
     await options.beforeSettings?.(page);
     await page.getByRole('region',{name:'Perfil e garagem'}).getByRole('button',{name:'Configurações'}).click();
@@ -34,12 +35,21 @@ try{
   };
 
   {
-    const {page,errors}=await openSettings({id:'a1',displayName:'Admin',role:'admin'});
+    // Admins also get the "Ponto" shortcut on the Início map.
+    const {page,errors}=await openSettings({id:'a1',displayName:'Admin',role:'admin'},{onHome:async page=>{
+      const mapButton=page.getByRole('button',{name:'Adicionar ponto'});
+      await mapButton.waitFor({timeout:10000});
+      await page.screenshot({path:'test-results/home-admin-ponto.png'});
+      await mapButton.click();
+      const sheet=page.getByRole('dialog',{name:'Adicionar ponto'});
+      await sheet.waitFor();
+      await sheet.getByRole('button',{name:'Fechar',exact:true}).click();
+      await sheet.waitFor({state:'detached'});
+    }});
     const card=page.getByRole('region',{name:'Administrador'});
     await card.getByRole('button',{name:'Cadastrar estabelecimento'}).click();
     await page.getByRole('dialog',{name:'Adicionar ponto'}).waitFor();
     await page.screenshot({path:'test-results/settings-admin-add-place.png'});
-    assert.equal(await page.getByRole('button',{name:'Adicionar ponto'}).count(),0,'no floating map button any more');
     assert.deepEqual(errors,[]);
     await page.close();
   }
@@ -56,7 +66,10 @@ try{
     await page.close();
   }
   {
-    const {page}=await openSettings({id:'u1',displayName:'Viajante',role:'user'});
+    const {page}=await openSettings({id:'u1',displayName:'Viajante',role:'user'},{onHome:async page=>{
+      await page.getByRole('button',{name:'Aba Perfil'}).waitFor();
+      assert.equal(await page.getByRole('button',{name:'Adicionar ponto'}).count(),0,'regular travelers never see the map shortcut');
+    }});
     assert.equal(await page.getByRole('region',{name:'Administrador'}).count(),0,'regular travelers never see the admin card');
     await page.close();
   }
@@ -64,7 +77,8 @@ try{
     // Admins see a shortcut on the profile screen, and the card shows at once from the
     // remembered session even while /auth/me is still slow.
     const admin={id:'a1',displayName:'Admin',role:'admin'};
-    const {page,errors}=await openSettings(admin,{meDelayMs:20000,cached:admin,beforeSettings:async page=>{
+    const {page,errors}=await openSettings(admin,{meDelayMs:20000,cached:admin,
+      onHome:async page=>{await page.getByRole('button',{name:'Adicionar ponto'}).waitFor({timeout:5000});},beforeSettings:async page=>{
       await page.getByRole('region',{name:'Perfil e garagem'}).getByRole('button',{name:/Cadastrar estabelecimento/}).waitFor({timeout:5000});
     }});
     await page.getByRole('region',{name:'Administrador'}).getByRole('button',{name:'Cadastrar estabelecimento'}).waitFor({timeout:5000});
