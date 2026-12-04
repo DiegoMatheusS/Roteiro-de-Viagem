@@ -4,6 +4,7 @@ import type {Place} from '../src/types/admin';
 import {SAO_PAULO_EXPLORE_CATALOG as catalog} from '../src/catalogs/saoPauloExplore';
 import {EXPLORE_CATALOG as fullCatalog} from '../src/catalogs/explore';
 import {exploreDistanceKm,filterExplorePlaces,mergeExplorePlaces} from '../src/services/explorePlaces';
+import {isPolicePlace} from '../src/services/placeIconKind';
 
 const origin:[number,number]=[-23.551,-46.629];
 const cities=['Santos','Atibaia','São Roque','Itu','Ilhabela','Campos do Jordão','Ubatuba',
@@ -161,4 +162,16 @@ test('racetracks have their own filter and Anhembi is found under its official n
     lat:interlagos.coords[0],lng:interlagos.coords[1],address:interlagos.address,
     sourceUrl:interlagos.coordinateSource!,description:'',website:'',phone:'',active:true};
   assert.equal(mergeExplorePlaces([imported]).length,fullCatalog.length,'official and popular names do not duplicate a venue');
+});
+
+test('police stations stay out of Explorar: list, count, search and the Estabelecimentos chip',()=>{
+  const base:Place={id:'prf',name:'Polícia Rodoviária Federal',kind:'police',lat:-23.5,lng:-46.6,
+    address:'Rodovia Presidente Dutra, Guarulhos, SP',sourceUrl:'',description:'',website:'',phone:'',active:true};
+  const byName:Place={...base,id:'dp',name:'1º Distrito Policial',kind:'other'};
+  const cafe:Place={...base,id:'cafe',name:'Café da praça',kind:'cafe'};
+  const places=mergeExplorePlaces([base,byName,cafe],origin,[]);
+  assert.deepEqual(places.map(place=>place.id),['cafe']);
+  assert.equal(filterExplorePlaces(places,'businesses','').length,1);
+  assert.equal(filterExplorePlaces(places,'all','policia').length,0);
+  assert.ok(isPolicePlace(base)&&isPolicePlace(byName)&&!isPolicePlace(cafe));
 });

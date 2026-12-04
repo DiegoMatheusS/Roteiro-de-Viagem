@@ -12,6 +12,7 @@ import { Layers, Mountain, Eye, Sparkles } from 'lucide-react';
 import { useFuelStations } from '../hooks/useFuelStations';
 import { FuelStationModal } from './FuelStationModal';
 import { useNearbyPlaces } from '../hooks/useNearbyPlaces';
+import { isPolicePlace } from '../services/placeIconKind';
 import {mapPlaceViewport,sameMapPlaceQuery,type MapPlaceQuery} from '../services/mapPlaceViewport';
 import {MAP_PLACES_REFRESH_MS} from '../services/placeRefresh';
 import {standaloneVisiblePlaces} from '../services/standaloneVisiblePlaces';
@@ -128,6 +129,8 @@ export interface InteractiveMapProps {
   showFuelStations?: boolean;
   /** Registered places are independent of fuel-station discovery. */
   showPlaces?:boolean;
+  /** Explore lists passeios only: police stations stay for SOS and other maps. */
+  hidePolicePlaces?:boolean;
   /** Explore shows all returned places; other screens keep the overview budget. */
   placeDensityMode?:import('../services/mapIconDensity').MapIconDensity|'all';
   touristHighlights?:boolean;
@@ -198,6 +201,7 @@ const HybridInteractiveMap: React.FC<MapRendererProps & {resumeViewport?:MapFall
   onGoToPlace,
   showFuelStations = true,
   showPlaces = true,
+  hidePolicePlaces = false,
   placeDensityMode = 'moderate',
   touristHighlights = false,
   navigationMode = false,
@@ -322,8 +326,9 @@ const HybridInteractiveMap: React.FC<MapRendererProps & {resumeViewport?:MapFall
   const fuel = useFuelStations(discoveryPoints, showFuelStations);
   const nearbyPlaces = useNearbyPlaces(placeViewport?.points||EMPTY_ROUTE,showPlaces&&Boolean(placeViewport),
     placeViewport?.radiusKm??5,{bounds:placeViewport?.bounds,refreshMs:MAP_PLACES_REFRESH_MS,includeFuel:true});
-  const places=useMemo(()=>showFuelStations?nearbyPlaces:nearbyPlaces.filter(place=>place.kind!=='fuel'),
-    [nearbyPlaces,showFuelStations]);
+  const places=useMemo(()=>showFuelStations&&!hidePolicePlaces?nearbyPlaces:nearbyPlaces.filter(place=>
+    (showFuelStations||place.kind!=='fuel')&&!(hidePolicePlaces&&isPolicePlace(place))),
+    [nearbyPlaces,showFuelStations,hidePolicePlaces]);
   const [selectedStation, setSelectedStation] = useState<string | null>(null);
   const [stationSection, setStationSection] = useState<'prices' | 'comments'>('prices');
   const [stationMode,setStationMode] = useState<'view'|'edit'>('view');
