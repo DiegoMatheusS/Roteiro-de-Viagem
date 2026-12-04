@@ -1,0 +1,118 @@
+/*
+ * RUAVO Admin: identidade visual do painel administrativo.
+ * Tudo fica dentro de .ruavo-admin para não afetar o aplicativo dos viajantes.
+ */
+.ruavo-admin {
+  --admin-ink: #101828;
+  --admin-muted: #667085;
+  --admin-line: #E4E7EC;
+  --admin-surface: #FFFFFF;
+  --admin-canvas: #F4F6FA;
+  --admin-brand: #175CD3;
+  --admin-brand-strong: #1149A6;
+  --admin-brand-soft: #EFF5FF;
+  --admin-teal: #14B8A6;
+  --admin-amber: #F59E0B;
+  --admin-shadow: 0 1px 2px rgb(16 24 40 / .05), 0 1px 3px rgb(16 24 40 / .06);
+  --admin-shadow-lg: 0 12px 32px -12px rgb(16 24 40 / .18);
+
+  /* O painel usava verde como cor principal; aqui ele passa a usar o azul RUAVO. */
+  --color-emerald-50: #EFF5FF;
+  --color-emerald-100: #DCE8FD;
+  --color-emerald-200: #BCD3FB;
+  --color-emerald-300: #8DB4F6;
+  --color-emerald-400: #5A8FEC;
+  --color-emerald-500: #2E6FE0;
+  --color-emerald-600: #175CD3;
+  --color-emerald-700: #1149A6;
+  --color-emerald-800: #0F3D8A;
+  --color-emerald-900: #0E336F;
+  --color-emerald-950: #0A2149;
+  --color-slate-800: #1D2939;
+
+  font-family: "Plus Jakarta Sans", Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+  color: var(--admin-ink);
+  background: var(--admin-canvas);
+}
+
+@layer base {
+  /* Tailwind 4 usa currentColor em bordas sem cor; no painel elas ficam suaves. */
+  .ruavo-admin *,
+  .ruavo-admin ::before,
+  .ruavo-admin ::after,
+  .ruavo-admin ::backdrop { border-color: var(--admin-line); }
+
+  .ruavo-admin h2 { letter-spacing: -.02em; }
+  .ruavo-admin h3 { letter-spacing: -.01em; }
+  .ruavo-admin a { text-underline-offset: 3px; }
+
+  .ruavo-admin input:not([type="checkbox"]):not([type="radio"]),
+  .ruavo-admin select,
+  .ruavo-admin textarea {
+    background-color: #fff;
+    border-color: #D0D5DD;
+    transition: border-color .15s, box-shadow .15s;
+  }
+  .ruavo-admin input:not([type="checkbox"]):not([type="radio"]):focus,
+  .ruavo-admin select:focus,
+  .ruavo-admin textarea:focus {
+    outline: none;
+    border-color: var(--admin-brand);
+    box-shadow: 0 0 0 4px rgb(23 92 211 / .14);
+  }
+  .ruavo-admin input[type="checkbox"],
+  .ruavo-admin input[type="radio"] { accent-color: var(--admin-brand); width: 16px; height: 16px; }
+
+  .ruavo-admin button:not(:disabled) { cursor: pointer; }
+  .ruavo-admin button:focus-visible,
+  .ruavo-admin a:focus-visible,
+  .ruavo-admin summary:focus-visible {
+    outline: 2px solid var(--admin-brand);
+    outline-offset: 2px;
+  }
+
+  /* Botões com borda ficam brancos sobre o fundo cinza; cores explícitas continuam valendo. */
+  .ruavo-admin-main button.border { background-color: #fff; }
+
+  /* Cartões, formulários e listas */
+  .ruavo-admin-main .bg-white.border,
+  .ruavo-admin-main article.border,
+  .ruavo-admin-main form.border { box-shadow: var(--admin-shadow); }
+
+  .ruavo-admin-main table thead th {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: .06em;
+    text-transform: uppercase;
+    color: var(--admin-muted);
+    background: #F9FAFB;
+  }
+  .ruavo-admin-main table tbody tr { transition: background-color .12s; }
+  .ruavo-admin-main table tbody tr:hover { background: #F9FAFB; }
+
+  .ruavo-admin-main details > summary { list-style-position: inside; }
+
+  /* Mensagens de sucesso continuam verdes, mesmo com a cor principal azul. */
+  .ruavo-admin [role="status"].bg-emerald-50 {
+    background: #ECFDF3;
+    color: #067647;
+    border: 1px solid #ABEFC6;
+  }
+  .ruavo-admin [role="alert"].bg-rose-50 { border: 1px solid #FECDCA; }
+}
+
+/* A coluna branca da navegação acompanha a página inteira no desktop. */
+@media (min-width: 64rem) {
+  .ruavo-admin-shell { background: linear-gradient(to right, #fff 255px, var(--admin-line) 255px 256px, var(--admin-canvas) 256px); }
+}
+
+/* Navegação lateral (desktop) e faixa rolável (celular) */
+.ruavo-admin-nav-scroll { scrollbar-width: none; }
+.ruavo-admin-nav-scroll::-webkit-scrollbar { display: none; }
+
+.ruavo-admin-stat { transition: transform .15s, box-shadow .15s, border-color .15s; }
+.ruavo-admin-stat:hover { transform: translateY(-1px); box-shadow: var(--admin-shadow-lg); border-color: #BCD3FB; }
+
+@media (prefers-reduced-motion: reduce) {
+  .ruavo-admin-stat, .ruavo-admin-stat:hover { transition: none; transform: none; }
+}

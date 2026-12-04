@@ -3,14 +3,14 @@ import { FUEL_OPTIONS } from '../../types/fuel';
 import type { PageResult, PriceHistory } from '../../types/admin';
 import { useModalScrollLock } from '../../hooks/useModalScrollLock';
 
-export const inputClass = 'w-full border border-slate-200 rounded-xl p-3 text-sm';
-export const buttonClass = 'rounded-xl px-4 py-2.5 text-sm font-semibold border border-slate-200 disabled:opacity-50';
+export const inputClass = 'w-full border border-slate-300 bg-white rounded-xl px-3 py-2.5 text-sm placeholder:text-slate-400';
+export const buttonClass = 'rounded-xl px-4 py-2.5 text-sm font-semibold border border-slate-200 shadow-xs transition-colors disabled:opacity-50 disabled:cursor-not-allowed';
 export const actionButtonClass = `${buttonClass} inline-flex min-h-11 items-center justify-center gap-2
   cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600
   motion-safe:transition-[scale,background-color] motion-safe:duration-150 motion-safe:enabled:active:scale-95`;
 export const stamp = (date: string) => new Date(date).toLocaleString('pt-BR');
 export function Pager({ result, onPage }: { result: PageResult<unknown>; onPage: (page: number) => void }) {
-  return <div className="flex gap-3 items-center text-xs py-3"><span>{result.total} registro(s) · página {result.page}</span><button className={buttonClass} disabled={result.page <= 1} onClick={() => onPage(result.page - 1)}>Anterior</button><button className={buttonClass} disabled={result.page * result.pageSize >= result.total} onClick={() => onPage(result.page + 1)}>Próxima</button></div>;
+  return <div className="flex flex-wrap gap-3 items-center text-xs py-3 text-slate-500"><span className="mr-auto">{result.total} registro(s) · página {result.page}</span><button className={buttonClass} disabled={result.page <= 1} onClick={() => onPage(result.page - 1)}>Anterior</button><button className={buttonClass} disabled={result.page * result.pageSize >= result.total} onClick={() => onPage(result.page + 1)}>Próxima</button></div>;
 }
 export function History({ items }: { items: PriceHistory[] }) {
   return <details className="border rounded-xl p-3 text-xs"><summary className="font-bold cursor-pointer">Histórico de preços ({items.length} últimas atualizações)</summary><div className="overflow-x-auto mt-3"><table className="w-full text-left"><thead><tr className="text-slate-500"><th className="p-2">Combustível</th><th className="p-2">Valor</th><th className="p-2">Informação</th><th className="p-2">Estado</th><th className="p-2">Revisor</th></tr></thead><tbody>{items.map(item => <tr key={item.id} className="border-t"><td className="p-2">{item.customLabel || FUEL_OPTIONS.find(f => f.id === item.fuelType)?.label}</td><td className="p-2 whitespace-nowrap">R$ {item.price.toFixed(3).replace('.', ',')}</td><td className="p-2 whitespace-nowrap">{stamp(item.observedAt)}</td><td className="p-2">{item.status === 'published' ? 'Publicado' : item.status === 'pending_review' ? 'Pendente' : item.status === 'reviewed' ? 'Revisado' : 'Rejeitado'}</td><td className="p-2">{item.reviewer || '—'}</td></tr>)}</tbody></table>{!items.length && <p className="text-slate-500">Sem preços anteriores.</p>}</div></details>;
