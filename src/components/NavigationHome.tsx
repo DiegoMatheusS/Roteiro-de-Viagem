@@ -219,7 +219,7 @@ export function NavigationHome(props: NavigationHomeProps) {
   ]))].slice(0,40),[completedTrips]);
   const [preference, setPreference] = useState<'tranquila'|'curvas'|'cidades'>('tranquila');
   const [dest, setDest] = useState<LocationSelection>({name:''});
-  const [destinationRoutePreference,setDestinationRoutePreference] = useState<RoutePreference>('tourist');
+  const [destinationRoutePreference,setDestinationRoutePreference] = useState<RoutePreference>('fast');
   const [error, setError] = useState(''), [busy, setBusy] = useState(false);
   // Carrega pedágios após abrir a prévia, sem confundir ausência de dados com rota sem cobrança.
   useEffect(() => {
@@ -236,7 +236,7 @@ export function NavigationHome(props: NavigationHomeProps) {
 
   const showSheet = (value:'km'|'hours'|'destination') => {
     if(busy)return;
-    if (!sheet && value === 'destination') setDestinationRoutePreference('tourist');
+    if (!sheet && value === 'destination') setDestinationRoutePreference('fast');
     setError('');setSheet(value);
     if(value==='km'||value==='hours') {circuitHistory.current=[];circuitPlaceHistory.current=[];setSelectedNearbyIds([]);}
   };
@@ -690,12 +690,12 @@ export function NavigationHome(props: NavigationHomeProps) {
           <fieldset className="border border-slate-200 rounded-xl p-3 space-y-2" aria-label="Preferência de rota">
             <legend className="text-sm font-bold px-1">Preferência de rota</legend>
             <label className="flex items-center gap-2 text-sm">
-              <input type="radio" name="destination-route-preference" checked={destinationRoutePreference==='tourist'}
-                onChange={()=>setDestinationRoutePreference('tourist')}/> Mais turística — prioriza atrações
-            </label>
-            <label className="flex items-center gap-2 text-sm">
               <input type="radio" name="destination-route-preference" checked={destinationRoutePreference==='fast'}
                 onChange={()=>setDestinationRoutePreference('fast')}/> Mais rápida — prioriza tempo de viagem
+            </label>
+            <label className="flex items-center gap-2 text-sm">
+              <input type="radio" name="destination-route-preference" checked={destinationRoutePreference==='tourist'}
+                onChange={()=>setDestinationRoutePreference('tourist')}/> Mais turística — prioriza atrações
             </label>
           </fieldset>
           {originControls}

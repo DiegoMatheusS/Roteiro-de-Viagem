@@ -269,7 +269,8 @@ try{
     const openPlanning=page.getByRole('button',{name:'Rota com origem e destino'});
     await openPlanning.click();
     const form=page.getByRole('dialog',{name:'Escolher origem e destino'});
-    assert.equal(await form.getByRole('radio',{name:/^Mais turística/}).isChecked(),true);
+    assert.equal(await form.getByRole('radio',{name:/^Mais rápida/}).isChecked(),true,'a rota normal é a mais rápida');
+    await form.getByRole('radio',{name:/^Mais turística/}).check();
     await form.getByRole('textbox',{name:'Destino',exact:true}).fill('Museu de teste');
     await form.getByRole('button',{name:'Buscar destino',exact:true}).click();
     await form.getByRole('button',{name:/Museu de teste Cidade de teste/}).click();
@@ -281,16 +282,17 @@ try{
     assert.equal(trip.modality,'turistica');assert.equal(trip.durationMinutes,30);
     assert.deepEqual(trip.waypointOrder,[[-23.55,-46.63],[-23.53,-46.65],[-23.54,-46.62]]);
     await openPlanning.click();
-    assert.equal(await form.getByRole('radio',{name:/^Mais turística/}).isChecked(),true);
-    await form.getByRole('radio',{name:/^Mais rápida/}).check();
+    assert.equal(await form.getByRole('radio',{name:/^Mais rápida/}).isChecked(),true,
+      'reopening origin/destination restores the fast default');
     await form.getByRole('button',{name:'Ver percurso',exact:true}).click();
     await preview.waitFor();
     await preview.getByRole('button',{name:'Iniciar viagem',exact:true}).click();
     trip=await page.evaluate(()=>(window as any).__startedRouteTrip);
     assert.equal(trip.modality,'rapida');assert.equal(trip.durationMinutes,10);
     await openPlanning.click();
-    assert.equal(await form.getByRole('radio',{name:/^Mais turística/}).isChecked(),true,
-      'reopening origin/destination restores the tourist default');
+    assert.equal(await form.getByRole('radio',{name:/^Mais rápida/}).isChecked(),true,
+      'reopening origin/destination restores the fast default');
+    await form.getByRole('radio',{name:/^Mais turística/}).check();
     await form.getByRole('button',{name:'Ver percurso',exact:true}).click();
     await preview.waitFor();
     await preview.getByRole('button',{name:'Ajustar',exact:true}).click();
@@ -306,5 +308,5 @@ try{
   assert.deepEqual(errors,[]);
   await page.close();
   }
-  console.log('PASS: Home/Map search defaults to fastest; origin/destination defaults to tourist, manual switching and scenic route survive adjustment.');
+  console.log('PASS: Home/Map search defaults to fastest; origin/destination defaults to fastest, tourist only when chosen, manual switching and scenic route survive adjustment.');
 }finally{releaseSearch();releaseNearby();await browser?.close();await vite.close();}
