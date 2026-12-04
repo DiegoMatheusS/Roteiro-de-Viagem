@@ -30,3 +30,12 @@ test('rate-limit keys group an IPv6 subscriber /64 and unwrap IPv4-mapped addres
   assert.equal(rateLimitAddress('203.0.113.9'),'203.0.113.9');
   assert.equal(rateLimitAddress('unknown'),'unknown');
 });
+
+test('failure limiter counts only failures and blocks the key until the window ends',async()=>{
+  const {createFailureLimiter}=await import('../server/rateLimit');
+  let time=0;const limiter=createFailureLimiter(2,1000,10,()=>time);
+  limiter.check('a');limiter.fail('a');limiter.check('a');limiter.fail('a');
+  assert.throws(()=>limiter.check('a'),{status:429});
+  limiter.check('b');
+  time=1000;limiter.check('a');
+});

@@ -14,7 +14,7 @@ import { discoverStations, roadRoute, validateCoordinates, type MapFetch } from 
 import { stationDetails } from './prices';
 
 import { registerAdminRoutes } from './admin';
-import { createRateLimiter } from './rateLimit';
+import { createRateLimiter, createFailureLimiter } from './rateLimit';
 import { registerItineraryRoutes } from './itinerary';
 import { registerTouristRoutes } from './tourist';
 import { registerSharingRoutes } from './sharing';
@@ -59,6 +59,8 @@ export function createApi(options: { db: FuelDatabase; sanitizePhoto:(buffer:Buf
   if (process.env.TRUST_PROXY_HOPS === '1') app.set('trust proxy', 1);
   app.use(express.json({ limit: '1.5mb' }));
   const limit = createRateLimiter();
+  // Wrong passwords per account, across all IPs: stops distributed guessing at a bounded lockout cost.
+  const accountLoginFailures = createFailureLimiter(30, 60 * 60000);
   app.use('/api', (req, res, next) => {
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -205,10 +207,14 @@ export function createApi(options: { db: FuelDatabase; sanitizePhoto:(buffer:Buf
     const email = String(req.body.email || '').trim().toLowerCase();
     const password = req.body.password;
     if (typeof password !== 'string' || password.length > 128 || email.length > 180) throw new ApiError('E-mail ou senha incorretos.', 401);
+    accountLoginFailures.check(email);
     const account = db.prepare('SELECT * FROM users WHERE email=? AND blocked_at IS NULL AND deleted_at IS NULL').get(email) as any;
     const [salt, expected] = (account?.password_hash || `${'0'.repeat(32)}:${'0'.repeat(128)}`).split(':');
     const actual = await scryptAsync(password, salt, 64) as Buffer;
-    if (!account || !timingSafeEqual(actual, Buffer.from(expected, 'hex'))) throw new ApiError('E-mail ou senha incorretos.', 401);
+    if (!account || !timingSafeEqual(actual, Buffer.from(expected, 'hex'))) {
+      accountLoginFailures.fail(email);
+      throw new ApiError('E-mail ou senha incorretos.', 401);
+    }
     res.json({ user: setSession(res, account) });
   }));
   // Alteracao de senha autenticada: exige senha atual, revoga todas as sessoes
