@@ -10,8 +10,26 @@ export function clientIp(req: Request): string {
   const supplied = req.get('X-Rdv-Proxy-Key') || '';
   const address = req.get('X-Rdv-Client-Ip') || '';
   const expectedBytes = Buffer.from(secret), suppliedBytes = Buffer.from(supplied);
-  if (secret.length >= 32 && isIP(address) && expectedBytes.length === suppliedBytes.length && timingSafeEqual(expectedBytes, suppliedBytes)) return address;
-  return req.ip || req.socket.remoteAddress || 'unknown';
+  if (secret.length >= 32 && isIP(address) && expectedBytes.length === suppliedBytes.length && timingSafeEqual(expectedBytes, suppliedBytes)) return rateLimitAddress(address);
+  return rateLimitAddress(req.ip || req.socket.remoteAddress || 'unknown');
+}
+
+/** Rate-limit key for an address. A single IPv6 subscriber usually controls a whole /64,
+ * so per-address IPv6 counters would let one client rotate through endless fresh quotas. */
+export function rateLimitAddress(address: string): string {
+  const mapped = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/i.exec(address);
+  if (mapped && isIP(mapped[1]) === 4) return mapped[1];
+  if (isIP(address) !== 6) return address;
+  let text = address.split('%')[0].toLowerCase();
+  const ipv4 = /(\d{1,3}(?:\.\d{1,3}){3})$/.exec(text);
+  if (ipv4) {
+    const [a, b, c, d] = ipv4[1].split('.').map(Number);
+    text = text.slice(0, -ipv4[1].length) + `${((a << 8) | b).toString(16)}:${((c << 8) | d).toString(16)}`;
+  }
+  const [head, tail] = text.includes('::') ? text.split('::') : [text, undefined];
+  const left = head ? head.split(':') : [], right = tail ? tail.split(':') : [];
+  const groups = tail === undefined ? left : [...left, ...Array(8 - left.length - right.length).fill('0'), ...right];
+  return `${groups.slice(0, 4).map(group => parseInt(group, 16).toString(16)).join(':')}::/64`;
 }
 
 export class ApiError extends Error {
