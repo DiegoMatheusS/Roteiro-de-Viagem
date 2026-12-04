@@ -474,6 +474,33 @@ try{
     await page.unroute('**/api/traffic/closures?**');
   }
 
+  {
+    // Turning into a street that is not on a scenic route recalculates from
+    // the current position, through the scenic point, within a few seconds.
+    let releaseDetour=()=>{};
+    const ready=new Promise<void>(resolve=>{releaseDetour=resolve;});
+    const adjustBodies:any[]=[];
+    await page.route('**/api/routes/adjust',async route=>{
+      const body=route.request().postDataJSON();adjustBodies.push(body);
+      await ready;
+      const origin=body.waypoints[0];
+      await route.fulfill({json:{routePath:[origin,[0,.003],[0,.007],[0,.01]],
+        routeSteps:[{coords:[0,.003],distanceFromStartKm:.05,type:'turn',modifier:'left',name:'Rua recalculada'}],
+        distanceKm:.9,drivingMinutes:3,routingSource:'OSRM',stale:false}});
+    });
+    const started=Date.now();
+    await page.goto('http://127.0.0.1:3000/tests/fixtures/circular-guidance.html?detour');
+    await guidance.getByText('Recalculando...',{exact:true}).waitFor({timeout:20000});
+    const seconds=(Date.now()-started)/1000;
+    assert.ok(seconds<=12,`recálculo iniciou ${seconds.toFixed(1)} s depois de sair da rota`);
+    await guidance.getByText('Buscando nova rota pela sua posição',{exact:true}).waitFor();
+    releaseDetour();
+    await guidance.getByText('Rua recalculada',{exact:true}).waitFor({timeout:10000});
+    assert.equal(adjustBodies.length,1);
+    assert.deepEqual(adjustBodies[0].waypoints.slice(1),[[0,.007],[0,.01]],'mantém a praça e o destino');
+    await page.unroute('**/api/routes/adjust');
+  }
+
   // Refreshing a different area must not momentarily show stations or places
   // from the previous GPS location while the next provider request is pending.
   const discoveryPage=await browser.newPage();

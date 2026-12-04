@@ -9,8 +9,13 @@ import { FuelApiError, fuelApi } from './fuelApi';
 type Coordinates=[number,number];
 
 export const OFF_ROUTE_MIN_FIXES=3;
-export const OFF_ROUTE_CONFIRM_MS=6000;
-export const REROUTE_COOLDOWN_MS=60000;
+export const OFF_ROUTE_CONFIRM_MS=5000;
+/** A turn into another street (course clearly across the route) is confirmed
+ * by two accurate fixes two seconds apart instead of waiting for 75 m+. */
+export const OFF_ROUTE_FAST_CONFIRM_MS=2000;
+/** Minimum spacing between two road requests. Short enough that a second
+ * wrong turn right after a recalculation is still caught in a city. */
+export const REROUTE_COOLDOWN_MS=20000;
 
 export interface ReroutedNavigation {
   originCoords:Coordinates;
@@ -24,6 +29,8 @@ export interface ReroutedNavigation {
   remainingStopIds?:string[];
   /** An imported local road graph supplied the geometry; no live traffic/turn directions. */
   source?:'offline-graph';
+  /** Pass-through points (scenic stop, circuit waypoints) still ahead on this route. */
+  remainingWaypoints?:Coordinates[];
 }
 export interface OffRouteState {
   lastTimestamp:number;
@@ -32,11 +39,17 @@ export interface OffRouteState {
   outsideCount:number;
   firstOutside:Coordinates|null;
   lastAttemptAt:number;
+  /** Fixes heading across the route, far enough from it (fast confirmation). */
+  crossingSince?:number|null;
+  crossingCount?:number;
+  /** Metres along the current path of the last fix that was on the route. */
+  progressMeters?:number|null;
 }
 export const initialOffRouteState=():OffRouteState=>({
   lastTimestamp:0,previousCoords:null,outsideSince:null,outsideCount:0,
-  firstOutside:null,lastAttemptAt:0
+  firstOutside:null,lastAttemptAt:0,crossingSince:null,crossingCount:0,progressMeters:null
 });
+const resetOutside={outsideSince:null,outsideCount:0,firstOutside:null,crossingSince:null,crossingCount:0};
 const coordsValid=(coords:unknown):coords is Coordinates=>
   Array.isArray(coords)&&coords.length===2&&coords.every(Number.isFinite)&&
   Math.abs(coords[0])<=90&&Math.abs(coords[1])<=180;
@@ -196,23 +209,70 @@ export function distanceToRouteMeters(point:Coordinates,path:readonly Coordinate
   return closest;
 }
 
+export function offRouteToleranceMeters(accuracyMeters:number):number{
+  return Math.min(140,Math.max(75,accuracyMeters*2+40));
+}
 export function isGpsOutsideRouteCorridor(fix:DeviceLocation|null,
   path:readonly Coordinates[],now=Date.now()):boolean{
   if(!fix||!coordsValid(fix.coords)||!isFreshGpsFix(fix.timestamp,now)||
      !Number.isFinite(fix.accuracyMeters)||fix.accuracyMeters<0||
      fix.accuracyMeters>40)return false;
-  const tolerance=Math.min(140,Math.max(75,fix.accuracyMeters*2+40));
-  return distanceToRouteMeters(fix.coords,path)>tolerance;
+  return distanceToRouteMeters(fix.coords,path)>offRouteToleranceMeters(fix.accuracyMeters);
 }
 
+export interface RouteProjection{alongMeters:number;distanceMeters:number;bearingDegrees:number}
+/** Nearest point of the path. Where the road passes the same place twice
+ * (loops, out-and-back circuits) the passage at or after fromAlong wins. */
+export function projectOnRoute(point:Coordinates,path:readonly Coordinates[],
+  fromAlong:number|null=null):RouteProjection|null{
+  if(!coordsValid(point)||path.length<2)return null;
+  const latScale=111195,lonScale=latScale*Math.max(0.1,Math.cos(point[0]*Math.PI/180));
+  let along=0;
+  let best:RouteProjection|null=null;
+  const candidates:{projection:RouteProjection;segmentEnd:number}[]=[];
+  for(let i=1;i<path.length;i++){
+    const a=path[i-1],b=path[i];
+    if(!coordsValid(a)||!coordsValid(b))continue;
+    const ax=(a[1]-point[1])*lonScale,ay=(a[0]-point[0])*latScale;
+    const dx=(b[1]-a[1])*lonScale,dy=(b[0]-a[0])*latScale;
+    const lengthSq=dx*dx+dy*dy,length=Math.sqrt(lengthSq);
+    const t=lengthSq>0?Math.max(0,Math.min(1,-(ax*dx+ay*dy)/lengthSq)):0;
+    const projection={alongMeters:along+t*length,distanceMeters:Math.hypot(ax+t*dx,ay+t*dy),
+      bearingDegrees:(Math.atan2(dx,dy)*180/Math.PI+360)%360};
+    if(length>0||!best){
+      if(!best||projection.distanceMeters<best.distanceMeters)best=projection;
+      if(fromAlong!==null)candidates.push({projection,segmentEnd:along+length});
+    }
+    along+=length;
+  }
+  if(!best||fromAlong===null||best.alongMeters>=fromAlong-50)return best;
+  // The closest passage is behind the known progress: a later passage of the
+  // same place that is about as close is where the driver really is.
+  let ahead:RouteProjection|null=null;
+  for(const {projection,segmentEnd} of candidates){
+    if(segmentEnd<fromAlong-50||projection.distanceMeters>best.distanceMeters+25)continue;
+    if(!ahead||projection.distanceMeters<ahead.distanceMeters)ahead=projection;
+  }
+  return ahead??best;
+}
+const angleBetween=(a:number,b:number)=>{const d=Math.abs(((a-b)%360+360)%360);return d>180?360-d:d;};
+const gpsCourse=(fix:DeviceLocation):number|null=>
+  typeof fix.headingDegrees==='number'&&Number.isFinite(fix.headingDegrees)&&
+  typeof fix.speedMetersPerSecond==='number'&&fix.speedMetersPerSecond>=2?fix.headingDegrees:null;
+
+/** Two ways to confirm the driver left the route:
+ *  - fast: accurate fixes 40 m+ off the line whose GPS course crosses the
+ *    route (>= 50°) for 2 s. A curve of the route itself keeps the car on the
+ *    line, and a parallel street keeps the same course, so neither fires it.
+ *  - slow (no course, poor accuracy, parallel streets): 75-140 m away for
+ *    three fixes over five seconds with real displacement. */
 export function evaluateOffRoute(
   state:OffRouteState,fix:DeviceLocation,path:readonly Coordinates[],now=Date.now()
 ):{state:OffRouteState;trigger:boolean;distanceMeters:number|null}{
   if(!coordsValid(fix.coords)||!isFreshGpsFix(fix.timestamp,now) ||
      !Number.isFinite(fix.accuracyMeters)||fix.accuracyMeters<0||fix.accuracyMeters>40 ||
      !Number.isFinite(fix.timestamp)||path.length<2){
-    return {state:{...state,outsideSince:null,outsideCount:0,firstOutside:null},
-      trigger:false,distanceMeters:null};
+    return {state:{...state,...resetOutside},trigger:false,distanceMeters:null};
   }
   if(fix.timestamp<=state.lastTimestamp)
     return {state,trigger:false,distanceMeters:null};
@@ -221,24 +281,75 @@ export function evaluateOffRoute(
   const base={...state,lastTimestamp:fix.timestamp,previousCoords:fix.coords};
   // Ignore jumps / reacquired signal, not just inaccurate points.
   if((seconds>0&&seconds<=15&&jump/seconds>55) || (state.lastTimestamp&&seconds>15))
-    return {state:{...base,outsideSince:null,outsideCount:0,firstOutside:null},
-      trigger:false,distanceMeters:null};
-  const distance=distanceToRouteMeters(fix.coords,path);
-  if(!isGpsOutsideRouteCorridor(fix,path,now) || !Number.isFinite(distance))
-    return {state:{...base,outsideSince:null,outsideCount:0,firstOutside:null},
+    return {state:{...base,...resetOutside},trigger:false,distanceMeters:null};
+  const projection=projectOnRoute(fix.coords,path,state.progressMeters??null);
+  if(!projection||!Number.isFinite(projection.distanceMeters))
+    return {state:{...base,...resetOutside},trigger:false,distanceMeters:null};
+  const distance=projection.distanceMeters;
+  const course=gpsCourse(fix);
+  const crossing=fix.accuracyMeters<=25&&course!==null&&
+    distance>Math.max(40,fix.accuracyMeters*1.5+20)&&
+    angleBetween(course,projection.bearingDegrees)>=50&&
+    angleBetween(course,projection.bearingDegrees)<=150;
+  const outside=distance>offRouteToleranceMeters(fix.accuracyMeters);
+  if(!outside&&!crossing){
+    const onRoad=distance<=Math.max(30,fix.accuracyMeters+15);
+    return {state:{...base,...resetOutside,
+        progressMeters:onRoad?projection.alongMeters:state.progressMeters??null},
       trigger:false,distanceMeters:distance};
-  const since=state.outsideSince??fix.timestamp;
-  const count=(state.outsideSince===null?0:state.outsideCount)+1;
-  const first=state.firstOutside??fix.coords;
-  const displaced=distanceBetweenKm(first,fix.coords)*1000;
-  const confirmed=count>=OFF_ROUTE_MIN_FIXES && fix.timestamp-since>=OFF_ROUTE_CONFIRM_MS &&
+  }
+  const crossingSince=crossing?(state.crossingSince??fix.timestamp):null;
+  const crossingCount=crossing?(state.crossingSince==null?0:state.crossingCount||0)+1:0;
+  const fastConfirmed=crossing&&crossingCount>=2&&fix.timestamp-crossingSince!>=OFF_ROUTE_FAST_CONFIRM_MS;
+  const since=outside?(state.outsideSince??fix.timestamp):null;
+  const count=outside?(state.outsideSince===null?0:state.outsideCount)+1:0;
+  const first=outside?(state.firstOutside??fix.coords):null;
+  const displaced=first?distanceBetweenKm(first,fix.coords)*1000:0;
+  const slowConfirmed=outside&&count>=OFF_ROUTE_MIN_FIXES&&fix.timestamp-since!>=OFF_ROUTE_CONFIRM_MS &&
     displaced>=25 && (fix.speedMetersPerSecond===null || fix.speedMetersPerSecond>=1.4);
-  const cooldown=now-state.lastAttemptAt>=REROUTE_COOLDOWN_MS;
-  return {state:{...base,outsideSince:confirmed&&cooldown?null:since,
-      outsideCount:confirmed&&cooldown?0:count,
-      firstOutside:confirmed&&cooldown?null:first,
-      lastAttemptAt:confirmed&&cooldown?now:state.lastAttemptAt},
-    trigger:confirmed&&cooldown,distanceMeters:distance};
+  const confirmed=fastConfirmed||slowConfirmed;
+  const fire=confirmed&&now-state.lastAttemptAt>=REROUTE_COOLDOWN_MS;
+  if(fire)return {state:{...base,...resetOutside,lastAttemptAt:now},trigger:true,distanceMeters:distance};
+  return {state:{...base,outsideSince:since,outsideCount:count,firstOutside:first,
+      crossingSince,crossingCount},trigger:false,distanceMeters:distance};
+}
+
+/** Trips whose stops cannot be verified as an itinerary (scenic "Rota
+ * turística", tourist circuits, routes adjusted on the map) are still
+ * recalculated: through the pass-through points still ahead of the driver. */
+export function eligibleWaypointReroute(trip:TripPlan):boolean{
+  return ['OSRM','offline-graph'].includes(trip.routingSource||'')&&
+    trip.routePath.length>=2&&coordsValid(trip.destinationCoords)&&
+    !eligibleAutomaticReroute(trip);
+}
+export function canAutoReroute(trip:TripPlan):boolean{
+  return eligibleAutomaticReroute(trip)||eligibleWaypointReroute(trip);
+}
+export const MAX_REROUTE_WAYPOINTS=6;
+/** Pass-through points not yet reached, in route order. */
+export function pendingRouteWaypoints(trip:TripPlan,path:readonly Coordinates[],
+  progressMeters:number|null,position:Coordinates):Coordinates[]{
+  const destination=trip.destinationCoords;
+  let candidates:Coordinates[];
+  if(trip.navigationReroute?.remainingWaypoints)candidates=trip.navigationReroute.remainingWaypoints;
+  else{
+    candidates=(trip.waypointOrder||[]).slice(1);
+    const last=candidates[candidates.length-1];
+    if(last&&coordsValid(last)&&distanceBetweenKm(last,destination)*1000<=80)candidates=candidates.slice(0,-1);
+  }
+  const pending:Coordinates[]=[];
+  let along:number|null=null;
+  for(const point of candidates){
+    if(!coordsValid(point))continue;
+    const projection=projectOnRoute(point,path,along);
+    if(projection&&projection.distanceMeters<=160){
+      along=projection.alongMeters;
+      if(progressMeters!==null&&projection.alongMeters<=progressMeters+20)continue;
+    }
+    if(distanceBetweenKm(point,position)*1000<=80)continue;
+    pending.push(point);
+  }
+  return pending;
 }
 
 interface VerifiedItineraryResponse {
@@ -318,6 +429,52 @@ export async function requestAutomaticReroute(trip:TripPlan,origin:Coordinates,
     // The existing online route remains the first choice. A *real* imported
     // local street network may rescue navigation if the server is unreachable.
     // Never draw a guessed straight line if neither source can route.
+    try{return await local();}
+    catch{throw error;}
+  }
+}
+
+interface AdjustedRouteResponse extends VerifiedItineraryResponse{routingSource?:string}
+/** Recalculation for trips whose itinerary is a list of pass-through points.
+ * Uses the existing route-adjust API (the one the map handle uses) and, with
+ * no network, an installed offline street network. Never a straight line. */
+export async function requestWaypointReroute(trip:TripPlan,origin:Coordinates,
+  waypoints:Coordinates[],trackedAtKm:number,signal?:AbortSignal):Promise<ReroutedNavigation>{
+  if(!eligibleWaypointReroute(trip)||!coordsValid(origin)||!waypoints.every(coordsValid))
+    throw new Error('Esta rota não pode ser recalculada automaticamente.');
+  // The route-adjust API takes eight points with origin and destination. Any
+  // further points stay in remainingWaypoints for the next recalculation.
+  const routed=waypoints.slice(0,MAX_REROUTE_WAYPOINTS);
+  const points:Coordinates[]=[origin,...routed,trip.destinationCoords];
+  const keep=(next:ReroutedNavigation):ReroutedNavigation=>({...next,remainingWaypoints:waypoints});
+  const local=async()=>{
+    const {requestOfflineRoadReroute}=await import('./offlineRoadReroute');
+    return keep(await requestOfflineRoadReroute({points,trackedAtKm,remainingStopIds:[],signal}));
+  };
+  if(trip.routingSource==='offline-graph')return local();
+  if(typeof navigator!=='undefined'&&navigator.onLine===false&&
+    typeof indexedDB!=='undefined')return local();
+  try{
+    if(routed.length===0){
+      const response=await fuelApi<VerifiedItineraryResponse>('/routes/itinerary',{
+        method:'POST',signal,body:JSON.stringify({
+          originCoords:origin,destinationCoords:trip.destinationCoords,roundTrip:false,
+          manualStops:[],acceptedSuggestions:[],limits:{mode:'destination'}
+        })
+      });
+      return keep(verifiedReroute(response,origin,trip.destinationCoords,trackedAtKm,new Date(),points));
+    }
+    const response=await fuelApi<AdjustedRouteResponse>('/routes/adjust',{
+      method:'POST',signal,body:JSON.stringify({waypoints:points})
+    });
+    if(response?.routingSource!=='OSRM')throw new Error('O roteador não confirmou um novo percurso rodoviário válido.');
+    const next=verifiedReroute(response,origin,trip.destinationCoords,trackedAtKm,new Date());
+    if(routed.some(point=>distanceToRouteMeters(point,next.routePath)>160))
+      throw new Error('O novo percurso não passa pelos pontos do roteiro.');
+    return keep(next);
+  }catch(error){
+    if(signal?.aborted)throw error;
+    if (error instanceof FuelApiError && error.code === ROAD_CLOSED_CODE) throw error;
     try{return await local();}
     catch{throw error;}
   }
