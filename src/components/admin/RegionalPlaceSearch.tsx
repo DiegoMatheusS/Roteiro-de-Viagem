@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { fuelApi } from '../../services/fuelApi';
 import type { Municipality, Place } from '../../types/admin';
-import { buttonClass, inputClass } from './shared';
+import { buttonClass, inputClass, primaryButtonClass } from './shared';
 
 type Candidate = Place & { registered: boolean };
 const categories = [['hotel', 'Hotéis'], ['inn', 'Pousadas'], ['fuel', 'Postos de combustível']] as const;
@@ -71,7 +71,7 @@ export function RegionalPlaceSearch({ city, onCityChange, onAddPlace, busy, show
           {categories.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
         </select>
       </label>
-      <button type="button" className={`${buttonClass} bg-emerald-700 text-white`} disabled={pending || busy}
+      <button type="button" className={primaryButtonClass} disabled={pending || busy}
         onClick={() => void findPlaces()}>Achar locais no mapa</button>
     </div>}
     {pending && <p role="status" className="text-xs text-slate-600">Buscando…</p>}

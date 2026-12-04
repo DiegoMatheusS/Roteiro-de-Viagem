@@ -3,7 +3,7 @@ import { fuelApi, FuelApiError } from '../../services/fuelApi';
 import { nightlyRateLabel } from '../../services/mapPriceLabels';
 import type { PageResult } from '../../types/admin';
 import type { PendingLodgingRate } from '../../types/lodgingRates';
-import { buttonClass, Pager, stamp } from './shared';
+import { buttonClass, Pager, stamp, primaryButtonClass, dangerButtonClass } from './shared';
 
 export function LodgingRateQueue({ onChange }: { onChange: () => void }) {
   const [result, setResult] = useState<PageResult<PendingLodgingRate> | null>(null);
@@ -60,8 +60,8 @@ export function LodgingRateQueue({ onChange }: { onChange: () => void }) {
         <p className="text-sm font-semibold">{nightlyRateLabel(item.price)}</p>
         <p className="text-xs text-slate-600">{item.contributor} · {stamp(item.observedAt)}</p>
         <div className="flex flex-wrap gap-2">
-          <button disabled={busy} className={`${buttonClass} bg-emerald-700 text-white`} onClick={() => review(item.id, 'approve')}>Aprovar diária</button>
-          <button disabled={busy} className={`${buttonClass} text-rose-700`} onClick={() => review(item.id, 'reject')}>Rejeitar diária</button>
+          <button disabled={busy} className={primaryButtonClass} onClick={() => review(item.id, 'approve')}>Aprovar diária</button>
+          <button disabled={busy} className={dangerButtonClass} onClick={() => review(item.id, 'reject')}>Rejeitar diária</button>
         </div>
       </article>)}
       <fieldset disabled={busy}><Pager result={result} onPage={changePage} /></fieldset>

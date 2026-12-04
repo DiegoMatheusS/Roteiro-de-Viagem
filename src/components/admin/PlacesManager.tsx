@@ -5,7 +5,7 @@ import { PLACE_KINDS, TOURISM_PURPOSES, isTouristPlace, type Municipality, type 
 import { isLodgingKind } from '../../types/lodgingRates';
 import { LodgingRate } from '../LodgingRate';
 import { PriceEditor } from '../PriceEditor';
-import { actionButtonClass, buttonClass, inputClass, Pager, History, AdminDialog, ConfirmAction } from './shared';
+import { actionButtonClass, buttonClass, inputClass, Pager, History, AdminDialog, ConfirmAction, primaryButtonClass, secondaryButtonClass, dangerButtonClass, darkButtonClass, badgeClass } from './shared';
 import { ManualPlaceForm } from './ManualPlaceForm';
 import { QuickPlaceForm } from './QuickPlaceForm';
 import { TollTariffEditor } from './TollTariffEditor';
@@ -63,7 +63,7 @@ export function PlacesManager({ onChange }: { onChange: () => void }) {
       setResult({ items: [], total: 0, page: 1, pageSize: 20 });
       setGroup(id); setQ(''); setKind(''); setReference(''); setPurpose(''); setReferencePurpose('');
       setSelected(null); setError(''); setMessage(''); setMode('manual');
-    }} className={`${buttonClass} ${group === id ? 'bg-emerald-700 text-white' : 'bg-white'}`}>{label}</button>)}</nav>
+    }} className={group === id ? primaryButtonClass : secondaryButtonClass}>{label}</button>)}</nav>
     {error && <p role="alert" className="bg-rose-50 text-rose-700 p-3 rounded-xl text-sm">{error}</p>}{message && !selected && <p role="status" className="bg-emerald-50 text-emerald-800 p-3 rounded-xl text-sm">{message}</p>}
     <RegionalPlaceSearch city={city} onCityChange={next => {
       latestLoad.current++;
@@ -71,11 +71,11 @@ export function PlacesManager({ onChange }: { onChange: () => void }) {
     }} onAddPlace={savePlace} busy={busy} showDiscovery={group === 'general'} />
     <div className="flex flex-wrap gap-2">
       <button type="button" disabled={busy} aria-pressed={mode === 'quick'} onClick={() => setMode('quick')}
-        className={`${buttonClass} ${mode === 'quick' ? 'bg-emerald-700 text-white' : 'bg-emerald-50 text-emerald-800'}`}>Adicionar estabelecimento</button>
+        className={mode === 'quick' ? darkButtonClass : secondaryButtonClass}>Adicionar estabelecimento</button>
       <button type="button" disabled={busy} aria-pressed={mode === 'manual'} onClick={() => setMode('manual')}
-        className={`${buttonClass} ${mode === 'manual' ? 'bg-slate-800 text-white' : 'bg-white'}`}>Cadastro manual</button>
+        className={mode === 'manual' ? darkButtonClass : secondaryButtonClass}>Cadastro manual</button>
       <button type="button" disabled={busy} aria-pressed={mode === 'osm'} onClick={() => setMode('osm')}
-        className={`${buttonClass} ${mode === 'osm' ? 'bg-slate-800 text-white' : 'bg-white'}`}>Importar do OpenStreetMap</button>
+        className={mode === 'osm' ? darkButtonClass : secondaryButtonClass}>Importar do OpenStreetMap</button>
     </div>
     {mode === 'quick' && <QuickPlaceForm key={group} kinds={kinds} busy={busy} onSave={savePlace} />}
     {mode === 'manual' && <ManualPlaceForm key={group} kinds={kinds}
@@ -93,9 +93,9 @@ export function PlacesManager({ onChange }: { onChange: () => void }) {
     }}>
       <h3 className="font-bold">{policeOnly ? 'Importar unidade policial do OpenStreetMap' : 'Adicionar local real do OpenStreetMap'}</h3><label className="block text-xs font-semibold">{policeOnly ? 'Link da unidade policial no OpenStreetMap' : 'Link do estabelecimento no OpenStreetMap'}<input required value={reference} maxLength={300} onChange={e => setReference(e.target.value)} placeholder="https://www.openstreetmap.org/node/..." className={`${inputClass} mt-1`} /></label>
       {touristOnly && <TourismPurposeSelect value={referencePurpose} onChange={setReferencePurpose} disabled={busy} />}
-      <p className="text-xs text-slate-500">Abra o ponto no <a href="https://www.openstreetmap.org" target="_blank" rel="noopener noreferrer" className="underline text-emerald-700">OpenStreetMap</a> e copie seu link. O cadastro verifica a existência e a localização.</p><button disabled={busy} className={`${buttonClass} bg-emerald-600 border-emerald-600 text-white`}>Verificar e cadastrar</button>
+      <p className="text-xs text-slate-500">Abra o ponto no <a href="https://www.openstreetmap.org" target="_blank" rel="noopener noreferrer" className="underline text-emerald-700">OpenStreetMap</a> e copie seu link. O cadastro verifica a existência e a localização.</p><button disabled={busy} className={primaryButtonClass}>Verificar e cadastrar</button>
     </form>}
-    <form className="flex flex-wrap gap-3" onSubmit={event => { event.preventDefault(); load().catch(error => setError(error.message)); }}><input aria-label={policeOnly ? 'Buscar unidades policiais' : 'Buscar estabelecimentos'} value={q} onChange={e => setQ(e.target.value)} maxLength={100} placeholder="Buscar nome ou endereço" className={`${inputClass} flex-1 min-w-48`} />{!policeOnly && <select aria-label="Categoria do estabelecimento" value={kind} onChange={e => setKind(e.target.value)} className="border rounded-xl p-3 text-sm"><option value="">Todas as categorias</option>{kinds.map(k => <option key={k.id} value={k.id}>{k.label}</option>)}</select>}<button className={buttonClass}>Buscar</button></form>
+    <form className="flex flex-wrap gap-3" onSubmit={event => { event.preventDefault(); load().catch(error => setError(error.message)); }}><input aria-label={policeOnly ? 'Buscar unidades policiais' : 'Buscar estabelecimentos'} value={q} onChange={e => setQ(e.target.value)} maxLength={100} placeholder="Buscar nome ou endereço" className={`${inputClass} flex-1 min-w-48`} />{!policeOnly && <select aria-label="Categoria do estabelecimento" value={kind} onChange={e => setKind(e.target.value)} className="border rounded-xl px-3 py-2.5 text-sm"><option value="">Todas as categorias</option>{kinds.map(k => <option key={k.id} value={k.id}>{k.label}</option>)}</select>}<button className={secondaryButtonClass}>Buscar</button></form>
     {touristOnly && <TourismPurposeSelect value={purpose} onChange={setPurpose} filter disabled={busy} />}
     <div className="bg-white rounded-2xl border overflow-x-auto">
       <table className="w-full text-sm text-left">
@@ -105,15 +105,15 @@ export function PlacesManager({ onChange }: { onChange: () => void }) {
           <td className="p-4">{PLACE_KINDS.find(k => k.id === place.kind)?.label}
             {place.tourismPurpose && <p className="text-xs text-slate-500">{TOURISM_PURPOSES.find(item => item.id === place.tourismPurpose)?.label}</p>}
           </td>
-          <td className="p-4">{place.active ? 'Ativo' : 'Excluído do mapa'}</td>
+          <td className="p-4"><span className={`${badgeClass} whitespace-nowrap ${place.active ? 'bg-green-50 text-green-700' : 'bg-slate-100 text-slate-600'}`}><span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${place.active ? 'bg-green-500' : 'bg-slate-400'}`} />{place.active ? 'Ativo' : 'Excluído do mapa'}</span></td>
           <td className="p-4">
             <div className="flex items-center gap-2 whitespace-nowrap">
               <button type="button" disabled={busy} onClick={() => { setMessage(''); setSelected(place); }}
-                className={`${actionButtonClass} border-emerald-200 bg-white text-emerald-800 hover:bg-emerald-50`}>
+                className={secondaryButtonClass}>
                 <Pencil size={16} aria-hidden="true" /> Editar
               </button>
               {place.active && <button type="button" disabled={busy} onClick={() => setRemove(place)}
-                className={`${actionButtonClass} border-rose-200 bg-rose-50 text-rose-800 hover:bg-rose-100`}>
+                className={dangerButtonClass}>
                 <Trash2 size={16} aria-hidden="true" /> Excluir
               </button>}
             </div>
@@ -155,7 +155,7 @@ function PlaceEditor({ place, busy, notice, onSave, onPrice, onClose, onChange }
       <label className="block text-xs font-semibold">Descrição<textarea maxLength={1000} value={draft.description} onChange={e => setDraft(value => ({ ...value, description: e.target.value }))} className={`${inputClass} mt-1`} /></label>
       <div className="grid md:grid-cols-2 gap-3"><label className="text-xs font-semibold">Latitude do cadastro<input required inputMode="decimal" value={lat} onChange={event => setLat(event.target.value)} className={`${inputClass} mt-1`} /></label><label className="text-xs font-semibold">Longitude do cadastro<input required inputMode="decimal" value={lng} onChange={event => setLng(event.target.value)} className={`${inputClass} mt-1`} /></label></div>
       {isTouristPlace(draft.kind) && <TouristArrivalFields value={arrival} onChange={setArrival} disabled={busy} />}
-      <label className="flex gap-2 text-xs"><input type="checkbox" checked={draft.active} onChange={e => setDraft(value => ({ ...value, active: e.target.checked }))} />{draft.kind === 'police' ? 'Cadastro ativo no mapa e no SOS' : 'Cadastro ativo no mapa'}</label><label className="flex gap-2 text-xs"><input type="checkbox" checked={draft.hoursVerified} onChange={e => setDraft(value => ({ ...value, hoursVerified: e.target.checked }))} />Confirmei o horário diretamente com o estabelecimento</label><button disabled={busy} className={`${buttonClass} bg-emerald-600 border-emerald-600 text-white`}>Salvar cadastro</button>
+      <label className="flex gap-2 text-xs"><input type="checkbox" checked={draft.active} onChange={e => setDraft(value => ({ ...value, active: e.target.checked }))} />{draft.kind === 'police' ? 'Cadastro ativo no mapa e no SOS' : 'Cadastro ativo no mapa'}</label><label className="flex gap-2 text-xs"><input type="checkbox" checked={draft.hoursVerified} onChange={e => setDraft(value => ({ ...value, hoursVerified: e.target.checked }))} />Confirmei o horário diretamente com o estabelecimento</label><button disabled={busy} className={primaryButtonClass}>Salvar cadastro</button>
     </form>
     {place.kind === 'fuel' && <><History items={history} />{place.active && <details className="border-t pt-4"><summary className="cursor-pointer font-bold text-sm">Atualizar ou corrigir preços</summary><div className="mt-3"><PriceEditor busy={busy} onSubmit={async (prices, date) => { await onPrice(prices, date); await loadHistory(); setMessage('Preços publicados.'); }} /></div></details>}</>}
     {place.kind === 'toll' && place.active && <TollTariffEditor placeId={place.id} onChange={onChange} />}

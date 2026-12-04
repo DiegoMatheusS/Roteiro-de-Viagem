@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { PLACE_KINDS, isTouristPlace, type Municipality } from '../../types/admin';
-import { buttonClass, inputClass } from './shared';
+import { buttonClass, inputClass, primaryButtonClass } from './shared';
 import { TourismPurposeSelect } from './TourismPurposeSelect';
 import { TouristArrivalFields, arrivalBody, arrivalDraft } from './TouristArrivalFields';
 
@@ -48,6 +48,6 @@ export function ManualPlaceForm({ busy, onSave, kinds, heading, initialKind, mun
     <label className="block text-xs font-semibold">Descrição<textarea maxLength={1000} value={draft.description} onChange={event => update('description', event.target.value)} className={`${inputClass} mt-1`} /></label>
     <label className="flex items-start gap-2 text-xs"><input required type="checkbox" checked={confirmed} onChange={event => setConfirmed(event.target.checked)} className="mt-0.5" />Conferi o nome, o endereço e a localização deste local.</label>
     {error && <p role="alert" className="text-sm text-rose-700">{error}</p>}
-    <button disabled={busy} className={`${buttonClass} bg-emerald-600 text-white border-emerald-600`}>{busy ? 'Cadastrando...' : 'Cadastrar e publicar no mapa'}</button>
+    <button disabled={busy} className={primaryButtonClass}>{busy ? 'Cadastrando...' : 'Cadastrar e publicar no mapa'}</button>
   </form>;
 }
