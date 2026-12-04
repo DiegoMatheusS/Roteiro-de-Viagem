@@ -10,7 +10,9 @@ export const FUEL_OPTIONS = [
 ] as const;
 
 export type FuelKind = typeof FUEL_OPTIONS[number]['id'];
-export type FuelUser = { id: string; displayName: string; role: 'user' | 'admin' };
+export type FuelUser = { id: string; displayName: string; role: 'user' | 'admin';
+  /** The account is an administrator but this is a Google session: admin tools need the e-mail and password login. */
+  adminPasswordRequired?: boolean };
 export type PriceDraft = { fuelType: FuelKind; price: number; customLabel?: string };
 export interface FuelPrice extends PriceDraft {
   id: string;

@@ -1,5 +1,6 @@
 import React,{useState} from 'react';
-import {AlertTriangle,ChevronRight,Map as MapIcon,Navigation,Palette,ShieldCheck,UserRound,Volume2,VolumeX} from 'lucide-react';
+import {createPortal} from 'react-dom';
+import {AlertTriangle,ChevronRight,Map as MapIcon,MapPinPlus,Navigation,Palette,ShieldCheck,UserRound,Volume2,VolumeX} from 'lucide-react';
 import type {TravelerProfile} from '../types';
 import {useMapAppearance} from '../hooks/useMapAppearance';
 import {useMapIconDensity} from '../hooks/useMapIconDensity';
@@ -9,6 +10,9 @@ import type {MapIconDensity} from '../services/mapIconDensity';
 import {clearAddressHistory} from '../services/addressMemory';
 import {OfflineRegionsPanel} from './OfflineRegionsPanel';
 import {PlaceSuggestionForm} from './PlaceSuggestionForm';
+import {AdminAddPlaceSheet} from './AdminAddPlaceSheet';
+import {useAuth} from '../contexts/AuthContext';
+import {isNativeApp} from '../services/nativeApp';
 
 type SettingsCategory='mapa'|'navegacao'|'alertas'|'aparencia'|'conta'|'privacidade';
 const categories=[
@@ -39,12 +43,35 @@ export function ProfileSettingsHub({profile,onUpdateProfile,accountLabel,onLogin
   const {enabled:voiceEnabled,setEnabled:setVoiceEnabled}=useVoicePreference();
   const [addressNotice,setAddressNotice]=useState('');
   const [clearingAddresses,setClearingAddresses]=useState(false);
+  const auth=useAuth();
+  const [addPlaceOpen,setAddPlaceOpen]=useState(false);
+  const [addPlaceNotice,setAddPlaceNotice]=useState('');
+  // Field registration lives only in the Android app: the public website blocks /api/admin.
+  // The backend still authorizes every request.
+  const fieldAdminApp=isNativeApp()||import.meta.env.DEV;
+  const isAdmin=auth.user?.role==='admin';
+  const showAdminCard=fieldAdminApp&&(isAdmin||!!auth.user?.adminPasswordRequired);
 
   return <section aria-label="Configurações do RUAVO" className="space-y-4">
     <header className="space-y-1">
       <h2 className="text-lg font-extrabold text-slate-950">Configurações</h2>
       <p className="text-xs text-slate-600">Organize seu mapa, a navegação e as informações da conta.</p>
     </header>
+    {showAdminCard&&<section role="region" aria-label="Administrador"
+      className="bg-emerald-50 rounded-2xl p-4 border border-emerald-200 space-y-3">
+      <h3 className="text-sm font-extrabold text-emerald-950">Administrador</h3>
+      {isAdmin
+        ?<p className="text-xs text-emerald-900">Cadastre um estabelecimento no local, com GPS e a rua preenchida automaticamente.</p>
+        :<p className="text-xs text-emerald-900">Você entrou com Google. Para cadastrar estabelecimentos, entre com o e-mail e a senha da conta de administrador.</p>}
+      <button type="button" onClick={()=>{if(isAdmin){setAddPlaceNotice('');setAddPlaceOpen(true);}else auth.promptAdminLogin();}}
+        className="w-full min-h-12 rounded-xl bg-emerald-700 px-3 text-sm font-bold text-white flex items-center justify-center gap-2 active:scale-[.98]">
+        <MapPinPlus size={19} aria-hidden="true"/>{isAdmin?'Cadastrar estabelecimento':'Entrar como administrador'}
+      </button>
+      {addPlaceNotice&&<p role="status" className="text-xs font-semibold text-emerald-900">{addPlaceNotice}</p>}
+    </section>}
+    {/* Portal: the settings screen may sit inside transformed containers that would trap a fixed sheet. */}
+    {addPlaceOpen&&createPortal(<AdminAddPlaceSheet onClose={()=>setAddPlaceOpen(false)}
+      onSaved={message=>{setAddPlaceOpen(false);setAddPlaceNotice(message);}}/>,document.body)}
     <nav aria-label="Categorias de configurações" className="grid grid-cols-2 sm:grid-cols-3 gap-2">
       {categories.map(({id,title,icon:Icon})=><button type="button" key={id}
         onClick={()=>setCategory(id)} aria-pressed={category===id}
