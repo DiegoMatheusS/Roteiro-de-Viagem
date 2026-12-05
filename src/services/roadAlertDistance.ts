@@ -59,6 +59,10 @@ export const RADAR_ALERT_FAST_DISTANCE_KM = 0.6;
 export const RADAR_ALERT_FAST_SPEED_KMH = 80;
 /** Other alerts (accidents, potholes, closures…) keep the 3 km look-ahead. */
 const ROAD_ALERT_AHEAD_KM = 3;
+/** A speed camera the car has already passed is not "logo à frente". Only a
+ * short margin for GPS lag; other alerts keep 150 m (a hazard area). */
+export const RADAR_PASSED_TOLERANCE_KM = 0.02;
+const ROAD_ALERT_PASSED_TOLERANCE_KM = 0.15;
 
 export interface UpcomingRoadAlertOptions {
   /** Current GPS speed. Unknown speed uses the normal 300 m distance. */
@@ -96,7 +100,8 @@ export function upcomingRoadAlert(
         alert.source?alert.directionDegrees:null);
       return { alert, distanceKm: found.alongKm - user.alongKm, lateralKm: found.distanceKm };
     })
-    .filter(item => item.lateralKm <= (item.alert.source?0.08:0.35) && item.distanceKm >= -0.15 &&
+    .filter(item => item.lateralKm <= (item.alert.source?0.08:0.35) && item.distanceKm >= -(item.alert.kind === 'speed_camera'
+        ? RADAR_PASSED_TOLERANCE_KM : ROAD_ALERT_PASSED_TOLERANCE_KM) &&
       item.distanceKm <= alertAheadLimitKm(item.alert, options))
     .sort((a,b) => a.distanceKm - b.distanceKm);
   return upcoming[0] ? { alert: upcoming[0].alert, distanceKm: Math.max(0, upcoming[0].distanceKm) } : null;
