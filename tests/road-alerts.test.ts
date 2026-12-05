@@ -246,6 +246,10 @@ test('radar só aparece a 300 m, ou 600 m quando o carro está acima de 80 km/h'
   assert.equal(upcomingRoadAlert([radar],route,at(0.45),0,2,now,{speedKmH:50,shownAlertId:'r'})?.alert.id,'r');
   // Radar que ficou para trás não volta.
   assert.equal(upcomingRoadAlert([radar],route,[-23.5,-46.585],0,2,now,{speedKmH:100}),null);
+  // Logo depois de passar pelo radar o aviso some (antes ficava 150 m dizendo "logo à frente").
+  assert.equal(upcomingRoadAlert([radar],route,at(-0.01),0,2,now,{speedKmH:50,shownAlertId:'r'})?.alert.id,'r');
+  assert.equal(upcomingRoadAlert([radar],route,at(-0.05),0,2,now,{speedKmH:50,shownAlertId:'r'}),null);
+  assert.equal(upcomingRoadAlert([radar],route,at(-0.14),0,2,now,{speedKmH:50}),null);
   assert.equal(radarAlertDistanceKm(null), 0.3);
   assert.equal(radarAlertDistanceKm(95), 0.6);
 });
