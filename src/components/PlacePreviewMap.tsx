@@ -31,9 +31,24 @@ export function PlacePreviewMap({title,points,onClose}:{title:string;points:Plac
       if(disposed||!container.current)return;
       const active=leaflet.map(container.current,{zoomControl:true});
       map=active;
-      leaflet.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{
+      // Same look as the app's main map ("Ruas (Rolê)": MapLibre + OpenFreeMap with the RUAVO palette);
+      // plain OpenStreetMap tiles only when vector maps can't render here.
+      const raster=()=>{if(!disposed)leaflet.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{
         attribution:'© OpenStreetMap contributors',maxZoom:19
-      }).addTo(active);
+      }).addTo(active);};
+      void import('../services/mapLibreBridge').then(({canRenderVectorMap,createRoleVectorLayer,applyRoleVectorPalette})=>{
+        if(disposed)return;
+        if(!canRenderVectorMap()){raster();return;}
+        const vector=createRoleVectorLayer('light');
+        let loaded=false;
+        const fallback=()=>{if(disposed||loaded)return;active.removeLayer(vector);raster();};
+        vector.addTo(active);
+        active.attributionControl?.addAttribution('© OpenFreeMap © OpenStreetMap contributors');
+        const gl=vector.getMaplibreMap();
+        gl.once('load',()=>{if(disposed)return;loaded=true;applyRoleVectorPalette(gl,'light');});
+        gl.on('error',()=>{if(!loaded)fallback();});
+        setTimeout(fallback,12000);
+      }).catch(raster);
       shown.forEach(point=>{
         const icon=leaflet.divIcon({className:'ruavo-place-preview-pin',iconSize:[34,34],iconAnchor:[17,34],
           html:`<span style="display:flex;align-items:center;justify-content:center;width:34px;height:34px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);background:${point.badge?'#047857':'#2563eb'};border:3px solid #fff;box-shadow:0 3px 6px #0f172a60"><b style="transform:rotate(45deg);color:#fff;font:700 13px system-ui">${escapeHtml(point.badge??'')}</b></span>`});
