@@ -5,7 +5,7 @@ import type { Vehicle, TripPlan } from '../types';
 import type { Place } from '../types/admin';
 import { TOURIST_PLACE_KINDS } from '../types/admin';
 import {placeIconKind} from '../services/placeIconKind';
-import type { LocationSelection } from '../types/itinerary';
+import type { LocationSelection, MandatoryStop } from '../types/itinerary';
 import {fetchRouteChoices,choiceToTrip,type RoutePreference,type VerifiedRouteChoice} from '../services/routeChoices';
 import { useDeviceLocation } from '../hooks/useDeviceLocation';
 import {useTouristDiscoveryAnchor} from '../hooks/useTouristDiscoveryAnchor';
@@ -25,6 +25,8 @@ import { InteractiveMap } from './InteractiveMap';
 import { SavedAddressesPanel } from './SavedAddressesPanel';
 import { VoiceGuidanceControl } from './VoiceGuidanceControl';
 import { LocationSearch } from './LocationSearch';
+import { ManualStopsEditor } from './ManualStopsEditor';
+import { PlacePreviewMap } from './PlacePreviewMap';
 import { SearchResultsOverlay } from './SearchResultsOverlay';
 import { houseNumberNotFoundMessage,searchLocations } from '../services/locationSearch';
 import {rememberAddress} from '../services/addressMemory';
@@ -95,6 +97,7 @@ export function NavigationHome(props: NavigationHomeProps) {
   const [mapEditError,setMapEditError]=useState('');
   const [showCreateConvoy, setShowCreateConvoy] = useState(false);
   const [showConvoyActions, setShowConvoyActions] = useState(false);
+  const [showDestMap, setShowDestMap] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [searchPlace,setSearchPlace] = useState<LocationSelection>({name:''});
   const [showSavedDestinations,setShowSavedDestinations]=useState(false);
@@ -173,6 +176,7 @@ export function NavigationHome(props: NavigationHomeProps) {
   };
   useEffect(()=>{
     const close=(event:Event)=>{
+      if(showDestMap){(event as CustomEvent).preventDefault();setShowDestMap(false);return;}
       if(showCreateConvoy){(event as CustomEvent).preventDefault();setShowCreateConvoy(false);return;}
       if(showConvoyActions){(event as CustomEvent).preventDefault();setShowConvoyActions(false);return;}
       if(sheet || preview){(event as CustomEvent).preventDefault();closeSheet();return;}
@@ -181,7 +185,7 @@ export function NavigationHome(props: NavigationHomeProps) {
     };
     window.addEventListener('rdv:close-overlay',close);
     return()=>window.removeEventListener('rdv:close-overlay',close);
-  },[sheet,preview,mapTarget,collapsed,showCreateConvoy,showConvoyActions]);
+  },[sheet,preview,mapTarget,collapsed,showCreateConvoy,showConvoyActions,showDestMap]);
   const [centerRequest,setCenterRequest] = useState(0);
   const centeredOnce=React.useRef(false);
   useEffect(()=>{if(liveCoords && !centeredOnce.current){centeredOnce.current=true;setCenterRequest(value=>value+1);}},[liveCoords?.[0],liveCoords?.[1]]);
@@ -219,6 +223,7 @@ export function NavigationHome(props: NavigationHomeProps) {
   ]))].slice(0,40),[completedTrips]);
   const [preference, setPreference] = useState<'tranquila'|'curvas'|'cidades'>('tranquila');
   const [dest, setDest] = useState<LocationSelection>({name:''});
+  const [destStops, setDestStops] = useState<MandatoryStop[]>([]);
   const [destinationRoutePreference,setDestinationRoutePreference] = useState<RoutePreference>('fast');
   const [error, setError] = useState(''), [busy, setBusy] = useState(false);
   // Carrega pedágios após abrir a prévia, sem confundir ausência de dados com rota sem cobrança.
@@ -236,7 +241,7 @@ export function NavigationHome(props: NavigationHomeProps) {
 
   const showSheet = (value:'km'|'hours'|'destination') => {
     if(busy)return;
-    if (!sheet && value === 'destination') setDestinationRoutePreference('fast');
+    if (!sheet && value === 'destination') {setDestinationRoutePreference('fast');setDestStops([]);}
     setError('');setSheet(value);
     if(value==='km'||value==='hours') {circuitHistory.current=[];circuitPlaceHistory.current=[];setSelectedNearbyIds([]);}
   };
@@ -332,7 +337,18 @@ export function NavigationHome(props: NavigationHomeProps) {
     if (busy || !dest.coords || (!useGps && !origin.coords)) return;
     setError('');setBusy(true);
     try {
+      if (destStops.some(stop => !stop.location.id || !stop.location.coords))
+        throw new Error('Pesquise e escolha um local real para cada parada, ou remova a parada vazia.');
       const originCoords = useGps ? await gpsCoordinates() : origin.coords!;
+      if (destStops.length) {
+        // Paradas intermediárias: origem → paradas (na ordem escolhida) → destino.
+        const draft = {...createRoadDraft({originName:useGps?savedOriginName.current:origin.name,originCoords,
+          destinationName:dest.name,destinationCoords:dest.coords,vehicle:navigationVehicle,circular:false,
+          limits:{mode:'destination'}}),manualStops:destStops};
+        const trip = await prepareRoadPreview(draft, navigationVehicle);
+        setSheet(null); setPreview(trip);
+        return;
+      }
       const choices=await fetchRouteChoices(originCoords,dest.coords,undefined,destinationRoutePreference);
       const choice=choices[0];
       if(!choice)throw new Error('Nenhuma rota rodoviária encontrada para esse destino.');
@@ -700,11 +716,29 @@ export function NavigationHome(props: NavigationHomeProps) {
           </fieldset>
           {originControls}
           <LocationSearch label="Destino" value={dest} onChange={setDest} bias={liveCoords} allowManualPin placeholder="Cidade, endereço, parque ou restaurante"/>
+          {dest.coords && <button type="button" onClick={()=>setShowDestMap(true)}
+            className="w-full min-h-11 rounded-xl border border-blue-500 px-3 py-2 text-sm font-bold text-blue-800 flex items-center justify-center gap-2">
+            <MapPin size={17}/> Ver no mapa
+          </button>}
+          {destStops.length>0 && <section aria-label="Paradas no caminho" className="space-y-2">
+            <h3 className="text-sm font-bold text-slate-800">Paradas no caminho</h3>
+            <p className="text-[11px] text-slate-500">A rota passa pelas paradas na ordem abaixo antes de chegar ao destino.</p>
+            <ManualStopsEditor value={destStops} onChange={setDestStops} bias={liveCoords} hideAddButton/>
+          </section>}
+          <button type="button" disabled={busy||destStops.length>=12}
+            onClick={()=>setDestStops(value=>[...value,{id:crypto.randomUUID(),location:{name:''},stayMinutes:0}])}
+            className="w-full min-h-11 rounded-xl border border-dashed border-emerald-600 px-3 py-2 text-sm font-bold text-emerald-700 flex items-center justify-center gap-2 disabled:opacity-50">
+            <Plus size={17}/> {destStops.length?'Adicionar outra parada':'Adicionar paradas'}
+          </button>
+          {destStops.length>0 && destinationRoutePreference==='tourist' && <p className="text-[11px] text-slate-500">Com paradas, a rota segue as paradas escolhidas por você.</p>}
           {error && <p role="alert" className="text-xs text-rose-700">{error}</p>}
         </div>
         <footer className="shrink-0 bg-white border-t border-slate-100 px-5 pt-3 pb-[max(12px,env(safe-area-inset-bottom))]"><button type="button" onClick={()=>void submitDestination()} disabled={busy||!dest.coords||(!useGps&&!origin.coords)}
             className="w-full p-4 bg-blue-600 text-white font-bold rounded-xl disabled:opacity-50">{busy?'Calculando...':'Ver percurso'}</button></footer>
       </section>
+      {showDestMap && dest.coords && <PlacePreviewMap title={dest.name||'Destino'} onClose={()=>setShowDestMap(false)}
+        points={[...destStops.flatMap((stop,index)=>stop.location.coords?[{label:stop.location.name,coords:stop.location.coords,badge:String(index+1)}]:[]),
+          {label:dest.name,coords:dest.coords}]}/>}
     </div>}
 
   </div>;
