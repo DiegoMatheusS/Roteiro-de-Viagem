@@ -66,6 +66,31 @@ try{
   await parkPin.waitFor({timeout:20000});
   assert.equal(await parkPin.locator('.rdv-map-place-icon').getAttribute('data-place-kind'),'park');
   if(shots)await page.screenshot({path:`${shots}/1-mapa-pontos.png`});
+  // Panning the map must not snap back to the GPS arrow on the next GPS update; only after 8 s idle.
+  const mapArea=mapDialog.getByTestId('place-preview-map');
+  const arrow=mapDialog.locator('.user-live-marker');
+  await arrow.waitFor({state:'attached'});
+  const box=(await mapArea.boundingBox())!;
+  const arrowOffset=async()=>{const b=(await arrow.boundingBox())!;
+    return Math.hypot(b.x+b.width/2-(box.x+box.width/2),b.y+b.height/2-(box.y+box.height/2));};
+  await page.mouse.move(box.x+box.width/2,box.y+box.height/2);
+  await page.mouse.down();
+  await page.mouse.move(box.x+box.width/2-150,box.y+box.height/2-200,{steps:8});
+  await page.mouse.up();
+  const movedAt=Date.now();
+  await page.waitForTimeout(400);
+  assert.ok(await arrowOffset()>120,'the drag moved the map away from the arrow');
+  for(const latitude of [-23.5501,-23.5502,-23.5503]){
+    await page.evaluate(lat=>(window as any).__searchGps({coords:{latitude:lat,longitude:-46.63,accuracy:6,speed:0,heading:90},timestamp:Date.now()}),latitude);
+    await page.waitForTimeout(1000);
+  }
+  assert.ok(await arrowOffset()>120,'GPS updates within 8 s do not pull the map back');
+  // Keep the GPS live (as on a phone) while waiting for the 8 s idle window.
+  while(Date.now()-movedAt<10500){
+    await page.evaluate(()=>(window as any).__searchGps({coords:{latitude:-23.5503,longitude:-46.63,accuracy:6,speed:0,heading:90},timestamp:Date.now()}));
+    await page.waitForTimeout(1000);
+  }
+  assert.ok(await arrowOffset()<60,'after 8 s without touching, the map returns to the GPS arrow');
   await parkPin.press('Enter');
   await page.getByRole('button',{name:'Ir para Parque das árvores'}).click();
   await mapDialog.waitFor({state:'detached'});
