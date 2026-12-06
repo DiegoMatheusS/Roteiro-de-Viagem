@@ -1,0 +1,94 @@
+import assert from 'node:assert/strict';
+import {chromium} from 'playwright';
+import {createServer} from 'vite';
+
+// "Escolher destino" (also opened from Criar Comboio): after picking the destination the user can
+// preview it on the map and add intermediate stops, which go to the itinerary in order.
+const shots=process.env.UI_SCREENSHOT_DIR;
+const vite=await createServer({server:{host:'127.0.0.1',port:3000,strictPort:true}});
+await vite.listen();
+let browser;
+try{
+  browser=await chromium.launch({headless:true,executablePath:process.env.PLAYWRIGHT_EXECUTABLE_PATH,
+    args:['--no-sandbox','--disable-dev-shm-usage','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+  const page=await browser.newPage({viewport:{width:420,height:850},hasTouch:true,isMobile:true});
+  const errors:string[]=[];page.on('pageerror',error=>errors.push(error.message));
+  await page.addInitScript(()=>{
+    Object.defineProperty(navigator,'geolocation',{value:{
+      watchPosition(success:Function){(window as any).__searchGps=success;return 1;},
+      getCurrentPosition(success:Function){success({coords:{latitude:-23.55,longitude:-46.63,accuracy:6,speed:0,heading:90},timestamp:Date.now()});},clearWatch(){}
+    }});
+  });
+  await page.route('**/*',route=>{
+    const url=route.request().url();
+    if(url.includes('tile.openstreetmap.org'))return route.fulfill({status:200,contentType:'image/png',
+      body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=','base64')});
+    if(url.includes('tiles.openfreemap.org'))return route.fulfill({json:{version:8,sources:{},layers:[
+      {id:'background',type:'background',paint:{'background-color':'#eaf0ef'}}]}});
+    return route.fallback();
+  });
+  await page.route('**/api/**',route=>route.fulfill({json:{stations:[],places:[],options:[]}}));
+  await page.route('**/api/tolls/route',route=>route.fulfill({json:{tolls:[],knownCost:0,status:'unknown',mapUnavailable:false,updatedAt:new Date().toISOString(),warning:''}}));
+  await page.route('**/api/weather/route',route=>route.fulfill({json:{weatherPoints:[],hasRainRisk:false,source:'fixture',updatedAt:new Date().toISOString()}}));
+  await page.route('**/api/addresses/search?**',route=>{
+    const q=new URL(route.request().url()).searchParams.get('q')||'';
+    return route.fulfill({json:{results:q.startsWith('Posto')
+      ?[{id:'osm:node:7',name:'Posto de teste',address:'Bairro de teste',coords:[-23.53,-46.65]}]
+      :[{id:'osm:way:1',name:'Museu de teste',address:'Cidade de teste',coords:[-23.54,-46.62]}]}});
+  });
+  let itineraryBody:any=null;
+  await page.route('**/api/routes/itinerary',route=>{
+    itineraryBody=route.request().postDataJSON();
+    return route.fulfill({json:{distanceKm:15,durationMinutes:25,drivingMinutes:25,
+      routePath:[[-23.55,-46.63],[-23.53,-46.65],[-23.54,-46.62]],routeSteps:[],
+      manualStops:[{id:itineraryBody.manualStops[0].id,location:{id:'osm:node:7',name:'Posto de teste',coords:[-23.53,-46.65]},stayMinutes:0}],
+      acceptedSuggestions:[],waypoints:[[-23.55,-46.63],[-23.53,-46.65],[-23.54,-46.62]],warnings:[]}});
+  });
+  await page.goto('http://127.0.0.1:3000/tests/fixtures/navigation-home-search.html?vehicle=1');
+  await page.waitForFunction(()=>typeof (window as any).__searchGps==='function');
+  await page.evaluate(()=>(window as any).__searchGps({coords:{latitude:-23.55,longitude:-46.63,accuracy:6,speed:0,heading:90},timestamp:Date.now()}));
+  await page.getByRole('button',{name:'Rota com origem e destino'}).click();
+  const form=page.getByRole('dialog',{name:'Escolher origem e destino'});
+  assert.equal(await form.getByRole('button',{name:'Ver no mapa',exact:true}).count(),0,'no map preview before a place is picked');
+  await form.getByRole('textbox',{name:'Destino',exact:true}).fill('Museu de teste');
+  await form.getByRole('button',{name:'Buscar destino',exact:true}).click();
+  await form.getByRole('button',{name:/Museu de teste Cidade de teste/}).click();
+  const viewOnMap=form.getByRole('button',{name:'Ver no mapa',exact:true});
+  await viewOnMap.waitFor();
+  const addStops=form.getByRole('button',{name:'Adicionar paradas',exact:true});
+  const [mapBox,stopsBox]=[await viewOnMap.boundingBox(),await addStops.boundingBox()];
+  assert.ok(mapBox&&stopsBox&&stopsBox.y>mapBox.y,'"Adicionar paradas" sits below "Ver no mapa"');
+  if(shots)await page.screenshot({path:`${shots}/1-destino-escolhido.png`});
+  await viewOnMap.click();
+  const mapDialog=page.getByRole('dialog',{name:'Ver no mapa'});
+  await mapDialog.getByTestId('place-preview-map').waitFor();
+  await mapDialog.locator('.leaflet-marker-icon[title="Museu de teste"]').waitFor();
+  if(shots)await page.screenshot({path:`${shots}/2-ver-no-mapa.png`});
+  await mapDialog.getByRole('button',{name:'Fechar mapa'}).click();
+  await mapDialog.waitFor({state:'detached'});
+
+  await addStops.click();
+  await form.getByRole('textbox',{name:'Parada 1',exact:true}).fill('Posto de teste');
+  await form.getByRole('button',{name:'Buscar parada 1',exact:true}).click();
+  await form.getByRole('button',{name:/Posto de teste Bairro de teste/}).click();
+  await form.getByRole('button',{name:'Adicionar outra parada',exact:true}).waitFor();
+  if(shots)await page.screenshot({path:`${shots}/3-parada-adicionada.png`});
+  await viewOnMap.click();
+  await mapDialog.locator('.leaflet-marker-icon').nth(1).waitFor();
+  assert.equal(await mapDialog.locator('.leaflet-marker-icon').count(),2,'the map shows the stop and the destination');
+  if(shots)await page.screenshot({path:`${shots}/4-mapa-com-parada.png`});
+  await mapDialog.getByRole('button',{name:'Fechar mapa'}).click();
+
+  await form.getByRole('button',{name:'Ver percurso',exact:true}).click();
+  const preview=page.getByRole('dialog',{name:'Visualizar viagem'});
+  await preview.waitFor({timeout:15000});
+  assert.equal(itineraryBody.manualStops.length,1);
+  assert.equal(itineraryBody.manualStops[0].locationId,'osm:node:7');
+  assert.deepEqual(itineraryBody.destinationCoords,[-23.54,-46.62]);
+  if(shots)await page.screenshot({path:`${shots}/5-percurso-com-parada.png`});
+  assert.deepEqual(errors,[]);
+  console.log('destination stops UI ok');
+}finally{
+  await browser?.close();
+  await vite.close();
+}
