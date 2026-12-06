@@ -28,10 +28,14 @@ try{
     return route.fallback();
   });
   await page.route('**/api/**',route=>route.fulfill({json:{stations:[],places:[],options:[]}}));
+  const park={id:'park-1',name:'Parque das árvores',kind:'park',lat:-23.5493,lng:-46.63,address:'Rua do parque',
+    sourceUrl:'',description:'',website:'',phone:'',active:true,managed:true};
+  await page.route('**/api/places/search',route=>route.fulfill({json:{places:[park]}}));
+  let addressSearches=0;
   await page.route('**/api/tolls/route',route=>route.fulfill({json:{tolls:[],knownCost:0,status:'unknown',mapUnavailable:false,updatedAt:new Date().toISOString(),warning:''}}));
   await page.route('**/api/weather/route',route=>route.fulfill({json:{weatherPoints:[],hasRainRisk:false,source:'fixture',updatedAt:new Date().toISOString()}}));
   await page.route('**/api/addresses/search?**',route=>{
-    const q=new URL(route.request().url()).searchParams.get('q')||'';
+    const q=new URL(route.request().url()).searchParams.get('q')||'';addressSearches++;
     return route.fulfill({json:{results:q.startsWith('Posto')
       ?[{id:'osm:node:7',name:'Posto de teste',address:'Bairro de teste',coords:[-23.53,-46.65]}]
       :[{id:'osm:way:1',name:'Museu de teste',address:'Cidade de teste',coords:[-23.54,-46.62]}]}});
@@ -49,33 +53,41 @@ try{
   await page.evaluate(()=>(window as any).__searchGps({coords:{latitude:-23.55,longitude:-46.63,accuracy:6,speed:0,heading:90},timestamp:Date.now()}));
   await page.getByRole('button',{name:'Rota com origem e destino'}).click();
   const form=page.getByRole('dialog',{name:'Escolher origem e destino'});
-  assert.equal(await form.getByRole('button',{name:'Ver no mapa',exact:true}).count(),0,'no map preview before a place is picked');
-  await form.getByRole('textbox',{name:'Destino',exact:true}).fill('Museu de teste');
-  await form.getByRole('button',{name:'Buscar destino',exact:true}).click();
-  await form.getByRole('button',{name:/Museu de teste Cidade de teste/}).click();
   const viewOnMap=form.getByRole('button',{name:'Ver no mapa',exact:true});
   await viewOnMap.waitFor();
+  // Empty field: nearby passeios are offered without typing.
+  const suggestions=form.getByRole('group',{name:'Sugestões perto de você'});
+  await suggestions.getByRole('button',{name:/Parque das árvores/}).waitFor();
+  if(shots)await page.screenshot({path:`${shots}/0-sugestoes.png`});
+  // "Ver no mapa" works before choosing anything: the app map with the passeio icons; "Ir" picks the destination.
+  await viewOnMap.click();
+  const mapDialog=page.getByRole('dialog',{name:'Ver no mapa'});
+  const parkPin=mapDialog.getByRole('button',{name:'Ver Parque das árvores',exact:true});
+  await parkPin.waitFor({timeout:20000});
+  assert.equal(await parkPin.locator('.rdv-map-place-icon').getAttribute('data-place-kind'),'park');
+  if(shots)await page.screenshot({path:`${shots}/1-mapa-pontos.png`});
+  await parkPin.press('Enter');
+  await page.getByRole('button',{name:'Ir para Parque das árvores'}).click();
+  await mapDialog.waitFor({state:'detached'});
+  assert.equal(await form.getByRole('textbox',{name:'Destino',exact:true}).inputValue(),'Parque das árvores');
+  // Typing suggests by itself, with no tap on "Buscar".
+  const before=addressSearches;
+  await form.getByRole('textbox',{name:'Destino',exact:true}).fill('');
+  await form.getByRole('textbox',{name:'Destino',exact:true}).pressSequentially('Museu',{delay:40});
+  await form.getByRole('button',{name:/Museu de teste Cidade de teste/}).click();
+  assert.equal(addressSearches-before,1,'one debounced search while typing');
   const addStops=form.getByRole('button',{name:'Adicionar paradas',exact:true});
   const [mapBox,stopsBox]=[await viewOnMap.boundingBox(),await addStops.boundingBox()];
   assert.ok(mapBox&&stopsBox&&stopsBox.y>mapBox.y,'"Adicionar paradas" sits below "Ver no mapa"');
   if(shots)await page.screenshot({path:`${shots}/1-destino-escolhido.png`});
-  await viewOnMap.click();
-  const mapDialog=page.getByRole('dialog',{name:'Ver no mapa'});
-  await mapDialog.getByTestId('place-preview-map').waitFor();
-  await mapDialog.locator('.leaflet-marker-icon[title="Museu de teste"]').waitFor();
-  if(shots)await page.screenshot({path:`${shots}/2-ver-no-mapa.png`});
-  await mapDialog.getByRole('button',{name:'Fechar mapa'}).click();
-  await mapDialog.waitFor({state:'detached'});
 
   await addStops.click();
-  await form.getByRole('textbox',{name:'Parada 1',exact:true}).fill('Posto de teste');
-  await form.getByRole('button',{name:'Buscar parada 1',exact:true}).click();
+  await form.getByRole('textbox',{name:'Parada 1',exact:true}).pressSequentially('Posto',{delay:40});
   await form.getByRole('button',{name:/Posto de teste Bairro de teste/}).click();
   await form.getByRole('button',{name:'Adicionar outra parada',exact:true}).waitFor();
   if(shots)await page.screenshot({path:`${shots}/3-parada-adicionada.png`});
   await viewOnMap.click();
-  await mapDialog.locator('.leaflet-marker-icon').nth(1).waitFor();
-  assert.equal(await mapDialog.locator('.leaflet-marker-icon').count(),2,'the map shows the stop and the destination');
+  await mapDialog.getByText('1 parada(s) no caminho').waitFor();
   if(shots)await page.screenshot({path:`${shots}/4-mapa-com-parada.png`});
   await mapDialog.getByRole('button',{name:'Fechar mapa'}).click();
 

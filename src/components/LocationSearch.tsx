@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { fuelApi } from '../services/fuelApi';
 import { houseNumberNotFoundMessage,searchLocations } from '../services/locationSearch';
 import { useAuth } from '../contexts/AuthContext';
@@ -7,7 +7,15 @@ import {isStreetOnlyReference,streetQueryForManualPin} from '../services/manualA
 import {ManualAddressMapPicker} from './ManualAddressMapPicker';
 import {rememberAddress,readAddressHistory} from '../services/addressMemory';
 
-export function LocationSearch({ label, value, onChange, bias, placeholder, allowManualPin=false }: { label: string; value: LocationSelection; onChange: (value: LocationSelection) => void; bias?: [number, number]; placeholder?: string; allowManualPin?:boolean }) {
+/** Wait after the last keystroke before searching by itself, so typing does not flood the API. */
+export const AUTO_SUGGEST_DELAY_MS = 450;
+export const AUTO_SUGGEST_MIN_CHARS = 3;
+
+export function LocationSearch({ label, value, onChange, bias, placeholder, allowManualPin=false, autoSuggest=false, suggestions=[], suggestionsTitle='Sugestões' }: { label: string; value: LocationSelection; onChange: (value: LocationSelection) => void; bias?: [number, number]; placeholder?: string; allowManualPin?:boolean;
+  /** Search while the user types (debounced) instead of only on "Buscar". */
+  autoSuggest?: boolean;
+  /** Shown while the field is empty, so the user can pick without typing. */
+  suggestions?: LocationSelection[]; suggestionsTitle?: string }) {
   const { user } = useAuth();
   const [results, setResults] = useState<LocationSelection[]>([]), [error, setError] = useState(''), [busy, setBusy] = useState(false);
   const [showManualMap,setShowManualMap]=useState(false);
@@ -27,11 +35,15 @@ export function LocationSearch({ label, value, onChange, bias, placeholder, allo
     finally { if (current === generation.current) setBusy(false); }
   };
   const generation = useRef(0);
-  const search = async () => {
+  const typingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const cancelTyping = () => { if (typingTimer.current) { clearTimeout(typingTimer.current); typingTimer.current = null; } };
+  useEffect(() => cancelTyping, []);
+  const search = async (query = value.name) => {
+    cancelTyping();
     const current = ++generation.current;
     setBusy(true); setError(''); setResults([]);
     try {
-      const result = await searchLocations(value.name,bias);
+      const result = await searchLocations(query,bias);
       if (current !== generation.current) return;
       setResults(result.results.length?result.results:result.streetResults);
       if (!result.results.length&&!result.streetResults.length) setError(result.unmatchedHouseNumber?houseNumberNotFoundMessage(result.unmatchedHouseNumber)
@@ -40,10 +52,16 @@ export function LocationSearch({ label, value, onChange, bias, placeholder, allo
     } catch (error) { if (current === generation.current) setError((error as Error).message); }
     finally { if (current === generation.current) setBusy(false); }
   };
-  return <div className="space-y-2"><label className="block text-xs font-bold text-slate-700">{label}<div className="flex gap-2 mt-1"><input aria-label={label} value={value.name} placeholder={placeholder || 'Cidade, endereço ou estabelecimento'} maxLength={150} onChange={e => { generation.current++; setBusy(false); setResults([]); setError('');setShowManualMap(false); onChange({ name: e.target.value }); }} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); search(); } }} className="border border-slate-200 rounded-xl p-3 text-sm w-full min-w-0" /><button type="button" disabled={busy || value.name.trim().length < 3} onClick={search} aria-label={`Buscar ${label.toLowerCase()}`} className="border rounded-xl px-3 text-xs font-bold text-emerald-700 disabled:opacity-50">{busy ? '...' : 'Buscar'}</button></div></label>
+  return <div className="space-y-2"><label className="block text-xs font-bold text-slate-700">{label}<div className="flex gap-2 mt-1"><input aria-label={label} value={value.name} placeholder={placeholder || 'Cidade, endereço ou estabelecimento'} maxLength={150} onChange={e => { generation.current++; cancelTyping(); setBusy(false); setResults([]); setError('');setShowManualMap(false); onChange({ name: e.target.value });
+      if (autoSuggest && e.target.value.trim().length >= AUTO_SUGGEST_MIN_CHARS) { const typed = e.target.value; typingTimer.current = setTimeout(() => { typingTimer.current = null; void search(typed); }, AUTO_SUGGEST_DELAY_MS); } }} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); void search(); } }} className="border border-slate-200 rounded-xl p-3 text-sm w-full min-w-0" /><button type="button" disabled={busy || value.name.trim().length < 3} onClick={() => void search()} aria-label={`Buscar ${label.toLowerCase()}`} className="border rounded-xl px-3 text-xs font-bold text-emerald-700 disabled:opacity-50">{busy ? '...' : 'Buscar'}</button></div></label>
     {user && <button type="button" onClick={() => void myPlaces()} className="text-xs text-blue-700 underline">Meus locais salvos</button>}
     {value.coords && <p className="text-[11px] text-emerald-700">✓ Localização definida {value.sourceUrl && <a href={value.sourceUrl} target="_blank" rel="noopener noreferrer" className="underline ml-1">Ver no mapa</a>}</p>}
     {error && <p role="alert" className="text-xs text-rose-700">{error}</p>}
+    {!value.name.trim() && !value.coords && !results.length && suggestions.length > 0 && <div role="group" aria-label={suggestionsTitle} className="border rounded-xl overflow-hidden bg-white">
+      <p className="text-[11px] font-bold text-slate-500 px-3 pt-2">{suggestionsTitle}</p>
+      {suggestions.map(place => <button key={place.id ?? `${place.name}:${place.coords}`} type="button" onClick={() => selectPlace(place)}
+        className="block text-left w-full p-3 border-b last:border-0 hover:bg-emerald-50 text-xs"><strong className="block">{place.name}</strong>{place.address && <span className="text-slate-500">{place.address}</span>}</button>)}
+    </div>}
     {allowManualPin&&!value.coords&&streetQueryForManualPin(value.name)&&<button type="button" onClick={()=>openStreetMap()}
       className="w-full rounded-xl border border-blue-500 px-3 py-2 text-sm font-bold text-blue-800">
       Marcar endereço no mapa (sem número ou não encontrado)

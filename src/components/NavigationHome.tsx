@@ -29,7 +29,7 @@ import { ManualStopsEditor } from './ManualStopsEditor';
 import { PlacePreviewMap } from './PlacePreviewMap';
 import { SearchResultsOverlay } from './SearchResultsOverlay';
 import { houseNumberNotFoundMessage,searchLocations } from '../services/locationSearch';
-import {rememberAddress} from '../services/addressMemory';
+import {rememberAddress,readAddressHistory} from '../services/addressMemory';
 import {isStreetOnlyReference,isStreetAddressQuery,streetQueryForManualPin} from '../services/manualAddressPin';
 import {ManualAddressMapPicker} from './ManualAddressMapPicker';
 import { formatAddressDistance } from '../services/addressSuggestions';
@@ -83,6 +83,14 @@ export function NavigationHome(props: NavigationHomeProps) {
   const recent = useMemo(() => [...props.trips].sort((a,b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)).slice(0, 5), [props.trips]);
   const suggested = useMemo(() => places.filter(place => touristKinds.includes(placeIconKind(place.kind,place.name))).slice(0,5), [places]);
   const [sheet, setSheet] = useState<'km'|'hours'|'destination'|null>(null);
+  // Lista do campo Destino vazio: passeios perto do GPS primeiro, depois endereços usados antes.
+  const destinationSuggestions = useMemo<LocationSelection[]>(() => {
+    const nearby = suggested.map(place => ({id:place.id,name:place.name,address:place.address||undefined,
+      coords:placeRouteCoordinates(place),category:place.kind}));
+    const seen = new Set(nearby.map(place => place.name.toLowerCase()));
+    const history = readAddressHistory().filter(place => place.coords && !seen.has(place.name.toLowerCase()));
+    return [...nearby, ...history].slice(0, 8);
+  }, [suggested, sheet]);
   const nearbyCircuitPlaces = useNearbyPlaces(touristOrigin?[touristOrigin]:[],Boolean(touristOrigin)&&Boolean(sheet==='km'||sheet==='hours'),120);
   const [lastCircuitMode,setLastCircuitMode] = useState<CircuitMode>('km');
   const [travelMode,setTravelMode] = useState<'car'|'motorcycle'>(props.currentVehicle?.type==='motorcycle'?'motorcycle':'car');
@@ -715,15 +723,16 @@ export function NavigationHome(props: NavigationHomeProps) {
             </label>
           </fieldset>
           {originControls}
-          <LocationSearch label="Destino" value={dest} onChange={setDest} bias={liveCoords} allowManualPin placeholder="Cidade, endereço, parque ou restaurante"/>
-          {dest.coords && <button type="button" onClick={()=>setShowDestMap(true)}
+          <LocationSearch label="Destino" value={dest} onChange={setDest} bias={liveCoords} allowManualPin autoSuggest
+            suggestions={destinationSuggestions} suggestionsTitle="Sugestões perto de você" placeholder="Cidade, endereço, parque ou restaurante"/>
+          <button type="button" onClick={()=>setShowDestMap(true)}
             className="w-full min-h-11 rounded-xl border border-blue-500 px-3 py-2 text-sm font-bold text-blue-800 flex items-center justify-center gap-2">
             <MapPin size={17}/> Ver no mapa
-          </button>}
+          </button>
           {destStops.length>0 && <section aria-label="Paradas no caminho" className="space-y-2">
             <h3 className="text-sm font-bold text-slate-800">Paradas no caminho</h3>
             <p className="text-[11px] text-slate-500">A rota passa pelas paradas na ordem abaixo antes de chegar ao destino.</p>
-            <ManualStopsEditor value={destStops} onChange={setDestStops} bias={liveCoords} hideAddButton/>
+            <ManualStopsEditor value={destStops} onChange={setDestStops} bias={liveCoords} hideAddButton autoSuggest/>
           </section>}
           <button type="button" disabled={busy||destStops.length>=12}
             onClick={()=>setDestStops(value=>[...value,{id:crypto.randomUUID(),location:{name:''},stayMinutes:0}])}
@@ -736,9 +745,9 @@ export function NavigationHome(props: NavigationHomeProps) {
         <footer className="shrink-0 bg-white border-t border-slate-100 px-5 pt-3 pb-[max(12px,env(safe-area-inset-bottom))]"><button type="button" onClick={()=>void submitDestination()} disabled={busy||!dest.coords||(!useGps&&!origin.coords)}
             className="w-full p-4 bg-blue-600 text-white font-bold rounded-xl disabled:opacity-50">{busy?'Calculando...':'Ver percurso'}</button></footer>
       </section>
-      {showDestMap && dest.coords && <PlacePreviewMap title={dest.name||'Destino'} onClose={()=>setShowDestMap(false)}
-        points={[...destStops.flatMap((stop,index)=>stop.location.coords?[{label:stop.location.name,coords:stop.location.coords,badge:String(index+1)}]:[]),
-          {label:dest.name,coords:dest.coords}]}/>}
+      {showDestMap && <PlacePreviewMap destination={dest} stops={destStops} center={liveCoords??gps.lastKnownPosition?.coords}
+        userCoords={liveCoords} onClose={()=>setShowDestMap(false)}
+        onPick={place=>{rememberAddress(place,dest.name);setDest(place);setError('');setShowDestMap(false);}}/>}
     </div>}
 
   </div>;
