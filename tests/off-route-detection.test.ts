@@ -19,13 +19,14 @@ const T0=1_760_000_000_000;
 
 interface Sample{x:number;y:number;heading:number}
 /** Runs the samples (one per second) and returns the second of the first trigger. */
-function drive(route:P[],samples:Sample[],opts:{noiseM?:number;accuracy?:number}={}):number|null{
+function drive(route:P[],samples:Sample[],opts:{noiseM?:number;accuracy?:number;
+  noHeading?:boolean;speed?:number|null}={}):number|null{
   let state=initialOffRouteState();
   for(let s=0;s<samples.length;s++){
     const {x,y,heading}=samples[s];
     const fix:DeviceLocation={coords:ll(x+noise(opts.noiseM??6),y+noise(opts.noiseM??6)),
-      accuracyMeters:opts.accuracy??10,speedMetersPerSecond:8,
-      headingDegrees:(heading+noise(8)+360)%360,timestamp:T0+s*1000};
+      accuracyMeters:opts.accuracy??10,speedMetersPerSecond:opts.speed===undefined?8:opts.speed,
+      headingDegrees:opts.noHeading?null:(heading+noise(8)+360)%360,timestamp:T0+s*1000};
     const out=evaluateOffRoute(state,fix,route,fix.timestamp);
     state=out.state;
     if(out.trigger)return s;
@@ -45,7 +46,7 @@ test('vira numa rua fora do trajeto: recalcula em poucos segundos',()=>{
   const hit=drive(eastRoute,samples);
   assert.ok(hit!==null,'precisa detectar o desvio');
   const afterTurn=hit!-30;
-  assert.ok(afterTurn<=9,`detectou ${afterTurn}s após a curva (máx. 9 s)`);
+  assert.ok(afterTurn<=5,`detectou ${afterTurn}s após a curva (máx. 5 s)`);
 });
 
 test('sem rumo do GPS ainda recalcula pela distância',()=>{
@@ -57,7 +58,7 @@ test('sem rumo do GPS ainda recalcula pela distância',()=>{
     const out=evaluateOffRoute(state,fix,eastRoute,fix.timestamp);state=out.state;
     if(out.trigger)hit=s;
   }
-  assert.ok(hit!==null&&hit-30<=20,`detectou ${hit===null?'nunca':hit-30+'s'} após a curva`);
+  assert.ok(hit!==null&&hit-30<=5,`detectou ${hit===null?'nunca':hit-30+'s'} após a curva`);
 });
 
 test('curva de 90° do próprio trajeto com GPS ruidoso não recalcula',()=>{
@@ -84,6 +85,52 @@ test('GPS impreciso (35 m) não usa o atalho por rumo',()=>{
   const samples:Sample[]=[];
   for(let s=0;s<10;s++)samples.push({x:100,y:50+s*2,heading:0});
   assert.equal(drive(eastRoute,samples,{noiseM:0,accuracy:35}),null);
+});
+
+test('a 40 km/h, virando numa rua fora do trajeto, recalcula em até 4 s',()=>{
+  // 11 m/s, turns north at x=242 (t=22 s); GPS bearing present, noise 5 m.
+  for(let run=0;run<20;run++){
+    const samples:Sample[]=[];
+    for(let s=0;s<50;s++){const d=s*11;samples.push(d<=242?{x:d,y:0,heading:90}:{x:242,y:d-242,heading:0});}
+    const hit=drive(eastRoute,samples,{noiseM:5,accuracy:8});
+    assert.ok(hit!==null&&hit-22<=4,`execução ${run}: ${hit===null?'nunca':hit-22+'s'} após a curva`);
+  }
+});
+
+test('curva de 90° do próprio trajeto sem rumo do GPS (só deslocamento) não recalcula',()=>{
+  const route:P[]=[ll(0,0),ll(300,0),ll(300,300)];
+  for(let run=0;run<30;run++){
+    const samples:Sample[]=[];
+    for(let s=0;s<75;s++){const d=s*8;samples.push(d<=300?{x:d,y:0,heading:90}:{x:300,y:d-300,heading:0});}
+    assert.equal(drive(route,samples,{noiseM:10,accuracy:15,noHeading:true,speed:null}),null,`execução ${run}`);
+  }
+});
+
+test('parado a 30 m do trajeto com GPS oscilando não recalcula',()=>{
+  for(let run=0;run<30;run++){
+    const samples:Sample[]=[];
+    for(let s=0;s<120;s++)samples.push({x:200,y:30,heading:0});
+    assert.equal(drive(eastRoute,samples,{noiseM:8,accuracy:10,noHeading:true,speed:null}),null,`sem velocidade ${run}`);
+    assert.equal(drive(eastRoute,samples,{noiseM:8,accuracy:10,speed:0}),null,`velocidade 0 ${run}`);
+  }
+});
+
+test('pista do outro lado da avenida (30 m, paralela) não dispara recálculo',()=>{
+  for(let run=0;run<20;run++){
+    const samples:Sample[]=[];
+    for(let s=0;s<70;s++)samples.push({x:s*8,y:30,heading:90});
+    assert.equal(drive(eastRoute,samples,{noiseM:8,accuracy:10}),null,`com rumo ${run}`);
+    assert.equal(drive(eastRoute,samples,{noiseM:8,accuracy:10,noHeading:true,speed:null}),null,`sem rumo ${run}`);
+  }
+});
+
+test('seguindo o trajeto reto com GPS ruidoso nunca recalcula',()=>{
+  for(let run=0;run<30;run++){
+    const samples:Sample[]=[];
+    for(let s=0;s<70;s++)samples.push({x:s*8,y:0,heading:90});
+    assert.equal(drive(eastRoute,samples,{noiseM:12,accuracy:15}),null,`com rumo ${run}`);
+    assert.equal(drive(eastRoute,samples,{noiseM:12,accuracy:15,noHeading:true,speed:null}),null,`sem rumo ${run}`);
+  }
 });
 
 const choice=(extra:Partial<VerifiedRouteChoice>):VerifiedRouteChoice=>({

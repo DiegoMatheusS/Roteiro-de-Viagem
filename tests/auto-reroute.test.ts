@@ -61,7 +61,7 @@ test('recalcula somente após 3 posições boas e seis segundos longe da rua',()
   const next=evaluateOffRoute(state,fix(10500,[-23.4985,-46.4988]),path,now+10500);
   assert.equal(next.trigger,false,'Sem bombardeamento de solicitações após um recálculo');
 });
-test('sem rede não reenvia antes de 20 s e permite nova tentativa após confirmação',()=>{
+test('sem rede não reenvia antes de 10 s e permite nova tentativa após confirmação',()=>{
  let state=initialOffRouteState();
  const positions=[0,3500,7000,10500,14000,18000,64000,67500,71000,74500].map(
    (ms,i)=>fix(ms,[-23.4984,-46.4995+i*0.00026]));
@@ -71,9 +71,9 @@ test('sem rede não reenvia antes de 20 s e permite nova tentativa após confirm
    state=out.state;
    if(out.trigger)hits.push(gps.timestamp);
  }
- assert.equal(REROUTE_COOLDOWN_MS,20000);
- assert.equal(hits.length,2);
- assert.ok(hits[1]-hits[0]>=REROUTE_COOLDOWN_MS);
+ assert.equal(REROUTE_COOLDOWN_MS,10000);
+ assert.equal(hits.length,3);
+ for(let i=1;i<hits.length;i++)assert.ok(hits[i]-hits[i-1]>=REROUTE_COOLDOWN_MS);
 });
 test('um ruído, sinal velho, salto GPS e retorno ao traçado nunca iniciam outra rota',()=>{
  const run=(samples:DeviceLocation[])=>{

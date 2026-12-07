@@ -492,7 +492,7 @@ try{
     await page.goto('http://127.0.0.1:3000/tests/fixtures/circular-guidance.html?detour');
     await guidance.getByText('Recalculando...',{exact:true}).waitFor({timeout:20000});
     const seconds=(Date.now()-started)/1000;
-    assert.ok(seconds<=12,`recálculo iniciou ${seconds.toFixed(1)} s depois de sair da rota`);
+    assert.ok(seconds<=8,`recálculo iniciou ${seconds.toFixed(1)} s depois de sair da rota`);
     await guidance.getByText('Buscando nova rota pela sua posição',{exact:true}).waitFor();
     releaseDetour();
     await guidance.getByText('Rua recalculada',{exact:true}).waitFor({timeout:10000});
