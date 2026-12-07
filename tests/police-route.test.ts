@@ -106,7 +106,7 @@ test('SOS routes to the closest public police station by road and handles missin
     assert.equal((await search([-23.5402,-46.61])).status, 503);
     db.prepare("UPDATE stations SET active=0 WHERE kind='police'").run();
     assert.equal((await search()).status, 404);
-    assert.equal(externalCalls, 0, 'SOS never discovers external facilities');
+    assert.equal(externalCalls, 1, 'only without registered units SOS asks OpenStreetMap');
   } finally {
     await new Promise<void>(resolve => server.close(() => resolve()));
     db.close();
@@ -181,7 +181,73 @@ test('SOS nearest police answers from the database only, ranked by straight-line
     assert.ok(stations[0].distanceKm > 0 && stations[0].distanceKm < 1);
     const empty = await (await search([-10, -40])).json();
     assert.deepEqual(empty.stations, []);
-    assert.equal(externalCalls, 0, 'the fast lookup never waits for the road router');
+    assert.equal(externalCalls, 1, 'registered units answer from the database; only the empty region asks OpenStreetMap');
+  } finally {
+    await new Promise<void>(resolve => server.close(() => resolve()));
+    db.close();
+  }
+});
+
+test('SOS falls back to cached OpenStreetMap police where the admin registered none', async () => {
+  const db = openDatabase(':memory:');
+  const insert = db.prepare(`INSERT INTO stations(id,name,lat,lng,address,source_url,opening_hours,map_updated_at,kind,active,managed,description,website,phone)
+    VALUES(?,?,?,?,?,?,NULL,?,?,?,?,?,?,?)`);
+  insert.run('registered','Delegacia cadastrada',-23.55,-46.61,'','',new Date().toISOString(),'police',1,1,'','','');
+  let overpassCalls = 0;
+  let overpassQuery = '';
+  const routedTo: string[] = [];
+  const app = express();
+  app.use(express.json());
+  registerPoliceRoute(app, db, async (url, options) => {
+    if (options?.method === 'POST') {
+      overpassCalls++;
+      overpassQuery = String(new URLSearchParams(String(options.body)).get('data'));
+      return Response.json({ elements: [
+        { type: 'node', id: 1, lat: -10.02, lon: -40, tags: { amenity: 'police', name: 'Delegacia de Polícia Civil', phone: '(74) 3000-0000',
+          'addr:street': 'Rua A', 'addr:housenumber': '10', 'addr:city': 'Cidade' } },
+        { type: 'way', id: 2, center: { lat: -10.05, lon: -40 }, tags: { amenity: 'police' } },
+        { type: 'node', id: 3, lat: -10.01, lon: -40, tags: { amenity: 'townhall', name: 'Prefeitura' } },
+        { type: 'node', id: 4, lat: -11, lon: -40, tags: { amenity: 'police', name: 'Fora do raio' } }
+      ] });
+    }
+    const target = new URL(String(url));
+    if (target.pathname.includes('/table/')) return new Response(null, { status: 501 });
+    const points = target.pathname.split('/').at(-1)!.split(';');
+    routedTo.push(points[1]);
+    const end = points[1].split(',').map(Number);
+    return Response.json({ code: 'Ok', routes: [{ distance: 2500, legs: [{ distance: 2500, duration: 300 }],
+      geometry: { coordinates: [points[0].split(',').map(Number), end] } }] });
+  }, () => {});
+  app.use((error: ApiError, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    res.status(error.status || 500).json({ error: error.message });
+  });
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise<void>(resolve => server.once('listening', resolve));
+  const address = server.address();
+  assert.ok(address && typeof address !== 'string');
+  const call = (path: string, originCoords: unknown) => fetch(`http://127.0.0.1:${address.port}/api/sos/${path}`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ originCoords })
+  });
+  try {
+    const registered = await (await call('nearest-police', [-23.54, -46.61])).json();
+    assert.deepEqual(registered.stations.map((s: { name: string }) => s.name), ['Delegacia cadastrada']);
+    assert.equal(registered.stations[0].source, undefined);
+    assert.equal(overpassCalls, 0, 'a registered unit never triggers an OpenStreetMap lookup');
+
+    const nearby = await (await call('nearest-police', [-10, -40])).json();
+    assert.deepEqual(nearby.stations.map((s: { name: string }) => s.name), ['Delegacia de Polícia Civil', 'Posto policial']);
+    assert.ok(nearby.stations.every((s: { source?: string }) => s.source === 'osm'));
+    assert.equal(nearby.stations[0].phone, '(74) 3000-0000');
+    assert.equal(nearby.stations[0].address, 'Rua A, 10 - Cidade');
+    assert.match(overpassQuery, /nwr\["amenity"="police"\]\(around:58000,-10,-40\)/);
+
+    // The road route uses the same fallback and the per-region cache.
+    const route = await call('police-route', [-10.001, -40.001]);
+    assert.equal(route.status, 200);
+    const body = await route.json();
+    assert.deepEqual(body.station, { name: 'Delegacia de Polícia Civil', coords: [-10.02, -40], source: 'osm' });
+    assert.equal(overpassCalls, 1, 'the region is cached after the first lookup');
+    assert.equal((db.prepare('SELECT COUNT(*) AS n FROM osm_police_cache').get() as { n: number }).n, 1);
   } finally {
     await new Promise<void>(resolve => server.close(() => resolve()));
     db.close();
