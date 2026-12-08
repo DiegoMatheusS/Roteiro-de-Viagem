@@ -9,13 +9,16 @@ import { FuelApiError, fuelApi } from './fuelApi';
 type Coordinates=[number,number];
 
 export const OFF_ROUTE_MIN_FIXES=3;
-export const OFF_ROUTE_CONFIRM_MS=5000;
+export const OFF_ROUTE_CONFIRM_MS=3000;
 /** A turn into another street (course clearly across the route) is confirmed
- * by two accurate fixes two seconds apart instead of waiting for 75 m+. */
-export const OFF_ROUTE_FAST_CONFIRM_MS=2000;
+ * by two consecutive accurate fixes (1 Hz GPS) instead of waiting for 75 m+. */
+export const OFF_ROUTE_FAST_CONFIRM_MS=1000;
+/** Minimum distance from the line for the fast rule with a precise fix. */
+export const OFF_ROUTE_FAST_MIN_METERS=25;
 /** Minimum spacing between two road requests. Short enough that a second
- * wrong turn right after a recalculation is still caught in a city. */
-export const REROUTE_COOLDOWN_MS=20000;
+ * wrong turn right after a recalculation is still caught in a city, and
+ * below the route-adjust API limit (8 per minute). */
+export const REROUTE_COOLDOWN_MS=10000;
 
 export interface ReroutedNavigation {
   originCoords:Coordinates;
@@ -44,10 +47,13 @@ export interface OffRouteState {
   crossingCount?:number;
   /** Metres along the current path of the last fix that was on the route. */
   progressMeters?:number|null;
+  /** Course of the previous fix-to-fix displacement (no GPS bearing). */
+  motionCourse?:number|null;
 }
 export const initialOffRouteState=():OffRouteState=>({
   lastTimestamp:0,previousCoords:null,outsideSince:null,outsideCount:0,
-  firstOutside:null,lastAttemptAt:0,crossingSince:null,crossingCount:0,progressMeters:null
+  firstOutside:null,lastAttemptAt:0,crossingSince:null,crossingCount:0,progressMeters:null,
+  motionCourse:null
 });
 const resetOutside={outsideSince:null,outsideCount:0,firstOutside:null,crossingSince:null,crossingCount:0};
 const coordsValid=(coords:unknown):coords is Coordinates=>
@@ -259,13 +265,24 @@ const angleBetween=(a:number,b:number)=>{const d=Math.abs(((a-b)%360+360)%360);r
 const gpsCourse=(fix:DeviceLocation):number|null=>
   typeof fix.headingDegrees==='number'&&Number.isFinite(fix.headingDegrees)&&
   typeof fix.speedMetersPerSecond==='number'&&fix.speedMetersPerSecond>=2?fix.headingDegrees:null;
+/** Course of travel between two consecutive fixes, for devices/providers that
+ * do not report a GPS bearing. Only over a real displacement (>= 6 m and
+ * most of the reported accuracy), so standing still gives no course. */
+const displacementCourse=(from:Coordinates|null,fix:DeviceLocation,seconds:number,jumpMeters:number):number|null=>{
+  if(!from||seconds<=0||seconds>3||jumpMeters<Math.max(6,fix.accuracyMeters*0.6))return null;
+  if(typeof fix.speedMetersPerSecond==='number'&&fix.speedMetersPerSecond<2)return null;
+  const latScale=111195,lonScale=latScale*Math.max(0.1,Math.cos(fix.coords[0]*Math.PI/180));
+  const dx=(fix.coords[1]-from[1])*lonScale,dy=(fix.coords[0]-from[0])*latScale;
+  return (Math.atan2(dx,dy)*180/Math.PI+360)%360;
+};
 
 /** Two ways to confirm the driver left the route:
- *  - fast: accurate fixes 40 m+ off the line whose GPS course crosses the
- *    route (>= 50°) for 2 s. A curve of the route itself keeps the car on the
+ *  - fast: two consecutive accurate fixes 25 m+ off the line (more with a
+ *    worse accuracy) whose course crosses the route (>= 50°), 1 s apart.
+ *    The course is the GPS bearing or, without one, the fix-to-fix motion. A curve of the route itself keeps the car on the
  *    line, and a parallel street keeps the same course, so neither fires it.
  *  - slow (no course, poor accuracy, parallel streets): 75-140 m away for
- *    three fixes over five seconds with real displacement. */
+ *    three fixes over three seconds with real displacement. */
 export function evaluateOffRoute(
   state:OffRouteState,fix:DeviceLocation,path:readonly Coordinates[],now=Date.now()
 ):{state:OffRouteState;trigger:boolean;distanceMeters:number|null}{
@@ -278,7 +295,8 @@ export function evaluateOffRoute(
     return {state,trigger:false,distanceMeters:null};
   const seconds=state.lastTimestamp?(fix.timestamp-state.lastTimestamp)/1000:0;
   const jump=state.previousCoords?distanceBetweenKm(state.previousCoords,fix.coords)*1000:0;
-  const base={...state,lastTimestamp:fix.timestamp,previousCoords:fix.coords};
+  const motion=displacementCourse(state.previousCoords,fix,seconds,jump);
+  const base={...state,lastTimestamp:fix.timestamp,previousCoords:fix.coords,motionCourse:motion};
   // Ignore jumps / reacquired signal, not just inaccurate points.
   if((seconds>0&&seconds<=15&&jump/seconds>55) || (state.lastTimestamp&&seconds>15))
     return {state:{...base,...resetOutside},trigger:false,distanceMeters:null};
@@ -286,9 +304,12 @@ export function evaluateOffRoute(
   if(!projection||!Number.isFinite(projection.distanceMeters))
     return {state:{...base,...resetOutside},trigger:false,distanceMeters:null};
   const distance=projection.distanceMeters;
-  const course=gpsCourse(fix);
+  // Without a GPS bearing, the fix-to-fix course must agree with the previous
+  // one: GPS jitter while parked points in random directions.
+  const steadyMotion=motion!==null&&state.motionCourse!=null&&angleBetween(motion,state.motionCourse)<=35?motion:null;
+  const course=gpsCourse(fix)??steadyMotion;
   const crossing=fix.accuracyMeters<=25&&course!==null&&
-    distance>Math.max(40,fix.accuracyMeters*1.5+20)&&
+    distance>Math.max(OFF_ROUTE_FAST_MIN_METERS,fix.accuracyMeters+15)&&
     angleBetween(course,projection.bearingDegrees)>=50&&
     angleBetween(course,projection.bearingDegrees)<=150;
   const outside=distance>offRouteToleranceMeters(fix.accuracyMeters);
