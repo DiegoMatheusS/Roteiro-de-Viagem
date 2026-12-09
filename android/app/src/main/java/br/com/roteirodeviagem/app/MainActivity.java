@@ -9,6 +9,8 @@ import androidx.core.graphics.Insets;
 import androidx.activity.OnBackPressedCallback;
 import com.getcapacitor.BridgeActivity;
 public class MainActivity extends BridgeActivity {
+  @Override public void onResume() { super.onResume(); TravelLocationService.appVisible=true; }
+  @Override public void onPause() { TravelLocationService.appVisible=false; super.onPause(); }
   @Override public void onDestroy() {
     if(isFinishing())TravelLocationService.stopForAppClose(this);
     super.onDestroy();

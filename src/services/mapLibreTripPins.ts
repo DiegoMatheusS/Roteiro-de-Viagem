@@ -3,6 +3,7 @@ import { Marker, Popup, type Map as MapLibreMap } from 'maplibre-gl';
 import type { RouteStop, MeetingPoint, ConvoyParticipant } from '../types';
 import { mapContributionIcon } from '../components/mapContributionIcon';
 import {lngLat,selectTripStops,selectMeetingPins,selectSharingParticipants} from './vectorTripPinData';
+import {activeConvoyAlert,convoyAlertBadge,convoyAlertInfo} from './convoyAlerts';
 
 type Coords=[number,number]; // lat,lon; MapLibre expects lon,lat
 export interface TripPinsActions {
@@ -128,7 +129,10 @@ export function createRoleTripPins(map:MapLibreMap,actions:TripPinsActions):Trip
     const shortName=person.name.split(' ')[0]||'Viajante';
     const element=labelButton('convoy-participant-marker',shortName,'person',color,
       person.isStale?'Sinal antigo':undefined);
-    element.title=person.name;element.setAttribute('aria-label',person.name);
+    const alert=activeConvoyAlert(person);
+    const label=alert?`${person.name} · ${convoyAlertInfo(alert).label}`:person.name;
+    element.title=label;element.setAttribute('aria-label',label);
+    if(alert){element.dataset.convoyAlert=alert;element.append(convoyAlertBadge(alert));}
     return new Marker({element,anchor:'center'})
       .setLngLat(lngLat(person.coords!))
       .addTo(map);
@@ -146,7 +150,7 @@ export function createRoleTripPins(map:MapLibreMap,actions:TripPinsActions):Trip
     },
     updateParticipants(people){
       reconcile(selectSharingParticipants(people),sets.people,
-        person=>JSON.stringify([person.name,person.vehicleType,person.isOrganizer,person.isStale]),
+        person=>JSON.stringify([person.name,person.vehicleType,person.isOrganizer,person.isStale,activeConvoyAlert(person),person.alertAt]),
         person=>person.coords!,makeParticipant);
     },
     destroy(){

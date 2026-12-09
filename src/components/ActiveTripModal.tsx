@@ -18,6 +18,8 @@ import { splitRouteAtPosition } from '../services/routeProgress';
 import { useAutoReroute } from '../hooks/useAutoReroute';
 import { isGpsOutsideRouteCorridor,eligibleAutomaticReroute,canAutoReroute,remainingRerouteStops,routeNeedsRefreshAfterStop,canEditStopsWhileStationary,canConfirmStopManually,requestAutomaticReroute,type ReroutedNavigation } from '../services/autoReroute';
 import { RoadAlertReporter } from './RoadAlertReporter';
+import { ConvoyAlertButton } from './ConvoyAlertButton';
+import { activeConvoyAlert } from '../services/convoyAlerts';
 import { useRoadAlerts } from '../hooks/useRoadAlerts';
 import { upcomingRoadAlert } from '../services/roadAlertDistance';
 import { UpcomingRoadAlertBanner } from './UpcomingRoadAlertBanner';
@@ -43,6 +45,8 @@ import {
 
 interface ActiveTripModalProps {
   convoyParticipants?:ConvoyParticipant[];meetingPoints?:MeetingPoint[];
+  /** Comboio ativo durante a navegação: habilita o botão de alerta pessoal. */
+  convoyId?:string;convoyViewerId?:string;
   trip: TripPlan;
   vehicle: Vehicle;
   tracking: ReturnType<typeof useTripTracking>;
@@ -68,7 +72,7 @@ const NO_MAP_ITEMS:never[]=[];
 
 export const ActiveTripModal: React.FC<ActiveTripModalProps> = ({
   trip,
-  convoyParticipants, meetingPoints,
+  convoyParticipants, meetingPoints, convoyId, convoyViewerId,
   vehicle,
   tracking,
   conditions,
@@ -261,6 +265,7 @@ export const ActiveTripModal: React.FC<ActiveTripModalProps> = ({
     }
   };
 
+  const ownConvoyMember=convoyViewerId?convoyParticipants?.find(p=>p.id===convoyViewerId):undefined;
   return (
     <div className="rdv-nav-figma-root" data-role-theme={appearanceTheme}
       data-upcoming-alert={Boolean(upcoming)} data-police-route={Boolean(policeRoute)} aria-label="Navegação GPS ativa">
@@ -329,6 +334,9 @@ export const ActiveTripModal: React.FC<ActiveTripModalProps> = ({
       {upcoming&&<UpcomingRoadAlertBanner kind={upcoming.alert.kind} distanceKm={upcoming.distanceKm} alert={upcoming.alert}/>}
 
       <div className="rdv-nav-left-controls">
+        {convoyId&&<ConvoyAlertButton convoyId={convoyId}
+          current={activeConvoyAlert(ownConvoyMember)}
+          sharingLocation={Boolean(ownConvoyMember?.isSharingLocation)}/>}
         <RoadAlertReporter
           location={isGpsActive?tracking.position:null} speedKmH={currentSpeed}
           onSubmitted={()=>{void roadAlerts.reload();}}/>

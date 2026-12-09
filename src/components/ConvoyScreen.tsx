@@ -2,6 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { ConvoySession, ConvoyParticipant, MeetingPoint, Vehicle, TripPlan } from '../types';
 import { convoyService } from '../services/convoyService';
 import { InteractiveMap } from './InteractiveMap';
+import { ConvoyAlertButton } from './ConvoyAlertButton';
+import { activeConvoyAlert, convoyAlertInfo } from '../services/convoyAlerts';
 import type { useConvoyGps } from '../hooks/useConvoyGps';
 import { getCurrentDeviceLocation } from '../services/locationService';
 import { 
@@ -312,6 +314,10 @@ export const ConvoyScreen: React.FC<ConvoyScreenProps> = ({
             className="w-full h-full"
           />
 
+          {convoy.status==='active'&&<div className="absolute bottom-3 left-3 z-30">
+            <ConvoyAlertButton convoyId={convoyId} current={activeConvoyAlert(currentUserParticipant)}
+              sharingLocation={Boolean(isSharingLocation)}/>
+          </div>}
           {/* Floating Location Sharing Control in Map */}
           <div className="absolute top-3 left-3 z-30">
             <button
@@ -705,6 +711,8 @@ export const ConvoyScreen: React.FC<ConvoyScreenProps> = ({
                         <div className="text-[11px] text-slate-500">
                           {p.vehicleNickname || (isMoto ? 'Moto' : 'Carro')}
                         </div>
+                        {(()=>{const alert=activeConvoyAlert(p);if(!alert)return null;const info=convoyAlertInfo(alert);
+                          return <div className="mt-0.5 inline-flex items-center gap-1 text-[10px] font-bold rounded-full px-1.5 py-0.5 text-white" style={{background:info.color}}>{info.label}</div>;})()}
                       </div>
                     </div>
 

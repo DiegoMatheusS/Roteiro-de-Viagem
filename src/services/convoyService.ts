@@ -4,6 +4,7 @@ import { fuelApi } from './fuelApi';
 import { storageService } from './storageService';
 import { getDeviceId } from './deviceIdentity';
 import { FuelApiError } from './fuelApi';
+import type { ConvoyAlertKind } from './convoyAlerts';
 export interface LocationSession { convoyId:string; locationToken:string }
 let cache:ConvoySession[]=[],generation=0;
 const closed=new Set<string>();
@@ -101,6 +102,10 @@ export const convoyService={
   async updateParticipantLocation(convoyId:string,_participantId:string,coords:[number,number],timestamp:number,accuracyMeters:number){
     const session=localSession();if(session?.convoyId!==convoyId)throw new Error('Ative o compartilhamento neste aparelho.');
     return remember(await request<ConvoySession>(`/convoys/${convoyId}/location`,{method:'PUT',body:JSON.stringify({enabled:true,coords,timestamp:new Date(timestamp).toISOString(),accuracyMeters,locationToken:session.locationToken})}));
+  },
+  /** Marca (ou remove, com null) o alerta pessoal no comboio. */
+  async setAlert(convoyId:string,alert:ConvoyAlertKind|null){
+    return remember(await request<ConvoySession>(`/convoys/${convoyId}/alert`,{method:'PUT',body:JSON.stringify({alert})}));
   },
   async checkInMeetingPoint(convoyId:string,meetingPointId:string,participantId:string){
     const point=cache.find(c=>c.id===convoyId)?.meetingPoints.find(p=>p.id===meetingPointId);

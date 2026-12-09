@@ -193,3 +193,73 @@
     animation: none !important;
   }
 }
+
+/* ===== Alertas pessoais do comboio (abastecendo, problema no veículo...) ===== */
+.rdv-convoy-alert-button {
+  width:56px;height:56px;border-radius:9999px;background:#fff;color:#7c3aed;
+  border:1px solid #ddd6fe;display:flex;align-items:center;justify-content:center;
+  box-shadow:0 4px 18px rgba(15,23,42,.16);transition:transform .12s;
+}
+.rdv-convoy-alert-button:active {transform:scale(.95);}
+.rdv-convoy-alert-button[data-active="true"] {box-shadow:0 0 0 4px rgba(255,255,255,.9),0 4px 18px rgba(15,23,42,.25);}
+.rdv-convoy-alert-hint {margin:0 0 10px;font-size:12.5px;line-height:1.35;color:#526172;}
+.rdv-convoy-alert-grid {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;}
+.rdv-convoy-alert-option {
+  min-height:84px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;
+  padding:8px 4px;border:1px solid #e2e9f1;background:#f9fbfd;border-radius:14px;
+  color:#273445;font-size:11px;font-weight:650;line-height:1.15;text-align:center;
+}
+.rdv-convoy-alert-option[aria-checked="true"] {border:2px solid var(--rdv-convoy-alert-color);background:#fff;}
+.rdv-convoy-alert-option-icon {
+  width:40px;height:40px;border-radius:9999px;display:grid;place-items:center;
+  background:var(--rdv-convoy-alert-color);color:#fff;
+}
+.rdv-convoy-alert-clear {
+  width:100%;margin-top:10px;padding:11px;border-radius:12px;border:1px solid #fecaca;
+  background:#fff1f2;color:#be123c;font-weight:700;font-size:14px;
+}
+/* Selo sobre o marcador do participante, com círculos que se expandem. */
+.convoy-participant-marker {overflow:visible;}
+.rdv-convoy-alert-badge {
+  position:absolute;left:50%;bottom:calc(100% + 5px);width:30px;height:30px;
+  transform:translateX(-50%);pointer-events:none;display:block;
+}
+.rdv-convoy-alert-core {
+  position:absolute;inset:0;border-radius:9999px;display:grid;place-items:center;
+  background:var(--rdv-convoy-alert-color,#ea580c);color:#fff;border:2px solid #fff;
+  box-shadow:0 2px 8px rgba(15,23,42,.35);animation:rdv-convoy-alert-blink 1.8s ease-in-out infinite;
+}
+.rdv-convoy-alert-ring {
+  position:absolute;inset:0;border-radius:9999px;border:2px solid var(--rdv-convoy-alert-color,#ea580c);
+  opacity:0;animation:rdv-convoy-alert-ring 1.8s ease-out infinite;
+}
+@keyframes rdv-convoy-alert-ring {
+  0% {transform:scale(1);opacity:.85;}
+  100% {transform:scale(2.4);opacity:0;}
+}
+@keyframes rdv-convoy-alert-blink {
+  0%,100% {transform:scale(1);}
+  50% {transform:scale(1.12);}
+}
+@media(prefers-reduced-motion:reduce) {
+  .rdv-convoy-alert-core {animation:none;}
+  .rdv-convoy-alert-ring {animation-duration:3.6s;}
+}
+/* Notificação dentro do app quando alguém do comboio marca um alerta. */
+.rdv-convoy-alert-toasts {
+  position:fixed;top:calc(env(safe-area-inset-top,0px) + 10px);left:50%;transform:translateX(-50%);
+  z-index:130;display:flex;flex-direction:column;gap:8px;width:min(420px,calc(100vw - 24px));pointer-events:none;
+}
+.rdv-convoy-alert-toast {
+  pointer-events:auto;display:flex;align-items:center;gap:12px;padding:11px 12px;border-radius:16px;
+  background:#fff;color:#1e293b;box-shadow:0 10px 30px rgba(15,23,42,.25);border-left:5px solid var(--rdv-convoy-alert-color);
+  animation:rdv-convoy-alert-toast-in .3s cubic-bezier(.22,1,.36,1) both;font-size:14px;line-height:1.3;
+}
+.rdv-convoy-alert-toast > span:first-child {
+  flex:none;width:36px;height:36px;border-radius:9999px;display:grid;place-items:center;
+  background:var(--rdv-convoy-alert-color);color:#fff;
+}
+.rdv-convoy-alert-toast p {margin:0;flex:1;}
+.rdv-convoy-alert-toast small {display:block;color:#64748b;font-size:12px;}
+.rdv-convoy-alert-toast button {border:0;background:transparent;color:#64748b;padding:4px;}
+@keyframes rdv-convoy-alert-toast-in {from {opacity:0;transform:translateY(-14px);} to {opacity:1;transform:none;}}
