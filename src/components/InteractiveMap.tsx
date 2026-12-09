@@ -7,6 +7,7 @@ import { TollModal } from './TollModal';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import L from 'leaflet';
 import type { Map as MapLibreMap } from 'maplibre-gl';
+import { activeConvoyAlert, convoyAlertBadge } from '../services/convoyAlerts';
 import { RouteStop, WeatherPoint, ConvoyParticipant, MeetingPoint, RouteModality } from '../types';
 import { Layers, Mountain, Eye, Sparkles } from 'lucide-react';
 import { useFuelStations } from '../hooks/useFuelStations';
@@ -1379,7 +1380,8 @@ const HybridInteractiveMap: React.FC<MapRendererProps & {resumeViewport?:MapFall
       if(!Number.isFinite(age) || age>180000 || age < -60000)continue;
       if(current.has(person.id))continue;
       current.add(person.id);
-      const signature=JSON.stringify([person.name,person.vehicleType,person.isOrganizer,person.isStale]);
+      const alert=activeConvoyAlert(person);
+      const signature=JSON.stringify([person.name,person.vehicleType,person.isOrganizer,person.isStale,alert,person.alertAt]);
       const previous=existing.get(person.id);
       if(previous && previous.signature===signature){
         previous.marker.setLatLng(person.coords);
@@ -1390,10 +1392,10 @@ const HybridInteractiveMap: React.FC<MapRendererProps & {resumeViewport?:MapFall
       const shade=person.isStale?'#64748b':person.isOrganizer?'#dc2626':'#2563eb';
       const icon=L.divIcon({
         className:'convoy-participant-marker',
-        html:`<div style="background:${shade};color:white;padding:3px 8px;border-radius:9999px;font-size:10px;font-weight:700;display:inline-flex;align-items:center;gap:4px;box-shadow:0 4px 10px #0004;border:2px solid white;white-space:nowrap;"><span>${isMoto?'🏍️':'🚗'}</span><span>${escapeHtml(person.name.split(' ')[0])}</span>${person.isStale?'<span style="font-size:8px;opacity:.85">Sinal antigo</span>':''}</div>`,
+        html:`<div style="position:relative;background:${shade};color:white;padding:3px 8px;border-radius:9999px;font-size:10px;font-weight:700;display:inline-flex;align-items:center;gap:4px;box-shadow:0 4px 10px #0004;border:2px solid white;white-space:nowrap;"><span>${isMoto?'🏍️':'🚗'}</span><span>${escapeHtml(person.name.split(' ')[0])}</span>${person.isStale?'<span style="font-size:8px;opacity:.85">Sinal antigo</span>':''}${alert?convoyAlertBadge(alert).outerHTML:''}</div>`,
         iconSize:[90,26],iconAnchor:[45,13]
       });
-      const marker=L.marker(person.coords,{icon,title:person.name,zIndexOffset:950}).addTo(group);
+      const marker=L.marker(person.coords,{icon,title:alert?`${person.name} · alerta no comboio`:person.name,zIndexOffset:950}).addTo(group);
       existing.set(person.id,{marker,signature});
     }
     for(const [id,record] of existing){

@@ -37,6 +37,12 @@ public class TravelLocationService extends Service implements LocationListener, 
   /** Bússola do aparelho: independente do rumo calculado pelo deslocamento GPS. */
   public static volatile double deviceHeadingDegrees=Double.NaN;
   public static volatile String activeConvoyId="",activeTripId="";
+  /** MainActivity em primeiro plano: aí o próprio app mostra o aviso do comboio. */
+  public static volatile boolean appVisible=false;
+  /** Alertas do comboio já vistos (participante+tipo+horário) e comboios já sincronizados. */
+  private final java.util.Set<String> seenConvoyAlerts=java.util.Collections.synchronizedSet(new java.util.HashSet<>());
+  private final java.util.Set<String> knownAlertConvoys=java.util.Collections.synchronizedSet(new java.util.HashSet<>());
+  static final long CONVOY_ALERT_FRESH_MS=90_000;
   private volatile String tripId="",convoyId="",locationToken="",origin="",cookie="";
   private double distanceKm=0;
   private Location previous;
@@ -77,6 +83,7 @@ public class TravelLocationService extends Service implements LocationListener, 
     super.onCreate(); pref=getSharedPreferences("travel-gps",0); manager=(LocationManager)getSystemService(LOCATION_SERVICE); sensors=(SensorManager)getSystemService(SENSOR_SERVICE);
     rotationSensor=sensors!=null?sensors.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR):null;
     if(Build.VERSION.SDK_INT>=26) ((NotificationManager)getSystemService(NOTIFICATION_SERVICE)).createNotificationChannel(new NotificationChannel("travel-gps","Viagem em andamento",NotificationManager.IMPORTANCE_LOW));
+    if(Build.VERSION.SDK_INT>=26) ((NotificationManager)getSystemService(NOTIFICATION_SERVICE)).createNotificationChannel(new NotificationChannel("convoy-alerts","Alertas do comboio",NotificationManager.IMPORTANCE_HIGH));
   }
   @Override public int onStartCommand(Intent intent,int flags,int startId) {
     if(intent==null) { stopSelf(); return START_NOT_STICKY; }
@@ -172,8 +179,54 @@ public class TravelLocationService extends Service implements LocationListener, 
     try {
       URL url=new URL(targetOrigin+"/api/convoys/"+group+"/location"); if(!url.getProtocol().equals("https")) return 400;
       conn=(HttpURLConnection)url.openConnection(); conn.setInstanceFollowRedirects(false); conn.setConnectTimeout(10000); conn.setReadTimeout(10000); conn.setRequestMethod("PUT"); conn.setDoOutput(true);
-      if(targetCookie!=null) conn.setRequestProperty("Cookie",targetCookie); conn.setRequestProperty("Content-Type","application/json"); conn.getOutputStream().write(data.getBytes(StandardCharsets.UTF_8)); return conn.getResponseCode();
+      if(targetCookie!=null) conn.setRequestProperty("Cookie",targetCookie); conn.setRequestProperty("Content-Type","application/json"); conn.getOutputStream().write(data.getBytes(StandardCharsets.UTF_8)); int status=conn.getResponseCode();
+      if(status==200 && data.contains("\"coords\"")) { try(java.io.InputStream in=conn.getInputStream()) { handleConvoyAlerts(group,readAll(in)); } catch(Exception ignored) { /* aviso é opcional */ } }
+      return status;
     } catch(Exception error) { return 0; } finally { if(conn!=null) conn.disconnect(); }
+  }
+  private static String readAll(java.io.InputStream in) throws java.io.IOException {
+    java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream(); byte[] buffer=new byte[8192]; int n;
+    while((n=in.read(buffer))>0) { out.write(buffer,0,n); if(out.size()>4_000_000) break; }
+    return out.toString("UTF-8");
+  }
+  static String convoyAlertText(String kind) {
+    switch(kind) {
+      case "fuel": return "está abastecendo";
+      case "pause": return "está fazendo uma pausa";
+      case "vehicle": return "está com problema no veículo";
+      case "accident": return "sofreu um acidente";
+      case "food": return "parou para comer";
+      case "restroom": return "parou para ir ao banheiro";
+      case "traffic": return "está parado no trânsito";
+      case "help": return "precisa de ajuda";
+      default: return null;
+    }
+  }
+  static long parseIsoMillis(String value) {
+    try { java.text.SimpleDateFormat format=new java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'",java.util.Locale.US); format.setTimeZone(java.util.TimeZone.getTimeZone("UTC")); return format.parse(value).getTime(); }
+    catch(Exception error) { return -1; }
+  }
+  /** Com o app em segundo plano, a resposta do envio de posição traz os alertas dos outros participantes. */
+  private void handleConvoyAlerts(String group,String body) throws org.json.JSONException {
+    org.json.JSONObject convoy=new org.json.JSONObject(body); String viewer=convoy.optString("viewerId","");
+    org.json.JSONArray people=convoy.optJSONArray("participants"); if(people==null) return;
+    boolean first=knownAlertConvoys.add(group); long now=System.currentTimeMillis();
+    for(int i=0;i<people.length();i++) {
+      org.json.JSONObject person=people.optJSONObject(i); if(person==null) continue;
+      String id=person.optString("id",""), kind=person.optString("alert",""), at=person.optString("alertAt","");
+      String text=convoyAlertText(kind); if(text==null || at.isEmpty() || id.equals(viewer)) continue;
+      String key=group+":"+id+":"+kind+":"+at; if(!seenConvoyAlerts.add(key)) continue;
+      long when=parseIsoMillis(at); if(when<0 || (first && now-when>CONVOY_ALERT_FRESH_MS) || appVisible) continue;
+      String name=person.optString("name","Alguém").trim(); int space=name.indexOf(' '); if(space>0) name=name.substring(0,space);
+      Intent open=new Intent(this,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
+      Notification notification=new NotificationCompat.Builder(this,"convoy-alerts").setSmallIcon(android.R.drawable.ic_dialog_alert)
+        .setContentTitle("Comboio").setContentText(name+" "+text).setAutoCancel(true)
+        .setPriority(NotificationCompat.PRIORITY_HIGH).setCategory(NotificationCompat.CATEGORY_MESSAGE)
+        .setDefaults(Notification.DEFAULT_ALL)
+        .setContentIntent(PendingIntent.getActivity(this,2,open,PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT)).build();
+      try { androidx.core.app.NotificationManagerCompat.from(this).notify(("convoy-alert:"+group+":"+id).hashCode(),notification); }
+      catch(SecurityException denied) { /* notificações desativadas */ }
+    }
   }
   private void revoke() { if(convoyId!=null && !convoyId.isEmpty()) { String group=convoyId,targetOrigin=origin,targetCookie=cookie; JSObject data=new JSObject();data.put("enabled",false);data.put("locationToken",locationToken);String body=data.toString();io.execute(() -> send(group,body,targetOrigin,targetCookie)); } }
   /** Azimute magnético corrigido para o norte verdadeiro com a última posição válida. */

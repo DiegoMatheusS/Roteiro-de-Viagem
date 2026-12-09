@@ -4,17 +4,19 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import type { FuelDatabase } from './db';
 import { clientIp, ApiError, auth, user, now } from './http';
 import { validateCoordinates } from './maps';
+import { CONVOY_ALERT_TTL_MS, isConvoyAlertKind } from '../src/services/convoyAlerts';
 export function registerConvoyRoutes(app:Express,db:FuelDatabase,limit:(key:string,max:number,ms:number)=>void){
   db.exec(`CREATE TABLE IF NOT EXISTS convoys(id TEXT PRIMARY KEY,code TEXT NOT NULL UNIQUE,organizer_id TEXT NOT NULL REFERENCES users(id),snapshot TEXT NOT NULL,status TEXT NOT NULL,created_at TEXT NOT NULL,updated_at TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS convoy_members(convoy_id TEXT NOT NULL REFERENCES convoys(id),user_id TEXT NOT NULL REFERENCES users(id),vehicle_type TEXT NOT NULL,vehicle_nickname TEXT NOT NULL DEFAULT '',sharing INTEGER NOT NULL DEFAULT 0,lat REAL,lng REAL,location_at TEXT,joined_at TEXT NOT NULL,PRIMARY KEY(convoy_id,user_id));
     CREATE INDEX IF NOT EXISTS convoy_members_user ON convoy_members(user_id);`);
-  for(const [table,column,definition] of [['convoys','revision','INTEGER NOT NULL DEFAULT 0'],['convoys','route_revision','INTEGER NOT NULL DEFAULT 0'],['convoy_members','location_token','TEXT']]){
+  for(const [table,column,definition] of [['convoys','revision','INTEGER NOT NULL DEFAULT 0'],['convoys','route_revision','INTEGER NOT NULL DEFAULT 0'],['convoy_members','location_token','TEXT'],['convoy_members','alert','TEXT'],['convoy_members','alert_at','TEXT']]){
     if(!(db.prepare(`PRAGMA table_info(${table})`).all() as any[]).some(c=>c.name===column))db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
   }
   const member=(id:string,res:Response)=>{const row=db.prepare('SELECT c.* FROM convoys c JOIN convoy_members m ON m.convoy_id=c.id WHERE c.id=? AND m.user_id=?').get(id,user(res).id) as any;if(!row)throw new ApiError('Comboio não encontrado ou você não participa dele.',404);return row;};
   const active=(row:any)=>{if(row.status!=='active')throw new ApiError('Este comboio foi encerrado.',409);};
   const organizer=(row:any,res:Response)=>{if(row.organizer_id!==user(res).id)throw new ApiError('Somente o organizador pode fazer esta alteração.',403);};
   const bump=(id:string,route=false)=>{db.prepare(`UPDATE convoys SET revision=revision+1,route_revision=route_revision+?,updated_at=? WHERE id=?`).run(Number(route),now(),id);return db.prepare('SELECT * FROM convoys WHERE id=?').get(id) as any;};
+  const alertLive=(m:any)=>isConvoyAlertKind(m.alert)&&!!m.alert_at&&Date.now()-new Date(m.alert_at).getTime()<=CONVOY_ALERT_TTL_MS;
   const view=(row:any,res:Response)=>{
     db.prepare('UPDATE convoy_members SET lat=NULL,lng=NULL WHERE convoy_id=? AND location_at<?').run(row.id,new Date(Date.now()-180000).toISOString());
     const members=db.prepare('SELECT m.*,u.display_name,u.blocked_at,u.deleted_at FROM convoy_members m JOIN users u ON u.id=m.user_id WHERE convoy_id=? ORDER BY joined_at,user_id').all(row.id) as any[];
@@ -23,10 +25,11 @@ export function registerConvoyRoutes(app:Express,db:FuelDatabase,limit:(key:stri
       const stale=!m.location_at||Date.now()-new Date(m.location_at).getTime()>180000;
       const sharing=row.status==='active'&&!!m.sharing;
       return {id:m.user_id,name:m.display_name,vehicleType:m.vehicle_type,vehicleNickname:m.vehicle_nickname,isOrganizer:m.user_id===row.organizer_id,isSharingLocation:sharing,
-        coords:sharing&&!stale&&m.lat!=null?[m.lat,m.lng]:undefined,lastLocationTimestamp:sharing?m.location_at||undefined:undefined,isStale:sharing&&stale,joinedAt:m.joined_at};
+        coords:sharing&&!stale&&m.lat!=null?[m.lat,m.lng]:undefined,lastLocationTimestamp:sharing?m.location_at||undefined:undefined,isStale:sharing&&stale,joinedAt:m.joined_at,
+        ...(alertLive(m)?{alert:m.alert,alertAt:m.alert_at}:{})};
     });
     return {...JSON.parse(row.snapshot),id:row.id,code:row.code,organizerId:row.organizer_id,status:row.status,createdAt:row.created_at,updatedAt:row.updated_at,revision:row.revision,routeRevision:row.route_revision,
-      ownLocationToken:row.status==='active'&&own?.sharing?own.location_token||undefined:undefined,participants};
+      ownLocationToken:row.status==='active'&&own?.sharing?own.location_token||undefined:undefined,viewerId:user(res).id,participants};
   };
   const vehicle=(body:any)=>{if(!['car','motorcycle'].includes(body?.vehicleType))throw new ApiError('Informe o tipo de veículo.');return {type:body.vehicleType,nickname:String(body.vehicleNickname||'').slice(0,100)};};
   const points=(value:any)=>{
@@ -88,6 +91,14 @@ export function registerConvoyRoutes(app:Express,db:FuelDatabase,limit:(key:stri
     db.prepare('UPDATE convoy_members SET sharing=?,lat=?,lng=?,location_at=?,location_token=? WHERE convoy_id=? AND user_id=?').run(Number(req.body.enabled),lat,lng,timestamp,token,row.id,user(res).id);
     res.json(view(bump(row.id),res));
   });
+  // Alerta pessoal (abastecendo, problema no veículo...). null remove.
+  app.put('/api/convoys/:id/alert',auth,(req,res)=>{
+    const row=member(String(req.params.id),res);active(row);limit(`convoy-alert:${user(res).id}`,20,60000);
+    const alert=req.body?.alert;
+    if(alert!==null&&!isConvoyAlertKind(alert))throw new ApiError('Alerta inválido.');
+    db.prepare('UPDATE convoy_members SET alert=?,alert_at=? WHERE convoy_id=? AND user_id=?').run(alert,alert?new Date().toISOString():null,row.id,user(res).id);
+    res.json(view(bump(row.id),res));
+  });
   app.post('/api/convoys/:id/check-in',auth,(req,res)=>{
     const row=member(String(req.params.id),res);active(row);const snapshot=JSON.parse(row.snapshot),point=snapshot.meetingPoints.find((p:any)=>p.id===req.body.meetingPointId);
     if(!point)throw new ApiError('Ponto não encontrado.',404);const owner=user(res).id,ids=point.confirmedArrivedParticipantIds as string[],was=ids.includes(owner);
@@ -117,7 +128,7 @@ export function registerConvoyRoutes(app:Express,db:FuelDatabase,limit:(key:stri
   app.post('/api/convoys/:id/end',auth,(req,res)=>{
     const row=member(String(req.params.id),res);organizer(row,res);runTransaction(db,()=>{
       db.prepare("UPDATE convoys SET status='completed',updated_at=?,revision=revision+1 WHERE id=?").run(now(),row.id);
-      db.prepare('UPDATE convoy_members SET sharing=0,lat=NULL,lng=NULL,location_at=NULL,location_token=NULL WHERE convoy_id=?').run(row.id);
+      db.prepare('UPDATE convoy_members SET sharing=0,lat=NULL,lng=NULL,location_at=NULL,location_token=NULL,alert=NULL,alert_at=NULL WHERE convoy_id=?').run(row.id);
     });res.json({ok:true});
   });
 }

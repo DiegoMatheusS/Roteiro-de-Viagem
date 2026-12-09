@@ -1,3 +1,4 @@
+import type { ConvoyAlertKind } from '../services/convoyAlerts';
 export type VehicleType = 'motorcycle' | 'car';
 
 export type FuelType = 'gasolina' | 'etanol' | 'diesel' | 'flex' | 'eletrico';
@@ -266,12 +267,17 @@ export interface ConvoyParticipant {
   isStale?: boolean; // if connection or timeout exceeds 3 mins
   distanceToMeetingPointKm?: number;
   joinedAt: string;
+  /** Alerta pessoal marcado pelo participante (abastecendo, problema no veículo...). */
+  alert?: ConvoyAlertKind;
+  alertAt?: string;
 }
 
 export interface ConvoySession {
   revision?: number;
   routeRevision?: number;
   ownLocationToken?: string;
+  /** Id da conta que fez a requisição (para não notificar o próprio alerta). */
+  viewerId?: string;
   id: string;
   code: string; // e.g. "CONVOY-782"
   title: string;

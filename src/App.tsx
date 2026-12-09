@@ -28,6 +28,7 @@ import {StartupMap} from './components/StartupMap';
 import { MapTab } from './components/MapTab';
 import { RoutePlanningModal } from './components/RoutePlanningModal';
 import { ConvoyScreen } from './components/ConvoyScreen';
+import { ConvoyAlertNotifier } from './components/ConvoyAlertNotifier';
 import { ActiveTripModal } from './components/ActiveTripModal';
 import { ActiveTripResumeBanner } from './components/ActiveTripResumeBanner';
 import { SosModal } from './components/SosModal';
@@ -764,6 +765,8 @@ export default function App() {
           vehicle={vehicles.find(v => v.id === activeTrip.vehicleId) || currentVehicle || GUEST_NAVIGATION_VEHICLE}
           convoyParticipants={currentConvoy?.participants}
           meetingPoints={currentConvoy?.meetingPoints}
+          convoyId={currentConvoy?.status==='active'?currentConvoy.id:undefined}
+          convoyViewerId={auth.user?.id}
           tracking={ownsTracking?tracking:{...tracking,distanceKm:activeTrip.trackedDistanceKm||0,error:'O GPS desta viagem está em outro aparelho. Retome a navegação neste aparelho para usá-lo aqui.',retry:resumeNavigation}}
           conditions={conditions}
           isOpen={!!activeTrip}
@@ -781,6 +784,8 @@ export default function App() {
           onSkipStop={handleSkipNavigationStop}
         />
       )}
+
+      <ConvoyAlertNotifier viewerId={accountReady?auth.user?.id:undefined}/>
 
       {/* EMERGENCY SOS MODAL */}
       <SosModal
