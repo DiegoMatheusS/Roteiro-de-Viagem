@@ -85,6 +85,7 @@ try{
   const settings=async()=>{
     await page.getByRole('button',{name:'Aba Perfil',exact:true}).click();
     await page.getByRole('button',{name:/Configurações Navegação/}).click();
+    await page.getByRole('region',{name:'Configurações do RUAVO'}).getByRole('button',{name:/^Ícones no mapa/}).click();
     return page.getByRole('group',{name:'Densidade dos ícones'});
   };
   const labels={less:'Menos',more:'Mais',moderate:'Moderado'} as const;
