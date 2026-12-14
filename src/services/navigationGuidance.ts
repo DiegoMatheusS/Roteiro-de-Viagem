@@ -1,4 +1,5 @@
 import type { NavigationManeuver } from '../types';
+import type { ManeuverKind } from './ruavoVoiceClips';
 
 type Coordinates=[number,number];
 const LAT_METERS=111_195;
@@ -14,7 +15,8 @@ function projectSegment(gps:Coordinates,a:Coordinates,b:Coordinates,lonScale:num
  * O avanço registrado resolve locais repetidos em circuitos/cruzamentos; nunca
  * substitui o GPS por um trecho geograficamente distante. */
 export function nextNavigationGuidance(path: Coordinates[], steps: NavigationManeuver[] | undefined,
-  gps?: Coordinates,travelledKm=0,totalKm=0): { text:string; road:string; meters:number; direction:'left'|'right'|'straight'|'arrive'|'roundabout' } | null {
+  gps?: Coordinates,travelledKm=0,totalKm=0): { text:string; road:string; meters:number; direction:'left'|'right'|'straight'|'arrive'|'roundabout';
+    kind:ManeuverKind; exit?:number; side?:'left'|'right' } | null {
   if (!gps || !steps?.length || path.length < 2) return null;
   const lonScale=LAT_METERS*Math.max(0.1,Math.cos(gps[0]*Math.PI/180));
   let routeMeters=0,bestMeters=0,bestError=Infinity;
@@ -50,5 +52,11 @@ export function nextNavigationGuidance(path: Coordinates[], steps: NavigationMan
   const text=direction==='arrive'?'Chegando ao destino':direction==='roundabout'?'Entre na rotatória':
     direction==='left'?'Vire à esquerda':direction==='right'?'Vire à direita':'Siga em frente';
   const meters=Math.max(0,Math.round((upcoming.distanceFromStartKm-progressKm)*1000/10)*10);
-  return {text,road:upcoming.name,meters,direction};
+  // Spoken detail only; the arrow keeps the five directions above.
+  const kind:ManeuverKind=modifier==='uturn'?'uturn':upcoming.type==='off ramp'?'exit':
+    upcoming.type==='fork'||(/^slight /.test(modifier)&&upcoming.type!=='turn')?'keep':'turn';
+  const exit=direction==='roundabout'&&Number.isInteger(upcoming.exit)?upcoming.exit:undefined;
+  const side=direction==='arrive'&&(modifier==='left'||modifier==='right')?modifier:undefined;
+  return {text,road:upcoming.name,meters,direction,kind,
+    ...(exit?{exit}:{}),...(side?{side}:{})};
 }

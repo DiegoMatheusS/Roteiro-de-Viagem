@@ -7,6 +7,7 @@ Usage:
   pip install kokoro-onnx soundfile   # ffmpeg must be on PATH
   npx tsx scripts/voice-clip-catalog.ts > /tmp/catalog.json
   python scripts/generate-voice-clips.py /tmp/catalog.json MODEL_DIR public/voices/dora pf_dora
+  python scripts/generate-voice-clips.py /tmp/catalog.json MODEL_DIR public/voices/alex pm_alex
 """
 import json, os, subprocess, sys, tempfile
 import soundfile as sf

@@ -204,6 +204,7 @@ function parseRoadRoute(route: any, legCount: number, withGeometry: boolean, wit
       if (!Array.isArray(location) || !Number.isFinite(location[0]) || !Number.isFinite(location[1])) return null;
       return { coords: [location[1], location[0]] as Coordinates, distanceFromStartKm: currentKm,
         type: String(step.maneuver?.type || ''), modifier: String(step.maneuver?.modifier || ''),
+        ...(Number.isInteger(step.maneuver?.exit) && step.maneuver.exit > 0 && step.maneuver.exit < 20 ? { exit: step.maneuver.exit } : {}),
         name: String(step.name || '').slice(0, 120) };
     }).filter((step: any) => step !== null) : [];
   return { routeSteps, distanceKm: route.distance / 1000, legsKm: route.legs.map((leg: any) => leg.distance / 1000) as number[], legsSeconds: route.legs.every((leg: any) => Number.isFinite(leg.duration) && leg.duration >= 0) ? route.legs.map((leg: any) => leg.duration) as number[] : null, geometry };

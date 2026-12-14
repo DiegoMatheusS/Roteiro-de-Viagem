@@ -114,7 +114,9 @@ export function registerItineraryRoutes(app: Express, options: { db: FuelDatabas
           const point = step.maneuver?.location;
           return Array.isArray(point) && point.length >= 2 && point.every(Number.isFinite)
             ? { coords:[point[1],point[0]], distanceFromStartKm, type:String(step.maneuver?.type || ''),
-                modifier:String(step.maneuver?.modifier || ''), name:String(step.name || '').slice(0,120) } : null;
+                modifier:String(step.maneuver?.modifier || ''),
+                ...(Number.isInteger(step.maneuver?.exit) && step.maneuver.exit > 0 && step.maneuver.exit < 20 ? { exit:step.maneuver.exit } : {}),
+                name:String(step.name || '').slice(0,120) } : null;
         }).filter(Boolean);
       options.push({ id:`option-${options.length+1}`, kind, distanceKm:Number((route.distance/1000).toFixed(2)),
         durationMinutes:Math.ceil(route.duration/60), routePath, routeSteps,

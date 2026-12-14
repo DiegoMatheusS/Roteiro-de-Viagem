@@ -127,6 +127,8 @@ export interface NavigationManeuver {
   distanceFromStartKm: number;
   type: string;
   modifier?: string;
+  /** Roundabout exit number (OSRM maneuver.exit). */
+  exit?: number;
   name: string;
 }
 
