@@ -9,11 +9,11 @@ jobs:
   publicar:
     runs-on: ubuntu-latest
     steps:
-      - name: Baixar APK do build do main (Validar Android, run 48107280524)
+      - name: Baixar APK do build do main (Validar Android, run 49287641080)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh run download 48107280524 -R "$GITHUB_REPOSITORY" -n roteiro-android-debug -D apk
+          gh run download 49287641080 -R "$GITHUB_REPOSITORY" -n roteiro-android-debug -D apk
           find apk -name app-debug.apk -exec cp {} ruavo-debug.apk \;
           ls -la ruavo-debug.apk
       - name: Publicar como pré-lançamento de teste
@@ -22,6 +22,6 @@ jobs:
         run: |
           gh release delete teste-android -R "$GITHUB_REPOSITORY" --yes --cleanup-tag || true
           gh release create teste-android ruavo-debug.apk -R "$GITHUB_REPOSITORY" \
-            --prerelease --target e4ea1d5663ccf62d8d26d27bfd7ced6488209e9d \
-            --title "APK de teste (debug) - main e4ea1d5" \
-            --notes "Build de teste (debug) do main e4ea1d5663ccf62d8d26d27bfd7ced6488209e9d, com os PRs até o 259 (recálculo de rota mais rápido). Não é uma versão oficial."
+            --prerelease --target 6941ea1ea7ee656d29b461aac96ad403a0aee65a \
+            --title "APK de teste (debug) - main 6941ea1" \
+            --notes "Build de teste (debug) do main 6941ea1ea7ee656d29b461aac96ad403a0aee65a, com os PRs até o 263 (segurança, novas Configurações, modo escuro). Não é uma versão oficial."
