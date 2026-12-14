@@ -22,6 +22,7 @@ import type {SpeedTolerance,VoiceRate} from '../services/drivingPreferences';
 import {portugueseVoices,speakGuidance,speechSupported} from '../services/voiceGuidanceSpeech';
 import {fuelApi} from '../services/fuelApi';
 import {RUAVO_BRAND} from '../services/ruavoBrand';
+import {appVersionLabel} from '../services/appVersionLabel';
 import '../ruavo-settings.css';
 
 export const SUPPORT_EMAIL='contato@criabyte.com.br';
@@ -119,7 +120,7 @@ export function ProfileSettingsHub({profile,onUpdateProfile,accountLabel,onLogin
   const isAdmin=auth.user?.role==='admin'&&(isNativeApp()||import.meta.env.DEV);
   const native=isNativeApp();
 
-  useEffect(()=>{if(native)void TravelNative.diagnostics().then(info=>setAppVersion(info.appVersion)).catch(()=>{});},[native]);
+  useEffect(()=>{if(native)void TravelNative.diagnostics().then(info=>setAppVersion(appVersionLabel(info.appVersion))).catch(()=>{});},[native]);
   useEffect(()=>{
     if(page!=='voz'||!speechSupported())return;
     const load=()=>setVoices(portugueseVoices());
@@ -196,7 +197,7 @@ export function ProfileSettingsHub({profile,onUpdateProfile,accountLabel,onLogin
       <Row icon={Lightbulb} color="#db2777" title="Sugerir um local" detail="Indique um estabelecimento que falta no mapa" onClick={()=>open('sugerir')}/>
       <Row icon={CircleHelp} color="#059669" title="Ajuda e suporte" detail="Dúvidas frequentes e fale conosco" onClick={()=>open('ajuda')}/>
       <Row icon={Gift} color="#E11D48" title="Convidar um amigo" detail="Compartilhe o RUAVO" onClick={()=>void invite()}/>
-      <Row icon={Info} color="#475467" title="Sobre o RUAVO" detail={appVersion?`Versão ${appVersion}`:RUAVO_BRAND.tagline} onClick={()=>open('sobre')}/>
+      <Row icon={Info} color="#475467" title="Sobre o RUAVO" detail={appVersion||RUAVO_BRAND.tagline} onClick={()=>open('sobre')}/>
       {inviteNotice&&<p role="status" className="px-4 pb-3 text-xs font-semibold text-emerald-800">{inviteNotice}</p>}
     </Group>
 
@@ -205,7 +206,7 @@ export function ProfileSettingsHub({profile,onUpdateProfile,accountLabel,onLogin
         ariaLabel="Cadastrar estabelecimento" onClick={()=>{setAddPlaceNotice('');setAddPlaceOpen(true);}}/>
       {addPlaceNotice&&<p role="status" className="px-4 pb-3 text-xs font-semibold text-emerald-800">{addPlaceNotice}</p>}
     </Group>}
-    <p className="rdv-settings-footer">RUAVO{appVersion?` · versão ${appVersion}`:''}</p>
+    <p className="rdv-settings-footer">RUAVO{appVersion?` · ${appVersion}`:''}</p>
   </div>;
 
   const detail=page&&<div className="rdv-settings-pane" data-direction={direction} key={page}>
@@ -288,7 +289,7 @@ export function ProfileSettingsHub({profile,onUpdateProfile,accountLabel,onLogin
         <img src={RUAVO_BRAND.logo} alt="" className="w-16 h-16 object-contain"/>
         <strong className="text-lg text-slate-900">{RUAVO_BRAND.name}</strong>
         <p className="text-sm text-slate-600">{RUAVO_BRAND.tagline}</p>
-        <p className="text-xs text-slate-500">{appVersion?`Versão ${appVersion}`:'Versão web'}</p>
+        <p className="text-xs text-slate-500">{appVersion||'Versão web'}</p>
       </div>
       <div className="rdv-settings-panel space-y-2 text-xs text-slate-600">
         <p>Mapas e ruas: © colaboradores do OpenStreetMap. Rotas calculadas com OSRM.</p>
@@ -374,7 +375,7 @@ export function ProfileSettingsHub({profile,onUpdateProfile,accountLabel,onLogin
         <p className="text-[11px] text-slate-500">{SUPPORT_EMAIL}</p>
         {contactError&&<p role="alert" className="text-xs text-rose-700">{contactError}</p>}
       </div>
-      <p className="rdv-settings-footer">RUAVO{appVersion?` · versão ${appVersion}`:''}</p>
+      <p className="rdv-settings-footer">RUAVO{appVersion?` · ${appVersion}`:''}</p>
     </section>}
   </div>;
 
