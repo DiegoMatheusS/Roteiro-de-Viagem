@@ -1,10 +1,14 @@
 import type {RoadAlert,RoadAlertType} from '../types/roadAlerts';
 
-/** RUAVO's own navigation voice: short sentences generated once with the
- * Kokoro TTS model (Apache 2.0, voice pf_dora) by scripts/generate-voice-clips.py
- * and bundled in public/voices/<voice>/<id>.mp3, so they play offline.
+/** RUAVO's own navigation voices: short sentences generated once with the
+ * Kokoro TTS model (Apache 2.0, voices pf_dora and pm_alex) by
+ * scripts/generate-voice-clips.py and bundled in public/voices/<voice>/<id>.mp3
+ * (mono 24 kHz 40 kbps), so they play offline. Every voice has the same files.
  * Anything without a clip (street names, odd numbers) falls back to the phone TTS. */
-export const RUAVO_VOICES=[{id:'ruavo:dora',folder:'dora',label:'RUAVO · Dora (feminina)'}] as const;
+export const RUAVO_VOICES=[
+  {id:'ruavo:dora',folder:'dora',label:'Dora (feminina)'},
+  {id:'ruavo:alex',folder:'alex',label:'Alex (masculina)'}
+] as const;
 export type RuavoVoiceId=typeof RUAVO_VOICES[number]['id'];
 export const DEFAULT_RUAVO_VOICE:RuavoVoiceId='ruavo:dora';
 /** Stored voiceURI for "Padrão do celular" (the phone's default pt-BR voice). */
@@ -15,6 +19,16 @@ export const isRuavoVoice=(voiceURI:string):voiceURI is RuavoVoiceId=>
 export const ruavoVoiceFolder=(voiceURI:string)=>RUAVO_VOICES.find(voice=>voice.id===voiceURI)?.folder;
 
 export type ManeuverDirection='left'|'right'|'straight'|'arrive'|'roundabout';
+/** What the driver does at the maneuver, beyond the arrow direction. */
+export type ManeuverKind='turn'|'keep'|'exit'|'uturn';
+export interface SpokenGuidance{
+  meters:number;road:string;direction:ManeuverDirection;
+  kind?:ManeuverKind;
+  /** Roundabout exit number (OSRM maneuver.exit). */
+  exit?:number;
+  /** Side of the street where the destination is, for direction 'arrive'. */
+  side?:'left'|'right';
+}
 /** Spoken form of each distance band, in meters. */
 export const DISTANCE_BANDS:ReadonlyArray<readonly [number,string]>=[
   [50,'50 metros'],[100,'100 metros'],[150,'150 metros'],[200,'200 metros'],[300,'300 metros'],[400,'400 metros'],
@@ -53,20 +67,43 @@ export interface SpokenPhrase{
   tail?:string;
 }
 
-export function turnPhrase(guidance:{meters:number;road:string;direction:ManeuverDirection}):SpokenPhrase{
+const ORDINALS=['primeira','segunda','terceira'];
+/** Exits with a recorded "Na rotatória, pegue a N saída." */
+export const ROUNDABOUT_EXIT_CLIPS=3;
+/** "Faça o retorno" only makes sense close to the U-turn. */
+export const UTURN_ANNOUNCE_METERS=150;
+
+export function turnPhrase(guidance:SpokenGuidance):SpokenPhrase{
   const {direction,road}=guidance;
+  const kind=guidance.kind??'turn';
   const meters=Math.max(0,guidance.meters);
   const tail=road&&direction!=='arrive'?`na ${road}`:undefined;
+  const withTail=(sentence:string)=>tail?`${sentence.slice(0,-1)} ${tail}.`:sentence;
+  const exit=direction==='roundabout'&&guidance.exit&&guidance.exit>=1&&guidance.exit<=ROUNDABOUT_EXIT_CLIPS?guidance.exit:0;
+  const exitSentence=exit?`Na rotatória, pegue a ${ORDINALS[exit-1]} saída.`:'';
+  const side=direction==='arrive'&&guidance.side?guidance.side:undefined;
+  const sideClip=side==='right'?'destino_direita':'destino_esquerda';
+  const sideSentence=side?(side==='right'?' Seu destino está à direita.':' Seu destino está à esquerda.'):'';
+  if(kind==='uturn'&&direction!=='arrive'&&direction!=='roundabout'){
+    if(meters<=UTURN_ANNOUNCE_METERS)return {text:withTail('Faça o retorno.'),clips:['faca_retorno'],tail};
+    // No recorded "Em X metros, faça o retorno": the phone voice says it.
+    return {text:`Em ${spokenDistance(meters)}, faça o retorno${tail?' '+tail:''}.`,clips:[],tail};
+  }
   if(meters<IMMEDIATE_METERS){
+    if(exit)return {text:withTail(exitSentence),clips:[`rotatoria_saida_${exit}`],tail};
+    if(side)return {text:IMMEDIATE.arrive+sideSentence,clips:['agora_arrive',sideClip]};
+    if((kind==='keep'||kind==='exit')&&(direction==='left'||direction==='right')){
+      const sentence=kind==='exit'?'Pegue a saída.':direction==='right'?'Mantenha-se à direita.':'Mantenha-se à esquerda.';
+      return {text:withTail(sentence),clips:[kind==='exit'?'pegue_saida':`mantenha_${direction==='right'?'direita':'esquerda'}`],tail};
+    }
     const sentence=IMMEDIATE[direction];
-    return {text:tail?`${sentence.slice(0,-1)} ${tail}.`:sentence,clips:[`agora_${direction}`],tail};
+    return {text:withTail(sentence),clips:[`agora_${direction}`],tail};
   }
   const band=distanceBand(meters);
-  const label=DISTANCE_BANDS.find(([value])=>value===band)![1];
-  return {
-    text:`Em ${spokenDistance(meters)}, ${MANEUVERS[direction]}${tail?' '+tail:''}.`,
-    clips:[`em_${band}_${direction}`],tail
-  };
+  const lead=`Em ${spokenDistance(meters)}, ${MANEUVERS[direction]}`;
+  if(exit)return {text:`${lead}. ${withTail(exitSentence)}`,clips:[`em_${band}_${direction}`,`rotatoria_saida_${exit}`],tail};
+  if(side)return {text:`${lead}.${sideSentence}`,clips:[`em_${band}_${direction}`,sideClip]};
+  return {text:`${lead}${tail?' '+tail:''}.`,clips:[`em_${band}_${direction}`],tail};
 }
 
 const ALERT_SENTENCES:Record<RoadAlertType,string>={
@@ -104,7 +141,56 @@ export type RerouteNotice='recalculating'|'updated'|'unavailable';
 const REROUTE:Record<RerouteNotice,string>={
   recalculating:'Recalculando a rota.',updated:'Rota atualizada.',unavailable:'Não foi possível recalcular. Rota anterior mantida.'
 };
-export const reroutePhrase=(notice:RerouteNotice):SpokenPhrase=>({text:REROUTE[notice],clips:[`rota_${notice}`]});
+export function reroutePhrase(notice:RerouteNotice,offRoute=false):SpokenPhrase{
+  return offRoute&&notice==='recalculating'
+    ?{text:`Você saiu da rota. ${REROUTE[notice]}`,clips:['saiu_da_rota',`rota_${notice}`]}
+    :{text:REROUTE[notice],clips:[`rota_${notice}`]};
+}
+
+/** One-off navigation events, each a single recorded sentence. */
+const EVENTS={
+  saiu_da_rota:'Você saiu da rota.',
+  interdicao_frente:'Interdição à frente.',
+  buscando_desvio:'Buscando desvio.',
+  gps_perdido:'Sinal de GPS perdido.',
+  gps_recuperado:'Sinal de GPS recuperado.',
+  destino_direita:'Seu destino está à direita.',
+  destino_esquerda:'Seu destino está à esquerda.',
+  chegou_parada:'Você chegou à parada.',
+  iniciando_navegacao:'Iniciando navegação.',
+  mantenha_direita:'Mantenha-se à direita.',
+  mantenha_esquerda:'Mantenha-se à esquerda.',
+  faca_retorno:'Faça o retorno.',
+  pegue_saida:'Pegue a saída.',
+  rotatoria_saida_1:'Na rotatória, pegue a primeira saída.',
+  rotatoria_saida_2:'Na rotatória, pegue a segunda saída.',
+  rotatoria_saida_3:'Na rotatória, pegue a terceira saída.',
+  acima_limite_velocidade:'Atenção, você está acima do limite de velocidade.',
+  comboio_alerta_removido:'Alerta do comboio removido.'
+} as const;
+export type VoiceEvent=keyof typeof EVENTS;
+export const eventPhrase=(event:VoiceEvent):SpokenPhrase=>({text:EVENTS[event],clips:[event]});
+/** Several events said back to back, e.g. interdição + buscando desvio. */
+export const eventsPhrase=(...events:VoiceEvent[]):SpokenPhrase=>
+  ({text:events.map(event=>EVENTS[event]).join(' '),clips:[...events]});
+
+/** Convoy alert kinds (src/services/convoyAlerts.ts) and their recorded sentence. */
+const CONVOY_ALERTS={
+  fuel:['comboio_abastecendo','está abastecendo'],
+  pause:['comboio_pausa','está fazendo uma pausa'],
+  vehicle:['comboio_problema_veiculo','está com problema no veículo'],
+  accident:['comboio_acidente','sofreu um acidente'],
+  food:['comboio_comer','parou para comer'],
+  restroom:['comboio_banheiro','parou para ir ao banheiro'],
+  traffic:['comboio_transito','está parado no trânsito'],
+  help:['comboio_ajuda','precisa de ajuda']
+} as const;
+export type ConvoyVoiceKind=keyof typeof CONVOY_ALERTS;
+/** The member's name can't be recorded, so the voice says "Um membro do comboio ...". */
+export function convoyAlertPhrase(kind:ConvoyVoiceKind):SpokenPhrase{
+  const [clip,verb]=CONVOY_ALERTS[kind];
+  return {text:`Um membro do comboio ${verb}.`,clips:[clip]};
+}
 
 /** Every clip the app can ask for, with the sentence to record. */
 export function voiceClipCatalog():Record<string,string>{
@@ -123,6 +209,8 @@ export function voiceClipCatalog():Record<string,string>{
     catalog[`radar_trecho_${limit}`]=`Radar de trecho à frente. Velocidade máxima, ${limit} quilômetros por hora.`;
   }
   for(const notice of Object.keys(REROUTE) as RerouteNotice[])catalog[`rota_${notice}`]=REROUTE[notice];
+  for(const [event,text] of Object.entries(EVENTS))catalog[event]=text;
+  for(const [clip,verb] of Object.values(CONVOY_ALERTS))catalog[clip]=`Um membro do comboio ${verb}.`;
   catalog.exemplo='Em 300 metros, vire à direita. Esta é a voz do RUAVO.';
   return catalog;
 }

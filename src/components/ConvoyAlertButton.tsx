@@ -4,6 +4,9 @@ import {AlertCircle,Coffee,Fuel,LifeBuoy,Siren,Toilet,TrafficCone,Utensils,Wrenc
 import {CONVOY_ALERT_TYPES,convoyAlertInfo,type ConvoyAlertKind} from '../services/convoyAlerts';
 import {convoyService} from '../services/convoyService';
 import '../role-road-alert.css';
+import {readVoicePreference} from '../services/voicePreference';
+import {speakGuidance} from '../services/voiceGuidanceSpeech';
+import {eventPhrase} from '../services/ruavoVoiceClips';
 
 export const CONVOY_ALERT_ICONS:Record<ConvoyAlertKind,LucideIcon>={
   fuel:Fuel,pause:Coffee,vehicle:Wrench,accident:Siren,food:Utensils,restroom:Toilet,traffic:TrafficCone,help:LifeBuoy
@@ -31,6 +34,7 @@ export function ConvoyAlertButton({convoyId,current,sharingLocation}:{
       await convoyService.setAlert(convoyId,kind);
       setOpen(false);
       setToast(kind?`Comboio avisado: ${convoyAlertInfo(kind).label}`:'Alerta removido');
+      if(!kind&&readVoicePreference())speakGuidance(eventPhrase('comboio_alerta_removido'));
     }catch(err){setError((err as Error).message);}finally{setBusy(false);}
   };
   const CurrentIcon=current?CONVOY_ALERT_ICONS[current]:null;

@@ -4,6 +4,9 @@ import { useRoadSpeedLimit } from '../hooks/useRoadSpeedLimit';
 import { classifySpeed, type SpeedState } from '../services/roadSpeedLimit';
 import { useDrivingPreferences } from '../hooks/useDrivingPreferences';
 import { playSpeedAlert, shouldSoundSpeedAlert } from '../services/speedAlertSound';
+import { readVoicePreference } from '../services/voicePreference';
+import { speakGuidance } from '../services/voiceGuidanceSpeech';
+import { eventPhrase } from '../services/ruavoVoiceClips';
 
 type Props = {
   position: DeviceLocation | null;
@@ -31,7 +34,12 @@ export function Speedometer({ position, className = '', style }: Props) {
     if (calculatedState !== 'excess') { lastAlertAt.current = null; return; }
     if (!preferences.speedAlertSound) return;
     const now = Date.now();
-    if (shouldSoundSpeedAlert(true, lastAlertAt.current, now)) { lastAlertAt.current = now; playSpeedAlert(); }
+    if (shouldSoundSpeedAlert(true, lastAlertAt.current, now)) {
+      // The voice warns once when the excess starts; the beeps keep repeating.
+      const first = lastAlertAt.current === null;
+      lastAlertAt.current = now; playSpeedAlert();
+      if (first && readVoicePreference()) window.setTimeout(() => speakGuidance(eventPhrase('acima_limite_velocidade')), 700);
+    }
   }, [calculatedState, preferences.speedAlertSound, position?.timestamp]);
   const [settledState, setSettledState] = useState<SpeedState>('neutral');
 

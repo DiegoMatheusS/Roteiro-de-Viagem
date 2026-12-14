@@ -226,6 +226,8 @@ try {
   // becomes stale after six seconds and must not prevent route generation.
   await guestContext.addInitScript({content:stableGeolocationScript});
   const guestPage=await guestContext.newPage();
+  const voiceClips:string[]=[];
+  guestPage.on('request',request=>{if(request.url().includes('/voices/'))voiceClips.push(new URL(request.url()).pathname);});
   const guestErrors:string[]=[];
   const modes:string[]=[];
   guestPage.on('pageerror',error=>guestErrors.push(error.message));
@@ -361,6 +363,11 @@ try {
     await navigationVoice.waitFor();
     assert.equal(await navigationVoice.getAttribute('aria-pressed'),String(expectedVoice),
       'A navegação deve respeitar o som escolhido na Home');
+    if(expectedVoice){
+      // A voz própria do RUAVO (Dora, padrão) anuncia o início da navegação com o clipe gravado.
+      for(let i=0;i<60&&!voiceClips.includes('/voices/dora/iniciando_navegacao.mp3');i++)await guestPage.waitForTimeout(100);
+      assert.ok(voiceClips.includes('/voices/dora/iniciando_navegacao.mp3'),`clipes: ${voiceClips.join(',')}`);
+    }
     await navScreen.getByRole('status',{name:/Velocímetro/}).waitFor();
     // Registrar novas ocorrências pertence exclusivamente à navegação ativa.
     const navigationReporter=navScreen.getByRole('button',{name:'Reportar problema na estrada'});

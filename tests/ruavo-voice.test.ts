@@ -2,19 +2,51 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {existsSync,readFileSync} from 'node:fs';
 import {
-  distanceBand,roadAlertPhrase,reroutePhrase,turnPhrase,voiceClipCatalog,RADAR_LIMITS,DEFAULT_RUAVO_VOICE
+  distanceBand,roadAlertPhrase,reroutePhrase,turnPhrase,voiceClipCatalog,RADAR_LIMITS,DEFAULT_RUAVO_VOICE,
+  RUAVO_VOICES,convoyAlertPhrase,eventsPhrase
 } from '../src/services/ruavoVoiceClips';
+import {CONVOY_ALERT_TYPES} from '../src/services/convoyAlerts';
+import {nextNavigationGuidance} from '../src/services/navigationGuidance';
 import {parseDrivingPreferences} from '../src/services/drivingPreferences';
 import {ROAD_ALERT_TYPES} from '../src/types/roadAlerts';
 
 const catalog=voiceClipCatalog();
-const clipFile=(id:string)=>new URL(`../public/voices/dora/${id}.mp3`,import.meta.url);
+test('every catalog clip is bundled for every RUAVO voice',()=>{
+  assert.deepEqual(RUAVO_VOICES.map(voice=>voice.folder),['dora','alex']);
+  for(const {folder} of RUAVO_VOICES){
+    const missing=Object.keys(catalog).filter(id=>!existsSync(new URL(`../public/voices/${folder}/${id}.mp3`,import.meta.url)));
+    assert.deepEqual(missing,[],folder);
+    const listed=JSON.parse(readFileSync(new URL(`../public/voices/${folder}/clips.json`,import.meta.url),'utf8'));
+    assert.deepEqual(listed,Object.keys(catalog).sort(),folder);
+  }
+  assert.equal(Object.keys(catalog).length,146);
+});
 
-test('every catalog clip is bundled for the Dora voice',()=>{
-  const missing=Object.keys(catalog).filter(id=>!existsSync(clipFile(id)));
-  assert.deepEqual(missing,[]);
-  const listed=JSON.parse(readFileSync(new URL('../public/voices/dora/clips.json',import.meta.url),'utf8'));
-  assert.deepEqual(listed,Object.keys(catalog).sort());
+test('special maneuvers use their own recorded sentence',()=>{
+  assert.deepEqual(turnPhrase({meters:300,road:'',direction:'roundabout',exit:2}).clips,['em_300_roundabout','rotatoria_saida_2']);
+  assert.deepEqual(turnPhrase({meters:20,road:'',direction:'roundabout',exit:3}).clips,['rotatoria_saida_3']);
+  assert.deepEqual(turnPhrase({meters:20,road:'',direction:'roundabout',exit:5}).clips,['agora_roundabout']);
+  assert.deepEqual(turnPhrase({meters:20,road:'',direction:'right',kind:'keep'}).clips,['mantenha_direita']);
+  assert.deepEqual(turnPhrase({meters:20,road:'',direction:'left',kind:'exit'}).clips,['pegue_saida']);
+  assert.deepEqual(turnPhrase({meters:100,road:'',direction:'straight',kind:'uturn'}).clips,['faca_retorno']);
+  assert.deepEqual(turnPhrase({meters:800,road:'',direction:'straight',kind:'uturn'}),{text:'Em 800 metros, faça o retorno.',clips:[],tail:undefined});
+  assert.deepEqual(turnPhrase({meters:10,road:'',direction:'arrive',side:'right'}).clips,['agora_arrive','destino_direita']);
+  assert.deepEqual(turnPhrase({meters:300,road:'',direction:'arrive',side:'left'}).clips,['em_300_arrive','destino_esquerda']);
+  assert.deepEqual(reroutePhrase('recalculating',true).clips,['saiu_da_rota','rota_recalculating']);
+  assert.deepEqual(eventsPhrase('interdicao_frente','buscando_desvio').text,'Interdição à frente. Buscando desvio.');
+  for(const {id} of CONVOY_ALERT_TYPES)assert.ok(catalog[convoyAlertPhrase(id).clips[0]],id);
+});
+
+test('guidance reports roundabout exit, U-turn, fork and destination side',()=>{
+  const path:[number,number][]=[[-23,-46],[-23,-45.99],[-23,-45.98]];
+  const at=(step:{type:string;modifier?:string;exit?:number})=>nextNavigationGuidance(path,
+    [{coords:[-23,-46],distanceFromStartKm:0,type:'depart',name:''},{coords:[-23,-45.99],distanceFromStartKm:1,name:'Rua A',...step}],[-23,-45.995]);
+  assert.equal(at({type:'roundabout',modifier:'right',exit:2})?.exit,2);
+  assert.equal(at({type:'turn',modifier:'uturn'})?.kind,'uturn');
+  assert.equal(at({type:'fork',modifier:'slight right'})?.kind,'keep');
+  assert.equal(at({type:'off ramp',modifier:'right'})?.kind,'exit');
+  assert.equal(at({type:'turn',modifier:'right'})?.kind,'turn');
+  assert.equal(at({type:'arrive',modifier:'left'})?.side,'left');
 });
 
 test('distances snap to the nearest recorded band',()=>{

@@ -3,6 +3,9 @@ import {X} from 'lucide-react';
 import {convoyService} from '../services/convoyService';
 import {convoyAlertInfo,createConvoyAlertTracker,type ConvoyAlertEvent} from '../services/convoyAlerts';
 import {CONVOY_ALERT_ICONS} from './ConvoyAlertButton';
+import {readVoicePreference} from '../services/voicePreference';
+import {speakGuidance} from '../services/voiceGuidanceSpeech';
+import {convoyAlertPhrase} from '../services/ruavoVoiceClips';
 
 const SHOW_MS=8000;
 
@@ -26,6 +29,8 @@ export function ConvoyAlertNotifier({viewerId}:{viewerId?:string}){
       if(!fresh.length)return;
       setItems(list=>[...fresh,...list].slice(0,3));
       try{navigator.vibrate?.([180,90,180]);}catch{/* sem vibração */}
+      // Com a voz ligada, o alerta mais recente também é falado.
+      if(readVoicePreference())speakGuidance(convoyAlertPhrase(fresh[0].kind));
       for(const item of fresh)window.setTimeout(()=>setItems(list=>list.filter(x=>x.key!==item.key)),SHOW_MS);
     };
     check();

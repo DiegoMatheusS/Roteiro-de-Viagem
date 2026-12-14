@@ -135,6 +135,15 @@ try{
     assert.ok(clips.includes('/voices/dora/exemplo.mp3'),clips.join(','));
     await page.waitForTimeout(4500);
     assert.deepEqual(await page.evaluate(()=>(window as unknown as {phoneSpoken:string[]}).phoneSpoken),[],'the clip played, no phone TTS fallback');
+    // The male RUAVO voice plays its own folder.
+    assert.deepEqual(await select.locator('optgroup[label="Vozes RUAVO"] option').allTextContents(),['Dora (feminina)','Alex (masculina)']);
+    await select.selectOption('ruavo:alex');
+    await voz.getByRole('button',{name:'Ouvir exemplo'}).click();
+    for(let i=0;i<50&&!clips.includes('/voices/alex/exemplo.mp3');i++)await page.waitForTimeout(100);
+    assert.ok(clips.includes('/voices/alex/exemplo.mp3'),clips.join(','));
+    await page.waitForTimeout(4500);
+    assert.deepEqual(await page.evaluate(()=>(window as unknown as {phoneSpoken:string[]}).phoneSpoken),[],'Alex clip played');
+    await page.screenshot({path:'test-results/settings-voz-alex.png'});
     await select.selectOption('device');
     assert.equal(await voz.getByText('Falar nome da rua').count(),0,'street toggle only applies to RUAVO voices');
     assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('role:driving-preferences:v1')||'{}').voiceURI),'device');
