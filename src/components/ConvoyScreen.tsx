@@ -30,6 +30,13 @@ import {
   PowerOff
 } from 'lucide-react';
 
+/** Horário da última posição para a lista de participantes (ex.: "às 14:05"). */
+export function formatLocationTime(timestamp?:string):string{
+  const time=timestamp?new Date(timestamp):null;
+  if(!time||Number.isNaN(time.getTime()))return 'recente';
+  return 'às '+time.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});
+}
+
 interface ConvoyScreenProps {
   locationState:ReturnType<typeof useConvoyGps>;organizerTrip?:TripPlan;
   convoyId: string;
@@ -251,52 +258,55 @@ export const ConvoyScreen: React.FC<ConvoyScreenProps> = ({
       {(locationError||locationState.error) && <p role="alert" className="px-4 py-2 text-xs text-rose-700">{locationError||locationState.error}</p>}
       {convoy.status !== 'active' && <p className="p-3 bg-slate-200 text-sm">Este comboio foi encerrado. A localização de todos foi ocultada.<button onClick={onBack} className="ml-3 underline">Voltar ao menu</button></p>}
       {/* Top Header */}
-      <div className="bg-white border-b border-slate-200 px-4 py-3 flex items-center justify-between shrink-0 z-20">
-        <div className="flex items-center gap-3">
+      <div className="bg-white border-b border-slate-200 px-3 py-3 flex items-center justify-between gap-2 shrink-0 z-20">
+        <div className="flex items-center gap-2 min-w-0 flex-1">
           <button 
             onClick={onBack}
             aria-label="Voltar ao menu e manter comboio ativo"
-            className="w-8 h-8 rounded-full flex items-center justify-center text-slate-600 hover:bg-slate-100 transition-colors"
+            className="w-8 h-8 shrink-0 rounded-full flex items-center justify-center text-slate-600 hover:bg-slate-100 transition-colors"
           >
             <ArrowLeft className="w-5 h-5" />
           </button>
-          <div>
+          <div className="min-w-0">
             <div className="flex items-center gap-2">
-              <span className="w-2 h-2 rounded-full bg-violet-600 animate-pulse" />
-              <h2 className="text-sm font-bold text-slate-900 truncate max-w-[200px] sm:max-w-xs">
+              <span className="w-2 h-2 shrink-0 rounded-full bg-violet-600 animate-pulse" />
+              <h2 className="text-sm font-bold text-slate-900 truncate sm:max-w-xs">
                 {convoy.title}
               </h2>
             </div>
             <div className="text-[11px] text-slate-500">
-              Código: <strong className="text-violet-700 font-mono tracking-wider">{convoy.code}</strong>
+              Código: <strong className="text-violet-700 font-mono tracking-wider whitespace-nowrap">{convoy.code}</strong>
             </div>
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5 shrink-0">
           <button
             onClick={handleCopyInvite}
+            aria-label="Convidar para o comboio"
             className="px-3 py-1.5 rounded-xl border border-slate-200 hover:border-violet-400 bg-white text-xs font-semibold text-slate-700 flex items-center gap-1.5 transition-colors shadow-2xs cursor-pointer"
           >
             {copiedCode ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Share2 className="w-3.5 h-3.5 text-violet-600" />}
             <span className="hidden sm:inline">{copiedCode ? 'Copiado!' : 'Convidar'}</span>
           </button>
 
-          <button
+          {!(isOrganizer&&convoy.status==='active')&&<button
             onClick={handleLeave}
+            aria-label="Sair do comboio"
             className="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition-colors flex items-center gap-1 cursor-pointer"
             title="Sair do comboio"
           >
             <LogOut className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">Sair</span>
-          </button>
+          </button>}
 
           {isOrganizer && <button
             onClick={handleEndConvoy}
             className="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold transition-all shadow-xs flex items-center gap-1 cursor-pointer"
             title="Encerrar comboio para todos"
+            aria-label="Encerrar Comboio"
           >
-            <span>Encerrar Comboio</span>
+            <span>Encerrar<span className="hidden sm:inline"> Comboio</span></span>
           </button>}
         </div>
       </div>
@@ -314,7 +324,7 @@ export const ConvoyScreen: React.FC<ConvoyScreenProps> = ({
             className="w-full h-full"
           />
 
-          {convoy.status==='active'&&<div className="absolute bottom-3 left-3 z-30">
+          {convoy.status==='active'&&<div className="absolute bottom-3 right-3 z-30">
             <ConvoyAlertButton convoyId={convoyId} current={activeConvoyAlert(currentUserParticipant)}
               sharingLocation={Boolean(isSharingLocation)}/>
           </div>}
@@ -726,7 +736,7 @@ export const ConvoyScreen: React.FC<ConvoyScreenProps> = ({
                             {p.isStale ? 'Sinal antigo' : 'Ao vivo'}
                           </span>
                           <span className="text-[10px] text-slate-400 block">
-                            {p.lastLocationTimestamp || 'recente'}
+                            {formatLocationTime(p.lastLocationTimestamp)}
                           </span>
                         </div>
                       ) : (
