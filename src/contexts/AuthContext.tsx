@@ -148,6 +148,10 @@ export function AuthProvider({ children, adminOnly = false }: { children: React.
         {!passwordOnly && (pendingGoogleCredential
           ? <button type="button" onClick={() => { setPendingGoogleCredential(null); setError(''); }} className="text-xs font-semibold text-emerald-700">Entrar de outra forma</button>
           : <button type="button" onClick={() => { setRegister(!register); setError(''); }} className="text-xs font-semibold text-emerald-700">{register ? 'Já tenho conta' : 'Ainda não tenho conta'}</button>)}
+        {/* Discreet entry for the admin password sign-in (Android app only); Google sign-in never grants admin. */}
+        {!adminOnly && !pendingGoogleCredential && !register && (isNativeApp() || import.meta.env.DEV) && (adminSignIn
+          ? <button type="button" onClick={() => { setAdminSignIn(false); setError(''); }} className="block text-[11px] text-slate-400">Voltar ao login normal</button>
+          : <button type="button" onClick={() => { setAdminSignIn(true); setError(''); }} className="block text-[11px] text-slate-400">Acesso da equipe</button>)}
       </form>
     </div>}
   </AuthContext.Provider>;

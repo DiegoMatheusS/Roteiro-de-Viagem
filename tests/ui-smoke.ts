@@ -636,29 +636,39 @@ try {
   await page.getByText('Central SOS de Emergência').waitFor();
   await page.getByRole('button',{name:'Voltar ao perfil'}).click();
   await figmaProfile.getByRole('button',{name:'Configurações'}).click();
-  const categories=page.getByRole('navigation',{name:'Categorias de configurações'});
-  for(const label of ['Mapa','Navegação','Alertas','Aparência','Conta','Privacidade'])
-    await categories.getByRole('button',{name:label,exact:true}).waitFor();
+  const settings=page.getByRole('region',{name:'Configurações do RUAVO'});
+  for(const label of ['Aparência do mapa','Ícones no mapa','Mapas offline','Alertas na estrada','Minha conta','Privacidade','Ajuda e suporte'])
+    await settings.getByRole('button',{name:new RegExp('^'+label)}).waitFor();
+  const openSetting=async(label:string)=>settings.getByRole('button',{name:new RegExp('^'+label)}).click();
+  const backToSettings=async()=>page.getByRole('button',{name:'Voltar às configurações'}).click();
+  await openSetting('Ícones no mapa');
   const density=page.getByRole('group',{name:'Densidade dos ícones'});
   await density.getByRole('button',{name:/Mais/}).click();
   assert.equal(await density.getByRole('button',{name:/Mais/}).getAttribute('aria-pressed'),'true');
   assert.equal(await page.evaluate(()=>localStorage.getItem('role:map-icon-density:v1')),'more');
   await density.getByRole('button',{name:/Moderado/}).click();
-  await categories.getByRole('button',{name:'Navegação',exact:true}).click();
-  const voicePreference=page.getByRole('checkbox',{name:'Ativar orientações por voz'});
+  await backToSettings();
+  const voicePreference=page.getByRole('switch',{name:'Ativar orientações por voz'});
   await voicePreference.check();
   assert.equal(await page.evaluate(()=>localStorage.getItem('role:voice-guidance:v1')),'true');
   await voicePreference.uncheck();
-  await categories.getByRole('button',{name:'Alertas',exact:true}).click();
+  await openSetting('Alertas na estrada');
   await page.getByText(/sem filtro de raio/).waitFor();
-  await categories.getByRole('button',{name:'Aparência',exact:true}).click();
+  await backToSettings();
+  await openSetting('Aparência do mapa');
   await page.getByLabel('Tema do mapa').selectOption('dark');
   assert.equal(await page.evaluate(()=>localStorage.getItem('role:map-appearance:v1')),'dark');
   await page.getByLabel('Tema do mapa').selectOption('light');
-  await categories.getByRole('button',{name:'Conta',exact:true}).click();
+  await backToSettings();
+  await openSetting('Minha conta');
   await page.getByRole('region',{name:'Configurações da conta'}).getByRole('button',{name:'Meu perfil e nível'}).waitFor();
-  await categories.getByRole('button',{name:'Privacidade',exact:true}).click();
+  await backToSettings();
+  await openSetting('Privacidade');
   await page.getByRole('heading',{name:'Configurações de Privacidade'}).waitFor();
+  await backToSettings();
+  await openSetting('Ajuda e suporte');
+  await page.getByRole('region',{name:'Ajuda e suporte'}).getByRole('button',{name:'Enviar e-mail ao suporte'}).waitFor();
+  await backToSettings();
   await page.getByRole('button',{name:'Voltar ao perfil'}).click();
   // O cadastro de veículos permanece no Perfil, não na antiga aba inferior.
   await page.getByRole('button', { name: 'Minha Garagem', exact: true }).click();

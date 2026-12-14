@@ -205,7 +205,17 @@ export const ProfileAndSettingsTab: React.FC<ProfileAndSettingsTabProps> = ({
         onOpenSafety={()=>openDetails('seguranca')}
         onOpenSettings={()=>openDetails('privacidade')}
       />}
-      {showDetails && <div className="rdv-profile-details">
+      {showDetails && activeSubTab === 'privacidade' && <div className="rdv-profile-details">
+        <ProfileSettingsHub
+          profile={profile} onUpdateProfile={onUpdateProfile}
+          accountLabel={accountLabel} onLogin={onLogin} onLogout={onLogout}
+          onBack={()=>setShowDetails(false)}
+          onOpenProfile={()=>setActiveSubTab('perfil')}
+          onOpenGarage={()=>setActiveSubTab('garagem')}
+          onOpenSafety={()=>setActiveSubTab('seguranca')}
+          onOpenConvoy={onOpenConvoy}/>
+      </div>}
+      {showDetails && activeSubTab !== 'privacidade' && <div className="rdv-profile-details">
         <div className="rdv-profile-details-return">
           <button type="button" onClick={()=>{setShowDetails(false);setEditingProfile(false);}}>
             <span aria-hidden="true">←</span> Voltar ao perfil
@@ -216,7 +226,7 @@ export const ProfileAndSettingsTab: React.FC<ProfileAndSettingsTabProps> = ({
         <div className="pl-20 pr-6 py-4 flex items-center justify-between">
           <div>
             <h1 className="text-base font-extrabold text-slate-900 tracking-tight">
-              {activeSubTab==='privacidade'?'Configurações':'Perfil'}
+              Perfil
             </h1>
             <p className="text-[11px] text-slate-500">
               Nível do viajante, garagem inteligente e segurança.
@@ -674,10 +684,6 @@ export const ProfileAndSettingsTab: React.FC<ProfileAndSettingsTabProps> = ({
         {/* ================================================= */}
         {/* SUBTAB 4: PRIVACIDADE (SEÇÃO 8 & LGPD) */}
         {/* ================================================= */}
-        {activeSubTab === 'privacidade' && <ProfileSettingsHub
-          profile={profile} onUpdateProfile={onUpdateProfile}
-          accountLabel={accountLabel} onLogin={onLogin} onLogout={onLogout}
-          onOpenProfile={()=>setActiveSubTab('perfil')}/>}
       </div>
       </div>}
 

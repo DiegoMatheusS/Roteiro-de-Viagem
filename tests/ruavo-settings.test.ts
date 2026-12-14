@@ -9,14 +9,33 @@ const profile=text('src/components/ProfileAndSettingsTab.tsx');
 const voiceControl=text('src/components/VoiceGuidanceControl.tsx');
 const voiceHook=text('src/hooks/useVoicePreference.ts');
 
-test('settings are grouped into six distinct categories without losing profile features',()=>{
-  for(const section of ['mapa','navegacao','alertas','aparencia','conta','privacidade']){
-    assert.match(settings,new RegExp("id:'"+section+"'"));
+test('settings are a grouped list whose rows open their own pages without losing profile features',()=>{
+  for(const page of ['aparencia','icones','offline','alertas','conta','privacidade','permissoes','sugerir','ajuda']){
+    assert.match(settings,new RegExp("open\\('"+page+"'\\)"),page);
   }
+  for(const group of ['Mapa','Direção','Conta e privacidade','Comunidade e suporte'])assert.match(settings,new RegExp('<Group title="'+group+'"'));
+  assert.match(settings,/aria-label="Voltar às configurações"/);
   assert.match(profile,/<ProfileSettingsHub/);
   assert.match(profile,/onOpenProfile=\{\(\)=>setActiveSubTab\('perfil'\)\}/);
   assert.match(profile,/<ProfileFigmaHome/);
   assert.match(profile,/<EmergencyContactsEditor/);
+});
+test('help and support page offers FAQ and an e-mail draft to support',()=>{
+  assert.match(settings,/aria-label="Ajuda e suporte"/);
+  assert.match(settings,/mailto:\$\{SUPPORT_EMAIL\}/);
+  assert.match(text('android/app/src/main/java/br/com/roteirodeviagem/app/ExternalActions.java'),/ACTION_SENDTO/);
+});
+test('only real admin sessions see admin settings; Google sessions get no admin wording',()=>{
+  assert.match(settings,/const isAdmin=auth\.user\?\.role==='admin'/);
+  assert.doesNotMatch(settings,/adminPasswordRequired|promptAdminLogin|Entrar como administrador|Você entrou com Google/);
+  assert.doesNotMatch(text('src/components/ProfileFigmaHome.tsx'),/adminPasswordRequired/);
+  assert.match(text('src/contexts/AuthContext.tsx'),/Acesso da equipe/);
+});
+test('page transitions slide both ways and respect reduced motion',()=>{
+  const css=text('src/ruavo-settings.css');
+  assert.match(css,/prefers-reduced-motion: no-preference/);
+  assert.match(css,/data-direction="forward"/);
+  assert.match(css,/data-direction="back"/);
 });
 test('density has three persisted choices and Explorar is unaffected',()=>{
   assert.deepEqual(['less','moderate','more'].map(parseMapIconDensity),['less','moderate','more']);

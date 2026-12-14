@@ -4,8 +4,8 @@ import { getCurrentDeviceLocation } from '../services/locationService';
 import { fuelApi } from '../services/fuelApi';
 import { PLACE_KINDS } from '../types/admin';
 
-export function PlaceSuggestionForm() {
-  const [open, setOpen] = useState(false);
+export function PlaceSuggestionForm({ initiallyOpen = false }: { initiallyOpen?: boolean } = {}) {
+  const [open, setOpen] = useState(initiallyOpen);
   const [name, setName] = useState('');
   const [kind, setKind] = useState('');
   const [address, setAddress] = useState('');

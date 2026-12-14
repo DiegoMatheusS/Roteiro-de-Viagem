@@ -58,5 +58,5 @@ test('não suporta pacotes não autorizados nem URLs remotas de prefetch',()=>{
   const settings=readFileSync(new URL('../src/components/ProfileSettingsHub.tsx',import.meta.url),'utf8');
   assert.match(profile,/<ProfileSettingsHub/);
   assert.match(settings,/<OfflineRegionsPanel\s*\/>/);
-  assert.match(settings,/category==='mapa'/);
+  assert.match(settings,/page==='offline'&&<OfflineRegionsPanel\/>/);
 });
