@@ -28,3 +28,12 @@ export function resolveMapTheme(mode: MapAppearanceMode, date = new Date(), syst
   }
   return 'light';
 }
+
+/** Applies the theme to <html> so every screen, sheet and portal follows it.
+ * index.html runs the same resolution before the bundle loads (no white flash). */
+export function applyDocumentTheme(theme: MapTheme): void {
+  if (typeof document === 'undefined') return;
+  const root = document.documentElement;
+  if (theme === 'dark') root.setAttribute('data-role-theme', 'dark');
+  else root.removeAttribute('data-role-theme');
+}

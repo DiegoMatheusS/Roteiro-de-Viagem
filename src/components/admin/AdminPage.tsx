@@ -14,6 +14,7 @@ import { PlacesManager } from './PlacesManager';
 import { ReviewManager, UsersManager } from './CommunityManager';
 import { PasswordSettings } from './PasswordSettings';
 import { EmailSettings } from './EmailSettings';
+import { TwoFactorSettings } from './TwoFactorSettings';
 import { FeedbackEmailStatus } from './FeedbackEmailStatus';
 import './admin.css';
 // Importada pelo Vite: o repositório roteiroadmin publica só a pasta assets/, sem os arquivos de public/.
@@ -140,7 +141,7 @@ export default function AdminPage({ standalone = false }: { standalone?: boolean
           {requestTab === 'roadAlerts' && <RoadAlertsQueue onChange={refresh} />}
           {['comments', 'reports'].includes(requestTab) && <ReviewManager key={requestTab} section={requestTab as 'comments' | 'reports'} onChange={refresh} />}
         </section>}
-        {tab === 'places' && <PlacesManager onChange={refresh} />}{tab === 'users' && <UsersManager onChange={refresh} />}{tab === 'audit' && <ReviewManager section="audit" onChange={refresh} />}{tab === 'settings' && <div className="space-y-6"><FeedbackEmailStatus/><PasswordSettings onPasswordChanged={message => { setNotice(message); auth.clearSession(); }} /><EmailSettings onEmailChanged={message => { setNotice(message); auth.clearSession(); }} /></div>}
+        {tab === 'places' && <PlacesManager onChange={refresh} />}{tab === 'users' && <UsersManager onChange={refresh} />}{tab === 'audit' && <ReviewManager section="audit" onChange={refresh} />}{tab === 'settings' && <div className="space-y-6"><FeedbackEmailStatus/><PasswordSettings onPasswordChanged={message => { setNotice(message); auth.clearSession(); }} /><TwoFactorSettings /><EmailSettings onEmailChanged={message => { setNotice(message); auth.clearSession(); }} /></div>}
       </main>
     </div>
   </div>;

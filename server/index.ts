@@ -4,6 +4,7 @@ import path from 'node:path';
 import { openDatabase } from './db';
 import { createApi } from './app';
 import { bootstrapInitialAdmin } from './bootstrap-admin';
+import { resetAdminTotp } from './adminTotp';
 import {startRadarUpdates} from './radars';
 import {seedCuratedDestinations} from './curatedDestinations';
 
@@ -15,6 +16,7 @@ const bootstrap = bootstrapInitialAdmin(db, {
 });
 if (bootstrap === 'created' || bootstrap === 'promoted')
   console.log('Conta administrativa inicial criada no banco. Remova as variáveis de bootstrap após a publicação.');
+resetAdminTotp(db, process.env.RDV_ADMIN_2FA_RESET_EMAIL);
 const app = createApi({ db });
 const radarUpdates=startRadarUpdates(db,{enabled:process.env.PARDAL_ENABLED==='1'||
   process.env.NODE_ENV==='production'&&process.env.PARDAL_ENABLED!=='0',
