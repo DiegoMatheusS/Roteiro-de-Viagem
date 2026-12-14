@@ -82,10 +82,11 @@ export function resolveRoadSpeedLimit(
 }
 
 export type SpeedState = 'neutral' | 'normal' | 'attention' | 'excess';
-export function classifySpeed(speedKmH: number | null, postedLimitKmH: number | null): SpeedState {
+/** toleranceKmH: driver's setting (Configurações › Aviso de velocidade), km/h allowed above the limit. */
+export function classifySpeed(speedKmH: number | null, postedLimitKmH: number | null, toleranceKmH = 0): SpeedState {
   if (speedKmH === null || postedLimitKmH === null ||
       !Number.isFinite(speedKmH) || !Number.isFinite(postedLimitKmH) ||
       speedKmH < 0 || postedLimitKmH <= 0) return 'neutral';
-  if (speedKmH > postedLimitKmH) return 'excess';
+  if (speedKmH > postedLimitKmH + Math.max(0, toleranceKmH)) return 'excess';
   return postedLimitKmH - speedKmH <= 5 ? 'attention' : 'normal';
 }

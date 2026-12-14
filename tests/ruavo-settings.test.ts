@@ -10,7 +10,7 @@ const voiceControl=text('src/components/VoiceGuidanceControl.tsx');
 const voiceHook=text('src/hooks/useVoicePreference.ts');
 
 test('settings are a grouped list whose rows open their own pages without losing profile features',()=>{
-  for(const page of ['aparencia','icones','offline','alertas','conta','privacidade','permissoes','sugerir','ajuda']){
+  for(const page of ['aparencia','icones','offline','rota','voz','velocidade','alertas','conta','privacidade','permissoes','sugerir','ajuda','sobre']){
     assert.match(settings,new RegExp("open\\('"+page+"'\\)"),page);
   }
   for(const group of ['Mapa','Direção','Conta e privacidade','Comunidade e suporte'])assert.match(settings,new RegExp('<Group title="'+group+'"'));

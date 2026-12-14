@@ -1,8 +1,8 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import {
-  AlertTriangle,ArrowLeft,CarFront,ChevronRight,CircleHelp,Download,Lightbulb,Lock,Mail,MapPin,MapPinPlus,
-  Palette,ShieldAlert,Smartphone,UserRound,Users,Volume2
+  AlertTriangle,ArrowLeft,BellRing,CarFront,ChevronRight,CircleHelp,Download,Gauge,Gift,Info,Lightbulb,Lock,Mail,MapPin,MapPinPlus,
+  Palette,Route,ShieldAlert,Smartphone,UserRound,Users,Volume2,AudioLines
 } from 'lucide-react';
 import type {TravelerProfile} from '../types';
 import {useMapAppearance} from '../hooks/useMapAppearance';
@@ -17,15 +17,38 @@ import {AdminAddPlaceSheet} from './AdminAddPlaceSheet';
 import {AndroidStatus} from './AndroidStatus';
 import {useAuth} from '../contexts/AuthContext';
 import {isNativeApp,TravelNative} from '../services/nativeApp';
+import {useDrivingPreferences} from '../hooks/useDrivingPreferences';
+import type {SpeedTolerance,VoiceRate} from '../services/drivingPreferences';
+import {portugueseVoices,speakGuidance,speechSupported} from '../services/voiceGuidanceSpeech';
+import {fuelApi} from '../services/fuelApi';
+import {RUAVO_BRAND} from '../services/ruavoBrand';
 import '../ruavo-settings.css';
 
 export const SUPPORT_EMAIL='contato@criabyte.com.br';
 
-type SettingsPage='aparencia'|'icones'|'offline'|'alertas'|'conta'|'privacidade'|'permissoes'|'sugerir'|'ajuda';
+type SettingsPage='aparencia'|'icones'|'offline'|'rota'|'voz'|'velocidade'|'alertas'|'conta'|'privacidade'|'permissoes'|'sugerir'|'ajuda'|'sobre';
 const pageTitles:Record<SettingsPage,string>={
-  aparencia:'Aparência do mapa',icones:'Ícones no mapa',offline:'Mapas offline',alertas:'Alertas na estrada',
+  aparencia:'Aparência do mapa',icones:'Ícones no mapa',offline:'Mapas offline',rota:'Preferências de rota',voz:'Voz e som',
+  velocidade:'Aviso de velocidade',alertas:'Alertas na estrada',sobre:'Sobre o RUAVO',
   conta:'Minha conta',privacidade:'Privacidade',permissoes:'Permissões do celular',sugerir:'Sugerir um local',ajuda:'Ajuda e suporte'
 };
+const toleranceOptions:{id:SpeedTolerance;label:string}[]=[{id:0,label:'No limite'},{id:5,label:'+5 km/h'},{id:10,label:'+10 km/h'}];
+const rateOptions:{id:VoiceRate;label:string}[]=[{id:'slow',label:'Devagar'},{id:'normal',label:'Normal'},{id:'fast',label:'Rápida'}];
+/** Soft RUAVO tile: tinted background with the coloured glyph (not a solid disc). */
+const tint=(hex:string,alpha:number)=>{const n=parseInt(hex.slice(1),16);return `rgba(${n>>16&255},${n>>8&255},${n&255},${alpha})`;};
+function Toggle({title,detail,checked,onChange,label}:{title:string;detail?:string;checked:boolean;onChange:(value:boolean)=>void;label?:string}){
+  return <label className="flex items-center justify-between gap-4 py-1">
+    <span className="min-w-0"><strong className="block text-sm text-slate-900">{title}</strong>
+      {detail&&<small className="block text-xs text-slate-500">{detail}</small>}</span>
+    <input type="checkbox" role="switch" className="rdv-settings-switch" aria-label={label} checked={checked} onChange={event=>onChange(event.target.checked)}/>
+  </label>;
+}
+function Segmented<T extends string|number>({label,options,value,onChange}:{label:string;options:{id:T;label:string}[];value:T;onChange:(value:T)=>void}){
+  return <div role="radiogroup" aria-label={label} className="rdv-settings-segmented">
+    {options.map(option=><button key={String(option.id)} type="button" role="radio" aria-checked={value===option.id}
+      onClick={()=>onChange(option.id)}>{option.label}</button>)}
+  </div>;
+}
 const densityOptions:{id:MapIconDensity;label:string;detail:string;dots:number}[]=[
   {id:'less',label:'Menos',detail:'Mapa mais limpo',dots:2},
   {id:'moderate',label:'Moderado',detail:'Equilíbrio de informações',dots:4},
@@ -46,7 +69,7 @@ function Row({icon:Icon,color,title,detail,onClick,ariaLabel,trailing}:{
   color:string;title:string;detail?:string;onClick?:()=>void;ariaLabel?:string;trailing?:React.ReactNode;
 }){
   const body=<>
-    <span className="rdv-settings-icon" style={{background:color}}><Icon size={19} strokeWidth={2.1} aria-hidden="true"/></span>
+    <span className="rdv-settings-icon" style={{background:tint(color,.13),color}}><Icon size={20} strokeWidth={2} aria-hidden="true"/></span>
     <span className="rdv-settings-text"><strong>{title}</strong>{detail&&<small>{detail}</small>}</span>
     {trailing??<ChevronRight size={18} className="rdv-settings-chevron" aria-hidden="true"/>}
   </>;
@@ -88,12 +111,37 @@ export function ProfileSettingsHub({profile,onUpdateProfile,accountLabel,onLogin
   const [contactError,setContactError]=useState('');
   const [appVersion,setAppVersion]=useState('');
   const rootRef=useRef<HTMLElement>(null);
+  const {preferences:driving,update:updateDriving}=useDrivingPreferences();
+  const [voices,setVoices]=useState<SpeechSynthesisVoice[]>([]);
+  const [inviteNotice,setInviteNotice]=useState('');
   // Field registration lives only in the Android app: the public website blocks /api/admin.
   // Only a real admin session sees it here; the backend still authorizes every request.
   const isAdmin=auth.user?.role==='admin'&&(isNativeApp()||import.meta.env.DEV);
   const native=isNativeApp();
 
   useEffect(()=>{if(native)void TravelNative.diagnostics().then(info=>setAppVersion(info.appVersion)).catch(()=>{});},[native]);
+  useEffect(()=>{
+    if(page!=='voz'||!speechSupported())return;
+    const load=()=>setVoices(portugueseVoices());
+    load();window.speechSynthesis.addEventListener?.('voiceschanged',load);
+    return()=>window.speechSynthesis.removeEventListener?.('voiceschanged',load);
+  },[page]);
+  const avoidSummary=[driving.avoidTolls&&'Sem pedágios',driving.avoidMotorways&&'Sem rodovias'].filter(Boolean).join(' · ')||'Rota mais rápida, sem restrições';
+  const invite=async()=>{
+    setInviteNotice('');
+    let url='';
+    try{url=(await fuelApi<{appOrigin:string}>('/public-config')).appOrigin;}catch{url=window.location.origin;}
+    const text=`Estou usando o ${RUAVO_BRAND.name} para viajar: rotas, alertas na estrada e comboio com os amigos. ${url}`;
+    try{
+      if(navigator.share){await navigator.share({title:RUAVO_BRAND.name,text,url});return;}
+      if(native)await TravelNative.copyText({text});else await navigator.clipboard.writeText(text);
+      setInviteNotice('Convite copiado. Cole em uma conversa para enviar.');
+    }catch(error){if((error as Error)?.name!=='AbortError')setInviteNotice('Não foi possível compartilhar agora.');}
+  };
+  const openNotifications=()=>{
+    if(native)void TravelNative.openDeviceSettings({section:'notifications'}).catch(()=>open('permissoes'));
+    else open('permissoes');
+  };
   const open=(next:SettingsPage)=>{setDirection('forward');setPage(next);rootRef.current?.parentElement?.scrollTo({top:0});};
   const back=()=>{setDirection('back');setPage(null);rootRef.current?.parentElement?.scrollTo({top:0});};
   const contactSupport=async()=>{
@@ -123,12 +171,15 @@ export function ProfileSettingsHub({profile,onUpdateProfile,accountLabel,onLogin
 
     <Group title="Direção">
       <label className="rdv-settings-row">
-        <span className="rdv-settings-icon" style={{background:'#2563eb'}}><Volume2 size={19} strokeWidth={2.1} aria-hidden="true"/></span>
+        <span className="rdv-settings-icon" style={{background:tint('#175CD3',.13),color:'#175CD3'}}><Volume2 size={20} strokeWidth={2} aria-hidden="true"/></span>
         <span className="rdv-settings-text"><strong>Orientações por voz</strong><small>{voiceEnabled?'Ligadas nas conversões':'Desligadas'}</small></span>
         <input type="checkbox" role="switch" className="rdv-settings-switch" aria-label="Ativar orientações por voz"
           checked={voiceEnabled} onChange={event=>setVoiceEnabled(event.target.checked)}/>
       </label>
-      <Row icon={AlertTriangle} color="#f97316" title="Alertas na estrada" detail="Acidentes, obras e radares" onClick={()=>open('alertas')}/>
+      <Row icon={AudioLines} color="#0E7490" title="Voz e som" detail={`Fala ${rateOptions.find(o=>o.id===driving.voiceRate)?.label.toLowerCase()}${driving.voiceURI?' · voz escolhida':''}`} onClick={()=>open('voz')}/>
+      <Row icon={Route} color="#14B8A6" title="Preferências de rota" detail={avoidSummary} onClick={()=>open('rota')}/>
+      <Row icon={Gauge} color="#DC2626" title="Aviso de velocidade" detail={`${driving.speedAlertSound?'Som ligado':'Só no velocímetro'} · ${toleranceOptions.find(o=>o.id===driving.speedToleranceKmh)?.label}`} onClick={()=>open('velocidade')}/>
+      <Row icon={AlertTriangle} color="#F59E0B" title="Alertas na estrada" detail="Acidentes, obras e radares" onClick={()=>open('alertas')}/>
       {onOpenGarage&&<Row icon={CarFront} color="#0891b2" title="Meu veículo" detail="Consumo e tanque para calcular custos" onClick={onOpenGarage}/>}
       {onOpenSafety&&<Row icon={ShieldAlert} color="#e11d48" title="Segurança e SOS" detail="Contatos de emergência e endereço de casa" onClick={onOpenSafety}/>}
       {onOpenConvoy&&<Row icon={Users} color="#9333ea" title="Entrar em um comboio" ariaLabel="Entrar em um comboio por código" detail="Use o código de quem criou a viagem" onClick={onOpenConvoy}/>}
@@ -137,12 +188,16 @@ export function ProfileSettingsHub({profile,onUpdateProfile,accountLabel,onLogin
     <Group title="Conta e privacidade">
       <Row icon={UserRound} color="#16a34a" title="Minha conta" detail={accountLabel?`Conectado: ${accountLabel}`:'Não conectado'} onClick={()=>open('conta')}/>
       <Row icon={Lock} color="#475569" title="Privacidade" detail="Nível público e endereços recentes" onClick={()=>open('privacidade')}/>
-      <Row icon={Smartphone} color="#d97706" title="Permissões do celular" detail="Localização, GPS e notificações" onClick={()=>open('permissoes')}/>
+      <Row icon={BellRing} color="#7C3AED" title="Notificações" detail="Avisos de viagem e do comboio" onClick={openNotifications}/>
+      <Row icon={Smartphone} color="#B45309" title="Permissões do celular" detail="Localização, GPS e notificações" onClick={()=>open('permissoes')}/>
     </Group>
 
     <Group title="Comunidade e suporte">
       <Row icon={Lightbulb} color="#db2777" title="Sugerir um local" detail="Indique um estabelecimento que falta no mapa" onClick={()=>open('sugerir')}/>
       <Row icon={CircleHelp} color="#059669" title="Ajuda e suporte" detail="Dúvidas frequentes e fale conosco" onClick={()=>open('ajuda')}/>
+      <Row icon={Gift} color="#E11D48" title="Convidar um amigo" detail="Compartilhe o RUAVO" onClick={()=>void invite()}/>
+      <Row icon={Info} color="#475467" title="Sobre o RUAVO" detail={appVersion?`Versão ${appVersion}`:RUAVO_BRAND.tagline} onClick={()=>open('sobre')}/>
+      {inviteNotice&&<p role="status" className="px-4 pb-3 text-xs font-semibold text-emerald-800">{inviteNotice}</p>}
     </Group>
 
     {isAdmin&&<Group title="Administrador" label="Administrador">
@@ -183,6 +238,63 @@ export function ProfileSettingsHub({profile,onUpdateProfile,accountLabel,onLogin
       <p className="text-xs text-slate-500" role="status">Selecionado: {densityOptions.find(item=>item.id===iconDensity)?.label}. Salvo neste aparelho.</p>
     </section>}
     {page==='offline'&&<OfflineRegionsPanel/>}
+    {page==='rota'&&<section role="region" aria-label="Preferências de rota" className="space-y-3">
+      <div className="rdv-settings-panel space-y-3">
+        <Toggle title="Evitar pedágios" detail="Prefere caminhos sem praça de pedágio." label="Evitar pedágios"
+          checked={driving.avoidTolls} onChange={value=>updateDriving({avoidTolls:value})}/>
+        <Toggle title="Evitar rodovias" detail="Prefere avenidas e estradas menores às vias expressas." label="Evitar rodovias"
+          checked={driving.avoidMotorways} onChange={value=>updateDriving({avoidMotorways:value})}/>
+      </div>
+      <p className="px-1 text-xs text-slate-500">Vale para as próximas rotas e para o recálculo durante a navegação. Se não houver outro caminho, o RUAVO mostra a rota normal e avisa na prévia.</p>
+    </section>}
+    {page==='voz'&&<section role="region" aria-label="Voz e som" className="space-y-3">
+      <div className="rdv-settings-panel space-y-4">
+        <Toggle title="Orientações por voz" detail="Instruções faladas nas conversões." label="Orientações por voz ligadas"
+          checked={voiceEnabled} onChange={setVoiceEnabled}/>
+        <div className="space-y-2">
+          <label htmlFor="ruavo-voice" className="block text-xs font-semibold text-slate-700">Voz</label>
+          <select id="ruavo-voice" value={driving.voiceURI} onChange={event=>updateDriving({voiceURI:event.target.value})}
+            className="w-full min-h-12 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-800">
+            <option value="">Padrão do celular</option>
+            {voices.map(voice=><option key={voice.voiceURI} value={voice.voiceURI}>{voice.name} ({voice.lang})</option>)}
+          </select>
+          {speechSupported()&&!voices.length&&<p className="text-[11px] text-slate-500">Este aparelho só oferece a voz padrão. Outras vozes em português podem ser instaladas nas configurações de texto para fala do celular.</p>}
+        </div>
+        <div className="space-y-2">
+          <span className="block text-xs font-semibold text-slate-700">Velocidade da fala</span>
+          <Segmented label="Velocidade da fala" options={rateOptions} value={driving.voiceRate} onChange={value=>updateDriving({voiceRate:value})}/>
+        </div>
+        <button type="button" disabled={!speechSupported()}
+          onClick={()=>speakGuidance('Em 300 metros, vire à direita na Avenida Paulista.',{...driving})}
+          className="w-full min-h-12 rounded-xl border border-slate-200 bg-white px-3 text-sm font-bold text-slate-800 flex items-center justify-center gap-2 disabled:opacity-50">
+          <Volume2 size={18} aria-hidden="true"/>Ouvir exemplo
+        </button>
+        {!speechSupported()&&<p className="text-xs text-slate-500">A fala não está disponível neste aparelho.</p>}
+      </div>
+    </section>}
+    {page==='velocidade'&&<section role="region" aria-label="Aviso de velocidade" className="space-y-3">
+      <div className="rdv-settings-panel space-y-4">
+        <Toggle title="Alerta sonoro" detail="Dois bipes curtos ao passar do limite, repetidos a cada 20 s enquanto continuar acima." label="Alerta sonoro de velocidade"
+          checked={driving.speedAlertSound} onChange={value=>updateDriving({speedAlertSound:value})}/>
+        <div className="space-y-2">
+          <span className="block text-xs font-semibold text-slate-700">Avisar a partir de</span>
+          <Segmented label="Tolerância de velocidade" options={toleranceOptions} value={driving.speedToleranceKmh} onChange={value=>updateDriving({speedToleranceKmh:value})}/>
+        </div>
+      </div>
+      <p className="px-1 text-xs text-slate-500">O velocímetro fica vermelho quando a velocidade passa do limite da via mais a tolerância escolhida. O limite vem do OpenStreetMap: confira sempre a sinalização.</p>
+    </section>}
+    {page==='sobre'&&<section role="region" aria-label="Sobre o RUAVO" className="space-y-3">
+      <div className="rdv-settings-panel flex flex-col items-center gap-2 text-center py-6">
+        <img src={RUAVO_BRAND.logo} alt="" className="w-16 h-16 object-contain"/>
+        <strong className="text-lg text-slate-900">{RUAVO_BRAND.name}</strong>
+        <p className="text-sm text-slate-600">{RUAVO_BRAND.tagline}</p>
+        <p className="text-xs text-slate-500">{appVersion?`Versão ${appVersion}`:'Versão web'}</p>
+      </div>
+      <div className="rdv-settings-panel space-y-2 text-xs text-slate-600">
+        <p>Mapas e ruas: © colaboradores do OpenStreetMap. Rotas calculadas com OSRM.</p>
+        <p>Contato: {SUPPORT_EMAIL}</p>
+      </div>
+    </section>}
     {page==='alertas'&&<section role="region" aria-label="Preferências de alertas" className="rdv-settings-panel space-y-3">
       <p className="text-xs text-slate-600">Ocorrências aprovadas aparecem no mapa inicial e durante a navegação, sem filtro de raio. Os alertas na área visualizada são priorizados pela gravidade.</p>
       <div className="space-y-2 text-xs">

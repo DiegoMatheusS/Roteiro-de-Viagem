@@ -1,3 +1,4 @@
+import { routeAvoidRequest } from './drivingPreferences';
 import { ROAD_CLOSED_CODE } from './roadClosures';
 import { FuelApiError, fuelApi } from './fuelApi';
 import { createRoadDraft } from './touristCircuit';
@@ -18,6 +19,8 @@ export interface VerifiedRouteChoice {
   trafficStatus: 'unavailable' | 'live';
   trafficDelayMinutes?: number;
   tollStatus: 'unchecked';
+  /** Driver asked to avoid tolls/motorways: applied, or the router could not honour it (normal route shown). */
+  avoidStatus?: 'applied' | 'ignored';
   /** Explicit source; only a genuine server response is marked OSRM. */
   source?:'OSRM'|'offline-graph';
 }
@@ -77,13 +80,14 @@ export async function fetchRouteChoices(originCoords: [number, number], destinat
   if(typeof navigator!=='undefined' && navigator.onLine===false)
     return fetchOfflineRouteChoice(originCoords,destinationCoords,signal);
   try{
-    const data = await fuelApi<{ options: VerifiedRouteChoice[]; trafficDataAvailable: boolean }>('/routes/alternatives', {
-      method: 'POST', signal, body: JSON.stringify({ originCoords, destinationCoords })
+    const data = await fuelApi<{ options: VerifiedRouteChoice[]; trafficDataAvailable: boolean; avoidApplied?: boolean }>('/routes/alternatives', {
+      method: 'POST', signal, body: JSON.stringify({ originCoords, destinationCoords, avoid: routeAvoidRequest() })
     });
     return prioritizeRoleRoutes(data.options.filter(option => option.routePath?.length > 1 &&
       Number.isFinite(option.distanceKm) && option.distanceKm > 0 &&
       Number.isFinite(option.durationMinutes) && option.durationMinutes > 0)
-      .map(option=>({...option,source:'OSRM' as const})),preference);
+      .map(option=>({...option,source:'OSRM' as const,
+        ...(typeof data.avoidApplied==='boolean'?{avoidStatus:data.avoidApplied?'applied' as const:'ignored' as const}:{})})),preference);
   }catch(error){
     if(signal?.aborted)throw error;
     if (error instanceof FuelApiError && error.code === ROAD_CLOSED_CODE) throw error;
@@ -124,9 +128,12 @@ export function choiceToTrip(choice: VerifiedRouteChoice, vehicle: Vehicle,
       recommendedMinutes:0 }] : [],
     estimatedFuelLiters: Number(liters.toFixed(2)),
     tollsStatus: 'unknown',
-    routeWarnings:choice.source==='offline-graph'
-      ? ['Trajeto offline calculado em ruas armazenadas no aparelho. Sem instruções de curva. Respeite a sinalização.']
-      : []
+    routeWarnings:[
+      ...(choice.source==='offline-graph'
+        ? ['Trajeto offline calculado em ruas armazenadas no aparelho. Sem instruções de curva. Respeite a sinalização.'] : []),
+      ...(choice.avoidStatus==='ignored'
+        ? ['Não há caminho que evite pedágios ou rodovias, como você escolheu nas Configurações. Mostrando a rota normal.'] : [])
+    ]
   };
 }
 

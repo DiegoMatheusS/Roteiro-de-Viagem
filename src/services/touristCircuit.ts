@@ -1,3 +1,4 @@
+import { routeAvoidRequest } from './drivingPreferences';
 import { fuelApi } from './fuelApi';
 import type { RouteStop, TripPlan, Vehicle, NavigationManeuver } from '../types';
 import type { PlanningLimits } from '../types/itinerary';
@@ -93,7 +94,7 @@ export async function recalculateDragRoute(trip:TripPlan,point:[number,number],v
   const waypoints:[number,number][]=[trip.originCoords,point,...stops];
   if(waypoints.length>8)throw new Error('Muitos pontos no trajeto. Remova uma parada antes de ajustar a rota.');
   const next=await fuelApi<AdjustedRoadResult>('/routes/adjust',{
-    method:'POST',body:JSON.stringify({waypoints})
+    method:'POST',body:JSON.stringify({waypoints,avoid:routeAvoidRequest()})
   });
   if(next.routingSource!=='OSRM' || !Array.isArray(next.routePath) || next.routePath.length<2 ||
     !Number.isFinite(next.distanceKm)||!Number.isFinite(next.drivingMinutes))

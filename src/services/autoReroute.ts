@@ -1,3 +1,4 @@
+import { routeAvoidRequest } from './drivingPreferences';
 import { ROAD_CLOSED_CODE } from './roadClosures';
 import type { DeviceLocation } from './locationService';
 import type { NavigationManeuver, TripPlan } from '../types';
@@ -439,7 +440,7 @@ export async function requestAutomaticReroute(trip:TripPlan,origin:Coordinates,
         manualStops:remaining.map(stop=>({
           id:stop.id,locationId:stop.location.id,stayMinutes:stop.stayMinutes
         })),
-        acceptedSuggestions:[],limits:{mode:'destination'}
+        acceptedSuggestions:[],limits:{mode:'destination'},avoid:routeAvoidRequest()
       })
     });
     return {...verifiedReroute(response,origin,trip.destinationCoords,trackedAtKm,
@@ -480,13 +481,13 @@ export async function requestWaypointReroute(trip:TripPlan,origin:Coordinates,
       const response=await fuelApi<VerifiedItineraryResponse>('/routes/itinerary',{
         method:'POST',signal,body:JSON.stringify({
           originCoords:origin,destinationCoords:trip.destinationCoords,roundTrip:false,
-          manualStops:[],acceptedSuggestions:[],limits:{mode:'destination'}
+          manualStops:[],acceptedSuggestions:[],limits:{mode:'destination'},avoid:routeAvoidRequest()
         })
       });
       return keep(verifiedReroute(response,origin,trip.destinationCoords,trackedAtKm,new Date(),points));
     }
     const response=await fuelApi<AdjustedRouteResponse>('/routes/adjust',{
-      method:'POST',signal,body:JSON.stringify({waypoints:points})
+      method:'POST',signal,body:JSON.stringify({waypoints:points,avoid:routeAvoidRequest()})
     });
     if(response?.routingSource!=='OSRM')throw new Error('O roteador não confirmou um novo percurso rodoviário válido.');
     const next=verifiedReroute(response,origin,trip.destinationCoords,trackedAtKm,new Date());

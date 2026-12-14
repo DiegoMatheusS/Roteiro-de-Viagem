@@ -46,9 +46,9 @@
 .rdv-settings-row + .rdv-settings-row::before {
   content:'';position:absolute;top:0;left:66px;right:0;border-top:1px solid #f2f4f7;
 }
+/* RUAVO tiles: rounded squares, soft tint, coloured line icon. */
 .rdv-settings-icon {
-  flex:0 0 38px;width:38px;height:38px;border-radius:50%;display:grid;place-items:center;color:#fff;
-  box-shadow:inset 0 -2px 0 rgba(0,0,0,.08);
+  flex:0 0 40px;width:40px;height:40px;border-radius:13px;display:grid;place-items:center;
 }
 .rdv-settings-text {display:flex;flex:1;min-width:0;flex-direction:column;gap:2px;}
 .rdv-settings-text strong {font-size:15.5px;font-weight:600;line-height:1.25;}
@@ -70,6 +70,9 @@
 .rdv-settings-switch:checked::after {transform:translateX(18px);}
 .rdv-settings-switch:focus-visible {outline:2px solid #175cd3;outline-offset:2px;}
 
+.rdv-settings-segmented {display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:4px;padding:4px;border-radius:14px;background:#f2f4f7;}
+.rdv-settings-segmented button {min-height:40px;border-radius:10px;font-size:13px;font-weight:600;color:#475467;transition:background-color 160ms,color 160ms,box-shadow 160ms;}
+.rdv-settings-segmented button[aria-checked="true"] {background:#fff;color:#175cd3;box-shadow:0 1px 3px rgba(16,24,40,.12);}
 .rdv-settings-panel {background:#fff;border-radius:18px;border:1px solid #eaecf0;padding:16px;}
 .rdv-settings-faq {border-top:1px solid #f2f4f7;}
 .rdv-settings-faq:first-child {border-top:0;}
@@ -111,4 +114,7 @@ html[data-role-theme="dark"] .rdv-settings-faq {border-color:#1f242f;}
 html[data-role-theme="dark"] .rdv-settings-text small,
 html[data-role-theme="dark"] .rdv-settings-faq p {color:#94969c;}
 html[data-role-theme="dark"] .rdv-settings-switch {background:#333741;}
+html[data-role-theme="dark"] .rdv-settings-segmented {background:#0c111d;}
+html[data-role-theme="dark"] .rdv-settings-segmented button {color:#cecfd2;}
+html[data-role-theme="dark"] .rdv-settings-segmented button[aria-checked="true"] {background:#1f242f;color:#84caff;}
 html[data-role-theme="dark"] .rdv-settings-switch:checked {background:#2e90fa;}

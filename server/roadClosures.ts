@@ -1,6 +1,6 @@
 import type { Express } from 'express';
 import { ApiError, asyncRoute, clientIp } from './http';
-import { roadRoute, type Coordinates, type MapFetch } from './maps';
+import { roadRoute, type Coordinates, type MapFetch, type RouteAvoid } from './maps';
 import type { CachedRoad } from './routeCache';
 import type { TrafficOptions } from './trafficCore';
 import type { RoadAlertViewport } from '../src/hooks/useViewportRoadAlerts';
@@ -203,13 +203,14 @@ export function closedRoadError() {
 }
 
 export async function avoidClosedRoads(
-  road: CachedRoad, points: Coordinates[], fetcher: MapFetch, service: RoadClosureService
+  road: CachedRoad, points: Coordinates[], fetcher: MapFetch, service: RoadClosureService, avoid?: RouteAvoid
 ): Promise<CachedRoad> {
   if (!road.geometry) return road;
   const closures = await service.alongRoutes([road.geometry]);
   if (!findBlockingRoadClosure(road.geometry, closures)) return road;
   try {
     return await roadRoute(points, fetcher, true, {
+      avoid: road.avoidIgnored ? undefined : avoid,
       acceptAlternative: async geometry => !findBlockingRoadClosure(geometry, closures) &&
         !findBlockingRoadClosure(geometry, await service.alongRoutes([geometry]))
     });

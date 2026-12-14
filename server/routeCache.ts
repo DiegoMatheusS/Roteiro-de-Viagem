@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { FuelDatabase } from './db';
-import { roadRoute, type Coordinates, type MapFetch } from './maps';
+import { osrmExclude, roadRoute, type Coordinates, type MapFetch, type RouteAvoid } from './maps';
 
 // Routes may include a person's home or precise GPS origin.
 // Cache only in the owner's account; never expose to the public geocoding index.
@@ -25,12 +25,12 @@ function isRoad(value: unknown, geometryRequired: boolean): value is Road {
 
 export async function privateRoadRoute(
   db: FuelDatabase, ownerId: string | undefined,
-  points: Coordinates[], fetcher: MapFetch = fetch, withGeometry = true
+  points: Coordinates[], fetcher: MapFetch = fetch, withGeometry = true, avoid?: RouteAvoid
 ): Promise<CachedRoad> {
-  if (!ownerId) return roadRoute(points, fetcher, withGeometry);
+  if (!ownerId) return roadRoute(points, fetcher, withGeometry, { avoid });
   const origin = process.env.ROUTING_URL || 'https://router.project-osrm.org';
   const key = createHash('sha256').update(JSON.stringify({
-    origin, withGeometry, instructionsVersion: 2, points: points.map(pair => pair.map(value => Number(value.toFixed(6))))
+    origin, withGeometry, instructionsVersion: 2, ...(osrmExclude(avoid) ? { exclude: osrmExclude(avoid) } : {}), points: points.map(pair => pair.map(value => Number(value.toFixed(6))))
   })).digest('hex');
   const row = db.prepare('SELECT result_json,created_at FROM user_route_cache WHERE user_id=? AND cache_key=?')
     .get(ownerId, key) as { result_json: string; created_at: string } | undefined;
@@ -44,10 +44,11 @@ export async function privateRoadRoute(
   }
   if (previous && ageMs <= FRESH_MS) return { ...previous, stored: true };
   try {
-    const result = await roadRoute(points, fetcher, withGeometry);
+    const result = await roadRoute(points, fetcher, withGeometry, { avoid });
     const serialized = JSON.stringify(result);
     // Limit per-account disk use; a large route still works but is not saved again.
-    if (Buffer.byteLength(serialized) <= 350_000) {
+    // A route that could not honour the driver's avoid preference is not kept under that preference.
+    if (!result.avoidIgnored && Buffer.byteLength(serialized) <= 350_000) {
       // Cache storage is best-effort: a full volume must never prevent navigation.
       try {
         const date = new Date().toISOString();

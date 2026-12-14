@@ -1,7 +1,9 @@
-import { useEffect, useState, type CSSProperties } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import type { DeviceLocation } from '../services/locationService';
 import { useRoadSpeedLimit } from '../hooks/useRoadSpeedLimit';
 import { classifySpeed, type SpeedState } from '../services/roadSpeedLimit';
+import { useDrivingPreferences } from '../hooks/useDrivingPreferences';
+import { playSpeedAlert, shouldSoundSpeedAlert } from '../services/speedAlertSound';
 
 type Props = {
   position: DeviceLocation | null;
@@ -22,7 +24,15 @@ export function Speedometer({ position, className = '', style }: Props) {
     Date.now() - position.timestamp <= 15000
     ? position.speedMetersPerSecond * 3.6 : null;
   const limit = useRoadSpeedLimit(position);
-  const calculatedState = classifySpeed(speed, limit);
+  const { preferences } = useDrivingPreferences();
+  const calculatedState = classifySpeed(speed, limit, preferences.speedToleranceKmh);
+  const lastAlertAt = useRef<number | null>(null);
+  useEffect(() => {
+    if (calculatedState !== 'excess') { lastAlertAt.current = null; return; }
+    if (!preferences.speedAlertSound) return;
+    const now = Date.now();
+    if (shouldSoundSpeedAlert(true, lastAlertAt.current, now)) { lastAlertAt.current = now; playSpeedAlert(); }
+  }, [calculatedState, preferences.speedAlertSound, position?.timestamp]);
   const [settledState, setSettledState] = useState<SpeedState>('neutral');
 
   useEffect(() => {

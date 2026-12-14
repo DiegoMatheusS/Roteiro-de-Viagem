@@ -1,3 +1,4 @@
+import { routeAvoidRequest } from './drivingPreferences';
 import { fuelApi } from './fuelApi';
 import type { TripPlan, RouteStop, Vehicle } from '../types';
 import type { ItineraryResult, MandatoryStop, SuggestedStop, PlanningLimits } from '../types/itinerary';
@@ -6,7 +7,7 @@ export async function calculateItinerary(trip: TripPlan, manualStops: MandatoryS
   if (manualStops.some(stop => !stop.location.id || !stop.location.coords)) throw new Error('Pesquise e selecione um local real para cada parada.');
   return fuelApi<ItineraryResult>('/routes/itinerary', { method: 'POST', signal, body: JSON.stringify({ originCoords: trip.originCoords, destinationCoords: trip.destinationCoords,
     roundTrip: trip.isCircular, manualStops: manualStops.map(stop => ({ id: stop.id, locationId: stop.location.id, stayMinutes: stop.stayMinutes })),
-    acceptedSuggestions: acceptedSuggestions.map(stop => ({ id: stop.id, locationId: stop.location.id, stayMinutes: stop.stayMinutes, afterIndex: stop.afterIndex })), limits: trip.planningLimits || { mode: 'destination' } }) });
+    acceptedSuggestions: acceptedSuggestions.map(stop => ({ id: stop.id, locationId: stop.location.id, stayMinutes: stop.stayMinutes, afterIndex: stop.afterIndex })), limits: trip.planningLimits || { mode: 'destination' }, avoid: routeAvoidRequest() }) });
 }
 const category = (value?: string): RouteStop['category'] => ({ fuel: 'posto', restaurant: 'restaurante', cafe: 'restaurante', hotel: 'hotel', inn: 'hotel', viewpoint: 'mirante', park: 'parque', museum: 'museu', city: 'cidade', town: 'cidade', mirante: 'mirante', restaurante: 'restaurante', museu: 'museu', parque: 'parque', monumento: 'monumento', cidade_historica: 'cidade_historica' } as Record<string, RouteStop['category']>)[value || ''] || 'endereco';
 export function applyItinerary(trip: TripPlan, result: ItineraryResult): TripPlan {
