@@ -19,7 +19,8 @@ import {useAuth} from '../contexts/AuthContext';
 import {isNativeApp,TravelNative} from '../services/nativeApp';
 import {useDrivingPreferences} from '../hooks/useDrivingPreferences';
 import type {SpeedTolerance,VoiceRate} from '../services/drivingPreferences';
-import {portugueseVoices,speakGuidance,speechSupported} from '../services/voiceGuidanceSpeech';
+import {portugueseVoices,speakGuidance,speechSupported,voiceOutputSupported} from '../services/voiceGuidanceSpeech';
+import {DEVICE_DEFAULT_VOICE,isRuavoVoice,RUAVO_VOICES} from '../services/ruavoVoiceClips';
 import {fuelApi} from '../services/fuelApi';
 import {RUAVO_BRAND} from '../services/ruavoBrand';
 import {appVersionLabel} from '../services/appVersionLabel';
@@ -177,7 +178,7 @@ export function ProfileSettingsHub({profile,onUpdateProfile,accountLabel,onLogin
         <input type="checkbox" role="switch" className="rdv-settings-switch" aria-label="Ativar orientações por voz"
           checked={voiceEnabled} onChange={event=>setVoiceEnabled(event.target.checked)}/>
       </label>
-      <Row icon={AudioLines} color="#0E7490" title="Voz e som" detail={`Fala ${rateOptions.find(o=>o.id===driving.voiceRate)?.label.toLowerCase()}${driving.voiceURI?' · voz escolhida':''}`} onClick={()=>open('voz')}/>
+      <Row icon={AudioLines} color="#0E7490" title="Voz e som" detail={`${RUAVO_VOICES.find(voice=>voice.id===driving.voiceURI)?.label??'Voz do celular'} · fala ${rateOptions.find(o=>o.id===driving.voiceRate)?.label.toLowerCase()}`} onClick={()=>open('voz')}/>
       <Row icon={Route} color="#14B8A6" title="Preferências de rota" detail={avoidSummary} onClick={()=>open('rota')}/>
       <Row icon={Gauge} color="#DC2626" title="Aviso de velocidade" detail={`${driving.speedAlertSound?'Som ligado':'Só no velocímetro'} · ${toleranceOptions.find(o=>o.id===driving.speedToleranceKmh)?.label}`} onClick={()=>open('velocidade')}/>
       <Row icon={AlertTriangle} color="#F59E0B" title="Alertas na estrada" detail="Acidentes, obras e radares" onClick={()=>open('alertas')}/>
@@ -256,21 +257,29 @@ export function ProfileSettingsHub({profile,onUpdateProfile,accountLabel,onLogin
           <label htmlFor="ruavo-voice" className="block text-xs font-semibold text-slate-700">Voz</label>
           <select id="ruavo-voice" value={driving.voiceURI} onChange={event=>updateDriving({voiceURI:event.target.value})}
             className="w-full min-h-12 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-800">
-            <option value="">Padrão do celular</option>
-            {voices.map(voice=><option key={voice.voiceURI} value={voice.voiceURI}>{voice.name} ({voice.lang})</option>)}
+            <optgroup label="Vozes RUAVO">
+              {RUAVO_VOICES.map(voice=><option key={voice.id} value={voice.id}>{voice.label}</option>)}
+            </optgroup>
+            <optgroup label="Vozes do celular">
+              <option value={DEVICE_DEFAULT_VOICE}>Padrão do celular</option>
+              {voices.map(voice=><option key={voice.voiceURI} value={voice.voiceURI}>{voice.name} ({voice.lang})</option>)}
+            </optgroup>
           </select>
-          {speechSupported()&&!voices.length&&<p className="text-[11px] text-slate-500">Este aparelho só oferece a voz padrão. Outras vozes em português podem ser instaladas nas configurações de texto para fala do celular.</p>}
+          {isRuavoVoice(driving.voiceURI)&&<p className="text-[11px] text-slate-500">Voz gravada do RUAVO. No app Android funciona sem internet.</p>}
+          {!isRuavoVoice(driving.voiceURI)&&speechSupported()&&!voices.length&&<p className="text-[11px] text-slate-500">Este aparelho só oferece a voz padrão. Outras vozes em português podem ser instaladas nas configurações de texto para fala do celular.</p>}
         </div>
+        {isRuavoVoice(driving.voiceURI)&&<Toggle title="Falar nome da rua" detail="Depois da instrução, a voz do celular diz o nome da rua." label="Falar nome da rua"
+          checked={driving.speakStreetNames} onChange={value=>updateDriving({speakStreetNames:value})}/>}
         <div className="space-y-2">
           <span className="block text-xs font-semibold text-slate-700">Velocidade da fala</span>
           <Segmented label="Velocidade da fala" options={rateOptions} value={driving.voiceRate} onChange={value=>updateDriving({voiceRate:value})}/>
         </div>
-        <button type="button" disabled={!speechSupported()}
-          onClick={()=>speakGuidance('Em 300 metros, vire à direita na Avenida Paulista.',{...driving})}
+        <button type="button" disabled={!voiceOutputSupported()}
+          onClick={()=>speakGuidance({text:'Em 300 metros, vire à direita na Avenida Paulista.',clips:['exemplo']},{...driving})}
           className="w-full min-h-12 rounded-xl border border-slate-200 bg-white px-3 text-sm font-bold text-slate-800 flex items-center justify-center gap-2 disabled:opacity-50">
           <Volume2 size={18} aria-hidden="true"/>Ouvir exemplo
         </button>
-        {!speechSupported()&&<p className="text-xs text-slate-500">A fala não está disponível neste aparelho.</p>}
+        {!voiceOutputSupported()&&<p className="text-xs text-slate-500">A fala não está disponível neste aparelho.</p>}
       </div>
     </section>}
     {page==='velocidade'&&<section role="region" aria-label="Aviso de velocidade" className="space-y-3">

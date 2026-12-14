@@ -1,3 +1,5 @@
+import {DEFAULT_RUAVO_VOICE} from './ruavoVoiceClips';
+
 /** Driver preferences from Configurações › Direção, saved on this device. */
 export const DRIVING_PREFERENCES_KEY='role:driving-preferences:v1';
 export const DRIVING_PREFERENCES_EVENT='role:driving-preferences-change';
@@ -13,12 +15,15 @@ export interface DrivingPreferences{
   speedAlertSound:boolean;
   /** km/h above the posted limit before the speedometer turns red and alerts. */
   speedToleranceKmh:SpeedTolerance;
-  /** speechSynthesis voiceURI; empty = the phone's default Portuguese voice. */
+  /** 'ruavo:<voz>' = RUAVO's own recorded voice (default); 'device' = the phone's
+   * default Portuguese voice; anything else is a speechSynthesis voiceURI. */
   voiceURI:string;
+  /** With a RUAVO voice, say the street name afterwards with the phone voice. */
+  speakStreetNames:boolean;
   voiceRate:VoiceRate;
 }
 export const DEFAULT_DRIVING_PREFERENCES:DrivingPreferences=Object.freeze({
-  avoidTolls:false,avoidMotorways:false,speedAlertSound:true,speedToleranceKmh:0,voiceURI:'',voiceRate:'normal'
+  avoidTolls:false,avoidMotorways:false,speedAlertSound:true,speedToleranceKmh:0,voiceURI:DEFAULT_RUAVO_VOICE,speakStreetNames:false,voiceRate:'normal'
 }) as DrivingPreferences;
 export const VOICE_RATES:Record<VoiceRate,number>={slow:.85,normal:1,fast:1.2};
 
@@ -31,7 +36,8 @@ export function parseDrivingPreferences(raw:unknown):DrivingPreferences{
     avoidMotorways:value.avoidMotorways===true,
     speedAlertSound:value.speedAlertSound!==false,
     speedToleranceKmh:tolerance===5||tolerance===10?tolerance:0,
-    voiceURI:typeof value.voiceURI==='string'?value.voiceURI.slice(0,300):'',
+    voiceURI:typeof value.voiceURI==='string'&&value.voiceURI?value.voiceURI.slice(0,300):DEFAULT_RUAVO_VOICE,
+    speakStreetNames:value.speakStreetNames===true,
     voiceRate:rate==='slow'||rate==='fast'?rate:'normal'
   };
 }
