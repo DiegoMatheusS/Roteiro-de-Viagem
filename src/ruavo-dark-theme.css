@@ -1,0 +1,128 @@
+/* RUAVO — modo escuro do app inteiro.
+ * O tema vem de Perfil > Configurações > Aparência (claro, escuro, sistema ou automático)
+ * e é aplicado em <html data-role-theme="dark"> (index.html já aplica antes do app abrir).
+ * As folhas role-*.css recebem a versão escura automática (src/services/darkThemeCss.ts);
+ * aqui ficam as classes do Tailwind e os ajustes finos. O mapa não muda aqui. */
+
+:root[data-role-theme="dark"] {
+  color-scheme: dark;
+  background:#121c2c;
+  --role-ink:#eef2f7;
+  --role-muted:#9fb0c2;
+  --color-slate-50:#121c2c;
+  --color-slate-100:#263347;
+  --color-slate-200:#334155;
+  --color-slate-300:#475569;
+  --color-gray-50:#121c2c;
+  --color-gray-100:#263347;
+  --color-gray-200:#334155;
+  --color-gray-300:#475569;
+  --color-blue-50:#16284a;
+  --color-blue-100:#1d3563;
+  --color-blue-200:#294a85;
+  --color-sky-50:#112a3d;
+  --color-sky-100:#163a55;
+  --color-emerald-50:#0f2c25;
+  --color-emerald-100:#133d33;
+  --color-emerald-200:#1b5545;
+  --color-green-50:#10291a;
+  --color-green-100:#163a25;
+  --color-teal-50:#0f2a2a;
+  --color-teal-100:#143c3a;
+  --color-rose-50:#36161f;
+  --color-rose-100:#471c29;
+  --color-rose-200:#682638;
+  --color-rose-300:#8a3149;
+  --color-red-50:#381717;
+  --color-red-100:#4a1d1d;
+  --color-red-200:#6c2828;
+  --color-amber-50:#30240c;
+  --color-amber-100:#43320f;
+  --color-amber-200:#5e4716;
+  --color-yellow-50:#2f2a0c;
+  --color-yellow-100:#423a10;
+  --color-yellow-300:#7a6a1a;
+  --color-orange-50:#33200f;
+  --color-orange-100:#462b13;
+  --color-violet-50:#251b43;
+  --color-violet-100:#302357;
+  --color-violet-200:#42307a;
+  --color-violet-300:#5b44a3;
+  --color-cyan-50:#0e2a31;
+  --color-cyan-100:#133a44;
+}
+:root[data-role-theme="dark"] body {background:#121c2c;color:#f1f5f9;}
+
+/* Superfícies brancas viram cartões escuros. */
+:root[data-role-theme="dark"] .bg-white {background-color:#1e293b;}
+:root[data-role-theme="dark"] [class*="bg-white/"]:not([class*="hover:bg-white/"]) {background-color:rgba(30,41,59,.92);}
+:root[data-role-theme="dark"] .hover\:bg-white:hover {background-color:#263347;}
+:root[data-role-theme="dark"] .border-white {border-color:#1e293b;}
+
+/* Textos escuros viram claros; textos coloridos ganham tons legíveis no fundo escuro. */
+:root[data-role-theme="dark"] .text-slate-50 {color:#f8fafc;}
+:root[data-role-theme="dark"] .text-slate-100 {color:#f1f5f9;}
+:root[data-role-theme="dark"] .text-slate-200 {color:#e2e8f0;}
+:root[data-role-theme="dark"] .text-slate-300 {color:#cbd5e1;}
+:root[data-role-theme="dark"] .text-slate-500 {color:#97a6b9;}
+:root[data-role-theme="dark"] .text-slate-600 {color:#b2bfce;}
+:root[data-role-theme="dark"] .text-slate-700 {color:#cbd5e1;}
+:root[data-role-theme="dark"] .text-slate-800 {color:#e2e8f0;}
+:root[data-role-theme="dark"] .text-slate-900 {color:#f1f5f9;}
+:root[data-role-theme="dark"] .text-slate-950 {color:#f1f5f9;}
+:root[data-role-theme="dark"] .text-gray-500 {color:#97a6b9;}
+:root[data-role-theme="dark"] .text-gray-600 {color:#b2bfce;}
+:root[data-role-theme="dark"] .text-gray-700 {color:#cbd5e1;}
+:root[data-role-theme="dark"] .text-gray-800 {color:#e2e8f0;}
+:root[data-role-theme="dark"] .text-gray-900 {color:#f1f5f9;}
+:root[data-role-theme="dark"] .text-blue-100 {color:#dbeafe;}
+:root[data-role-theme="dark"] .text-blue-200 {color:#bfdbfe;}
+:root[data-role-theme="dark"] .text-blue-600 {color:#8ab4ff;}
+:root[data-role-theme="dark"] .text-blue-700 {color:#93c5fd;}
+:root[data-role-theme="dark"] .text-blue-800 {color:#bfdbfe;}
+:root[data-role-theme="dark"] .text-blue-900 {color:#bfdbfe;}
+:root[data-role-theme="dark"] .text-blue-950 {color:#dbeafe;}
+:root[data-role-theme="dark"] .text-emerald-100 {color:#d1fae5;}
+:root[data-role-theme="dark"] .text-emerald-200 {color:#a7f3d0;}
+:root[data-role-theme="dark"] .text-emerald-300 {color:#6ee7b7;}
+:root[data-role-theme="dark"] .text-emerald-600 {color:#34d399;}
+:root[data-role-theme="dark"] .text-emerald-700 {color:#6ee7b7;}
+:root[data-role-theme="dark"] .text-emerald-800 {color:#a7f3d0;}
+:root[data-role-theme="dark"] .text-emerald-900 {color:#a7f3d0;}
+:root[data-role-theme="dark"] .text-emerald-950 {color:#d1fae5;}
+:root[data-role-theme="dark"] .text-green-600 {color:#4ade80;}
+:root[data-role-theme="dark"] .text-green-700 {color:#86efac;}
+:root[data-role-theme="dark"] .text-green-800 {color:#bbf7d0;}
+:root[data-role-theme="dark"] .text-teal-600 {color:#2dd4bf;}
+:root[data-role-theme="dark"] .text-teal-700 {color:#5eead4;}
+:root[data-role-theme="dark"] .text-teal-800 {color:#99f6e4;}
+:root[data-role-theme="dark"] .text-rose-100 {color:#ffe4e6;}
+:root[data-role-theme="dark"] .text-rose-300 {color:#fda4af;}
+:root[data-role-theme="dark"] .text-rose-600 {color:#fb7185;}
+:root[data-role-theme="dark"] .text-rose-700 {color:#fda4af;}
+:root[data-role-theme="dark"] .text-rose-800 {color:#fecdd3;}
+:root[data-role-theme="dark"] .text-rose-900 {color:#fecdd3;}
+:root[data-role-theme="dark"] .text-rose-950 {color:#ffe4e6;}
+:root[data-role-theme="dark"] .text-red-600 {color:#f87171;}
+:root[data-role-theme="dark"] .text-red-700 {color:#fca5a5;}
+:root[data-role-theme="dark"] .text-red-800 {color:#fecaca;}
+:root[data-role-theme="dark"] .text-red-900 {color:#fecaca;}
+:root[data-role-theme="dark"] .text-amber-200 {color:#fde68a;}
+:root[data-role-theme="dark"] .text-amber-600 {color:#fbbf24;}
+:root[data-role-theme="dark"] .text-amber-700 {color:#fcd34d;}
+:root[data-role-theme="dark"] .text-amber-800 {color:#fde68a;}
+:root[data-role-theme="dark"] .text-amber-900 {color:#fde68a;}
+:root[data-role-theme="dark"] .text-amber-950 {color:#fef3c7;}
+:root[data-role-theme="dark"] .text-yellow-800 {color:#fde047;}
+:root[data-role-theme="dark"] .text-yellow-900 {color:#fef08a;}
+:root[data-role-theme="dark"] .text-orange-700 {color:#fdba74;}
+:root[data-role-theme="dark"] .text-orange-800 {color:#fed7aa;}
+:root[data-role-theme="dark"] .text-cyan-700 {color:#67e8f9;}
+:root[data-role-theme="dark"] .text-cyan-800 {color:#a5f3fc;}
+:root[data-role-theme="dark"] .text-cyan-900 {color:#a5f3fc;}
+:root[data-role-theme="dark"] .text-violet-600 {color:#a78bfa;}
+:root[data-role-theme="dark"] .text-violet-700 {color:#c4b5fd;}
+:root[data-role-theme="dark"] .text-violet-800 {color:#ddd6fe;}
+:root[data-role-theme="dark"] .text-violet-900 {color:#ddd6fe;}
+:root[data-role-theme="dark"] :is(input,textarea)::placeholder {color:#8494a9;}
+:root[data-role-theme="dark"] .placeholder-slate-400::placeholder {color:#8494a9;}

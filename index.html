@@ -3,6 +3,20 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <script>
+      // Modo escuro antes do primeiro quadro: mesma regra de src/services/mapAppearance.ts.
+      (function () {
+        try {
+          if (/^\/admin(\/|$)/i.test(location.pathname)) return;
+          var mode = localStorage.getItem('role:map-appearance:v1');
+          var hour = new Date().getHours();
+          var dark = mode === 'dark' ||
+            (mode === 'system' && window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches) ||
+            (mode === 'automatic' && (hour >= 18 || hour < 6));
+          if (dark) document.documentElement.setAttribute('data-role-theme', 'dark');
+        } catch (error) { /* localStorage indisponível: tema claro */ }
+      })();
+    </script>
     <link rel="stylesheet" href="/startup.css" />
     <title>RUAVO — Muito além da rota</title>
     <link rel="icon" type="image/png" href="/ruavo-logo.png?v=2" />

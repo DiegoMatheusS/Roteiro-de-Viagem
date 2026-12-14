@@ -8,11 +8,14 @@ import '@fontsource/inter/latin-700.css';
 import '@fontsource/inter/latin-800.css';
 import './index.css';
 import 'leaflet/dist/leaflet.css';
+import './ruavo-dark-theme.css';
 import { AuthProvider } from './contexts/AuthContext';
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { AndroidUpdateGate } from './components/AndroidUpdateGate';
 import { StartupMap } from './components/StartupMap';
 import { isNativeApp } from './services/nativeApp';
+import { useMapAppearance } from './hooks/useMapAppearance';
+import { applyDocumentTheme } from './services/mapAppearance';
 
 // Do not load the full navigation interface in a production browser.
 const App = lazy(() => import('./App.tsx'));
@@ -39,6 +42,10 @@ function AppEntry() {
     window.addEventListener('popstate', refresh);
     return () => { window.removeEventListener('hashchange', refresh); window.removeEventListener('popstate', refresh); };
   }, []);
+  const { theme } = useMapAppearance();
+  const adminPath = /^\/admin(?:\/|$)/i.test(route.path);
+  // The whole app follows Perfil > Aparência; the admin panel keeps its own look.
+  useEffect(() => applyDocumentTheme(adminPath ? 'light' : theme), [theme, adminPath]);
   // Native platform detection, not user-agent or viewport width.
   const allowApp = import.meta.env.DEV || isNativeApp();
   if (/^\/admin(?:\/|$)/i.test(route.path)) {

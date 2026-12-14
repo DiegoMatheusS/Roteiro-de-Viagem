@@ -17,3 +17,9 @@ body {margin:0;}
 }
 
 .rdv-startup-message {position:absolute;top:calc(50% + 72px);left:16px;right:16px;text-align:center;color:#334155;font:600 14px/1.4 system-ui,sans-serif;}
+
+/* Modo escuro (index.html marca <html data-role-theme="dark"> antes de tudo). */
+:root[data-role-theme="dark"] {color-scheme:dark;background:#121c2c;}
+:root[data-role-theme="dark"] body {background:#121c2c;}
+:root[data-role-theme="dark"] .rdv-startup {background:#121c2c;}
+:root[data-role-theme="dark"] .rdv-startup-message {color:#cbd5e1;}
