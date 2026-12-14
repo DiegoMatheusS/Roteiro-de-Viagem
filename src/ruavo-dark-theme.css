@@ -126,3 +126,14 @@
 :root[data-role-theme="dark"] .text-violet-900 {color:#ddd6fe;}
 :root[data-role-theme="dark"] :is(input,textarea)::placeholder {color:#8494a9;}
 :root[data-role-theme="dark"] .placeholder-slate-400::placeholder {color:#8494a9;}
+
+/* Comboio: botão (!), opções de alerta e aviso que chega dos outros membros. */
+:root[data-role-theme="dark"] .rdv-convoy-alert-button {background:#1b2638;color:#c4b5fd;border-color:#4c3d8a;box-shadow:0 4px 18px rgba(0,0,0,.45);}
+:root[data-role-theme="dark"] .rdv-convoy-alert-button[data-active="true"] {box-shadow:0 0 0 4px rgba(18,28,44,.9),0 4px 18px rgba(0,0,0,.45);}
+:root[data-role-theme="dark"] .rdv-convoy-alert-hint {color:#9fb0c2;}
+:root[data-role-theme="dark"] .rdv-convoy-alert-option {background:#1b2638;border-color:#334155;color:#e2e8f0;}
+:root[data-role-theme="dark"] .rdv-convoy-alert-option[aria-checked="true"] {background:#22314a;}
+:root[data-role-theme="dark"] .rdv-convoy-alert-clear {background:#36161f;border-color:#682638;color:#fda4af;}
+:root[data-role-theme="dark"] .rdv-convoy-alert-toast {background:#1b2638;color:#eef2f7;box-shadow:0 10px 30px rgba(0,0,0,.5);}
+:root[data-role-theme="dark"] .rdv-convoy-alert-toast small,
+:root[data-role-theme="dark"] .rdv-convoy-alert-toast button {color:#9fb0c2;}
