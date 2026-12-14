@@ -120,8 +120,8 @@ try {
   await page.getByRole('button',{name:'Abrir menu'}).click();
   await page.getByRole('button',{name:'Abrir meu perfil'}).click();
   await page.getByRole('button',{name:'Configurações'}).click();
-  await page.getByRole('navigation',{name:'Categorias de configurações'})
-    .getByRole('button',{name:'Aparência',exact:true}).click();
+  await page.getByRole('region',{name:'Configurações do RUAVO'})
+    .getByRole('button',{name:/^Aparência do mapa/}).click();
   const themeSelect=page.getByLabel('Tema do mapa',{exact:true});
   await themeSelect.selectOption('dark');
   assert.equal(await page.evaluate(()=>localStorage.getItem('role:map-appearance:v1')),'dark');

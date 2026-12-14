@@ -1,7 +1,7 @@
 import type { Express } from 'express';
 import type { FuelDatabase } from './db';
 import { clientIp, ApiError, asyncRoute, validate, now, auth, user } from './http';
-import { validateCoordinates, nearbyPlaceRows, roadRoute, type MapFetch, type Coordinates } from './maps';
+import { validateCoordinates, nearbyPlaceRows, roadRoute, osrmExclude, parseRouteAvoid, type MapFetch, type Coordinates } from './maps';
 import { privateRoadRoute } from './routeCache';
 import { avoidClosedRoads, closedRoadError, type RoadClosureService } from './roadClosures';
 import { findBlockingRoadClosure } from '../src/services/roadClosures';
@@ -67,13 +67,24 @@ export function registerItineraryRoutes(app: Express, options: { db: FuelDatabas
     const base = process.env.ROUTING_URL || 'https://router.project-osrm.org';
     const path = `${origin[1]},${origin[0]};${destination[1]},${destination[0]}`;
     const url = `${base}/route/v1/driving/${path}?overview=full&geometries=geojson&steps=true&alternatives=true`;
-    let payload: any;
-    try {
-      const response = await mapFetch(url, {signal:AbortSignal.timeout(18000),headers:{'User-Agent':'RoteiroDeViagem/1.0'}});
+    // Preferências de rota (evitar pedágios/rodovias). Se o roteador não conseguir
+    // atendê-las, a rota normal é usada e a resposta avisa com avoidApplied=false.
+    let avoid = parseRouteAvoid(req.body?.avoid);
+    const requestRoutes = async (exclude: string) => {
+      const response = await mapFetch(url + exclude, {signal:AbortSignal.timeout(18000),headers:{'User-Agent':'RoteiroDeViagem/1.0'}});
       if (!response.ok) throw new Error('Serviço de rotas indisponível.');
-      payload = await response.json();
+      const body = await response.json() as any;
+      if (body?.code !== 'Ok' || !Array.isArray(body.routes) || !body.routes.length) throw new Error('Sem rotas verificadas.');
+      return body;
+    };
+    let payload: any;
+    const exclude = osrmExclude(avoid);
+    try {
+      try { payload = await requestRoutes(exclude); }
+      catch (error) { if (!exclude) throw error; avoid = {}; payload = await requestRoutes(''); }
     } catch { throw new ApiError('Não foi possível consultar rotas rodoviárias agora.', 503); }
-    if (payload?.code !== 'Ok' || !Array.isArray(payload.routes)) throw new ApiError('Não foram encontradas rotas rodoviárias verificadas.', 503);
+    const avoidRequested = Boolean(exclude);
+    const avoidApplied = Boolean(osrmExclude(avoid));
     const routes = payload.routes
       .filter((route: any) => Number.isFinite(route?.duration) && Number.isFinite(route.distance))
       .sort((a: any, b: any) => a.duration - b.duration).slice(0, 4)
@@ -150,7 +161,8 @@ export function registerItineraryRoutes(app: Express, options: { db: FuelDatabas
         if (scenicAdded>=2 || attempted>=3) break;
         attempted++;
         try {
-          const scenic = await roadRoute([origin,[poi.lat,poi.lng],destination],mapFetch,true);
+          const scenic = await roadRoute([origin,[poi.lat,poi.lng],destination],mapFetch,true,{avoid:avoidApplied?avoid:undefined});
+          if (scenic.avoidIgnored) continue;
           const durationSeconds = scenic.legsSeconds?.reduce((a,b)=>a+b,0) || 0;
           if (!scenic.geometry || durationSeconds<=0) continue;
           const baseSeconds = routes[0].route.duration;
@@ -183,7 +195,8 @@ export function registerItineraryRoutes(app: Express, options: { db: FuelDatabas
     const roleOrder: Record<string, number> = {panoramic:0,tourist:1,stroll:2,alternative:3,fast:4};
     options.sort((a,b)=>(roleOrder[a.kind]??4)-(roleOrder[b.kind]??4)
       || a.durationMinutes-b.durationMinutes);
-    res.json({options:options.map(({signature,...option})=>option),trafficDataAvailable});
+    res.json({options:options.map(({signature,...option})=>option),trafficDataAvailable,
+      ...(avoidRequested ? { avoidApplied } : {})});
   }));
 
   app.post('/api/routes/itinerary', asyncRoute(async (req, res) => {
@@ -214,9 +227,10 @@ export function registerItineraryRoutes(app: Express, options: { db: FuelDatabas
     const waypoints: Coordinates[] = [origin, ...ordered.map(stop => stop.location.coords!), destination];
     if (req.body.roundTrip === true && distanceBetweenKm(origin, destination) > 0.01) waypoints.push(origin);
     let road;
-    try { road = await privateRoadRoute(db, user(res)?.id, waypoints, mapFetch, true); }
+    const avoid = parseRouteAvoid(req.body.avoid);
+    try { road = await privateRoadRoute(db, user(res)?.id, waypoints, mapFetch, true, avoid); }
     catch (error) { throw new ApiError((error as Error).message, 503); }
-    road = await avoidClosedRoads(road, waypoints, mapFetch, roadClosures);
+    road = await avoidClosedRoads(road, waypoints, mapFetch, roadClosures, avoid);
     if (!road.legsSeconds) throw new ApiError('O provedor não retornou a duração rodoviária.', 503);
     const drivingMinutes = Math.ceil(road.legsSeconds.reduce((sum, seconds) => sum + seconds, 0) / 60);
     const durationMinutes = drivingMinutes + ordered.reduce((sum, stop) => sum + stop.stayMinutes, 0);

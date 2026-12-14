@@ -1,7 +1,7 @@
 import type { Express } from 'express';
 import type { FuelDatabase } from './db';
 import { clientIp, ApiError, asyncRoute, validate, user } from './http';
-import { validateCoordinates, nearbyPlaceRows, type Coordinates, type MapFetch } from './maps';
+import { validateCoordinates, nearbyPlaceRows, parseRouteAvoid, type Coordinates, type MapFetch } from './maps';
 import { privateRoadRoute, type CachedRoad } from './routeCache';
 import { avoidClosedRoads, closedRoadError, type RoadClosureService } from './roadClosures';
 import { findBlockingRoadClosure, ROAD_CLOSED_CODE } from '../src/services/roadClosures';
@@ -76,8 +76,9 @@ export function registerTouristRoutes(app: Express, options: { db: FuelDatabase;
     limit(`route-adjust:${clientIp(req)}`,8,60000);
     const waypoints=validate(()=>validateCoordinates(req.body.waypoints,8));
     if(waypoints.length<3)throw new ApiError('Escolha origem, ponto de ajuste e destino.');
-    const original = await privateRoadRoute(db, user(res)?.id, waypoints, mapFetch, true);
-    const road = await avoidClosedRoads(original, waypoints, mapFetch, roadClosures);
+    const avoid=parseRouteAvoid(req.body.avoid);
+    const original = await privateRoadRoute(db, user(res)?.id, waypoints, mapFetch, true, avoid);
+    const road = await avoidClosedRoads(original, waypoints, mapFetch, roadClosures, avoid);
     if(!road.geometry || !road.legsSeconds || road.distanceKm<0.03)
       throw new ApiError('Não encontramos estradas acessíveis para essa alteração.',422);
     res.json({

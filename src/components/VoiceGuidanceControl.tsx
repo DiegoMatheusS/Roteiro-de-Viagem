@@ -1,5 +1,6 @@
 import {useEffect,useRef} from 'react';
 import {useVoicePreference} from '../hooks/useVoicePreference';
+import {speakGuidance} from '../services/voiceGuidanceSpeech';
 import {Volume2,VolumeX} from 'lucide-react';
 
 interface VoiceGuidanceProps {
@@ -15,12 +16,7 @@ export function VoiceGuidanceControl({guidance,variant='navigation'}:VoiceGuidan
   const announced=useRef(new Set<string>());
   const say=(text:string)=>{
     if(!supported)return;
-    window.speechSynthesis.cancel();
-    const utterance=new SpeechSynthesisUtterance(text);
-    utterance.lang='pt-BR';
-    utterance.rate=1;
-    utterance.volume=1;
-    window.speechSynthesis.speak(utterance);
+    speakGuidance(text);
   };
   const announce=(force:boolean)=>{
     if(!guidance || !supported) return;

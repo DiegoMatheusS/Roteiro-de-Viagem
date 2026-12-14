@@ -209,18 +209,38 @@ function parseRoadRoute(route: any, legCount: number, withGeometry: boolean, wit
   return { routeSteps, distanceKm: route.distance / 1000, legsKm: route.legs.map((leg: any) => leg.distance / 1000) as number[], legsSeconds: route.legs.every((leg: any) => Number.isFinite(leg.duration) && leg.duration >= 0) ? route.legs.map((leg: any) => leg.duration) as number[] : null, geometry };
 }
 
+/** Driver's route preferences (Configurações › Preferências de rota). */
+export type RouteAvoid = { tolls?: boolean; motorways?: boolean };
+export function parseRouteAvoid(value: unknown): RouteAvoid {
+  if (!value || typeof value !== 'object') return {};
+  const avoid = value as Record<string, unknown>;
+  return { tolls: avoid.tolls === true, motorways: avoid.motorways === true };
+}
+/** OSRM `exclude` classes of the car profile (toll, motorway). Empty when nothing is avoided. */
+export function osrmExclude(avoid?: RouteAvoid) {
+  const classes = [avoid?.tolls && 'toll', avoid?.motorways && 'motorway'].filter(Boolean);
+  return classes.length ? `&exclude=${classes.join(',')}` : '';
+}
+
 export async function roadRoute(points: Coordinates[], mapFetch: MapFetch = fetch, withGeometry = false, {
-  withSteps = withGeometry, acceptAlternative
-}: { withSteps?: boolean; acceptAlternative?: (geometry: Coordinates[]) => boolean | Promise<boolean> } = {}) {
+  withSteps = withGeometry, acceptAlternative, avoid
+}: { withSteps?: boolean; acceptAlternative?: (geometry: Coordinates[]) => boolean | Promise<boolean>; avoid?: RouteAvoid } = {}): Promise<
+  ReturnType<typeof parseRoadRoute> & { avoidIgnored?: true }> {
   if (points.length < 2) throw new Error('Escolha origem e destino para comparar postos.');
-  const key = `${roadRoutingEndpoint('route', points)}?overview=${withGeometry ? 'full&geometries=geojson' : 'false'}&steps=${withSteps}`;
+  const exclude = osrmExclude(avoid);
+  const key = `${roadRoutingEndpoint('route', points)}?overview=${withGeometry ? 'full&geometries=geojson' : 'false'}&steps=${withSteps}${exclude}`;
   const cached = routeCache.get(key);
   if (!acceptAlternative && cached && Date.now() - cached.time < 15 * 60000) return cached.result;
   const url = acceptAlternative ? `${key}&alternatives=true` : key;
-  const response = await mapFetch(url, { signal: AbortSignal.timeout(15000), headers: { 'User-Agent': 'RoteiroDeViagem/1.0' } });
-  if (!response.ok) throw new Error('Cálculo de desvio indisponível.');
+  // When the router cannot honour the preference (unsupported by the provider,
+  // or no road avoids it), use the normal route rather than leaving the driver without one.
+  const withoutAvoid = async () => ({ ...await roadRoute(points, mapFetch, withGeometry, { withSteps, acceptAlternative }), avoidIgnored: true as const });
+  let response: Response;
+  try { response = await mapFetch(url, { signal: AbortSignal.timeout(15000), headers: { 'User-Agent': 'RoteiroDeViagem/1.0' } }); }
+  catch (error) { if (exclude) return withoutAvoid(); throw error; }
+  if (!response.ok) { if (exclude) return withoutAvoid(); throw new Error('Cálculo de desvio indisponível.'); }
   const payload = await response.json() as any;
-  if (payload.code !== 'Ok') throw new Error('Não foi encontrado um trajeto rodoviário.');
+  if (payload.code !== 'Ok') { if (exclude) return withoutAvoid(); throw new Error('Não foi encontrado um trajeto rodoviário.'); }
   if (acceptAlternative) {
     for (const candidate of (payload.routes || []).slice(0, 4)) {
       try {

@@ -36,7 +36,7 @@ export function ProfileFigmaHome({
   const progressDisplay=`${km(progressKm)} / ${km(tierLength)} km`;
   // Shortcut to the admin card in Configurações, so admins find field registration at a glance.
   const auth=useAuth();
-  const showAdminShortcut=(isNativeApp()||import.meta.env.DEV)&&(auth.user?.role==='admin'||!!auth.user?.adminPasswordRequired);
+  const showAdminShortcut=(isNativeApp()||import.meta.env.DEV)&&auth.user?.role==='admin';
 
   return <section className="rdv-profile-figma" aria-label="Perfil e garagem">
     <div className="rdv-profile-scroll">

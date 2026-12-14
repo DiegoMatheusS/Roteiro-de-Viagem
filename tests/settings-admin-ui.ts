@@ -30,7 +30,7 @@ try{
     await page.getByRole('button',{name:'Aba Perfil'}).click();
     await options.beforeSettings?.(page);
     await page.getByRole('region',{name:'Perfil e garagem'}).getByRole('button',{name:'Configurações'}).click();
-    await page.getByRole('navigation',{name:'Categorias de configurações'}).waitFor();
+    await page.getByRole('region',{name:'Configurações do RUAVO'}).waitFor();
     return {page,errors};
   };
 
@@ -47,6 +47,7 @@ try{
       await sheet.waitFor({state:'detached'});
     }});
     const card=page.getByRole('region',{name:'Administrador'});
+    await page.screenshot({path:'test-results/settings-admin.png'});
     await card.getByRole('button',{name:'Cadastrar estabelecimento'}).click();
     await page.getByRole('dialog',{name:'Adicionar ponto'}).waitFor();
     await page.screenshot({path:'test-results/settings-admin-add-place.png'});
@@ -54,12 +55,19 @@ try{
     await page.close();
   }
   {
+    // A Google session of an admin account is a regular traveler in Configurações: no admin card or text.
     const {page,errors}=await openSettings({id:'a1',displayName:'Admin',role:'user',adminPasswordRequired:true});
-    const card=page.getByRole('region',{name:'Administrador'});
-    await card.getByText('Você entrou com Google').waitFor();
+    assert.equal(await page.getByRole('region',{name:'Administrador'}).count(),0);
+    assert.equal(await page.getByText(/administrador/i).count(),0,'no admin wording for Google sessions');
+    assert.equal(await page.getByRole('region',{name:'Perfil e garagem'}).count(),0);
     await page.screenshot({path:'test-results/settings-admin-google.png'});
-    await card.getByRole('button',{name:'Entrar como administrador'}).click();
+    // The admin password sign-in stays reachable through a discreet link on the login dialog.
+    await page.evaluate(()=>localStorage.removeItem('rdv_auth_cache_v1'));
+    await page.getByRole('button',{name:/^Minha conta/}).click();
+    await page.getByRole('region',{name:'Configurações da conta'}).getByRole('button',{name:'Sair da conta'}).click();
+    await page.getByRole('region',{name:'Configurações da conta'}).getByRole('button',{name:'Entrar / Criar conta'}).click();
     const login=page.getByRole('dialog',{name:'Conta do viajante'});
+    await login.getByRole('button',{name:'Acesso da equipe'}).click();
     await login.getByRole('heading',{name:'Entrar como administrador'}).waitFor();
     assert.equal(await login.getByText('Ainda não tenho conta').count(),0);
     assert.deepEqual(errors,[]);
@@ -91,7 +99,7 @@ try{
     const {page,errors}=await openSettings(traveler);
     let logoutCalls=0;
     await page.route('**/api/auth/logout',async route=>{logoutCalls++;await new Promise(resolve=>setTimeout(resolve,15000));await route.fulfill({json:{ok:true}}).catch(()=>{});});
-    await page.getByRole('navigation',{name:'Categorias de configurações'}).getByRole('button',{name:'Conta'}).click();
+    await page.getByRole('button',{name:/^Minha conta/}).click();
     const account=page.getByRole('region',{name:'Configurações da conta'});
     await account.getByText('Conectado: Viajante').waitFor();
     const started=Date.now();
