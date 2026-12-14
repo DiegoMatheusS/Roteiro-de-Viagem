@@ -19,3 +19,10 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+
+# RUAVO: mantém número de linha nos relatórios de falha (Play Console usa o mapping.txt).
+-keepattributes SourceFile,LineNumberTable
+-renamesourcefileattribute SourceFile
+
+# Plugin nativo próprio, registrado em MainActivity e chamado pelo JS pelo nome.
+-keep class br.com.roteirodeviagem.app.TravelNativePlugin { *; }

@@ -14,6 +14,7 @@ import { discoverStations, roadRoute, validateCoordinates, type MapFetch } from 
 import { stationDetails } from './prices';
 
 import { registerAdminRoutes } from './admin';
+import { registerAdminTotpRoutes, consumeSecondFactor, needsSecondFactor } from './adminTotp';
 import { createRateLimiter, createFailureLimiter } from './rateLimit';
 import { registerItineraryRoutes } from './itinerary';
 import { registerTouristRoutes } from './tourist';
@@ -65,7 +66,7 @@ export function createApi(options: { db: FuelDatabase; sanitizePhoto:(buffer:Buf
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-Frame-Options', 'DENY');
-    res.setHeader('Content-Security-Policy', "base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'");
+    res.setHeader('Content-Security-Policy', "base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self' https://accounts.google.com/gsi/client; worker-src 'self' blob:");
     res.setHeader('Referrer-Policy', 'same-origin');
     try {
       // Testes E2E executam vários navegadores no mesmo IP; produção mantém 180/minuto.
@@ -100,6 +101,7 @@ export function createApi(options: { db: FuelDatabase; sanitizePhoto:(buffer:Buf
   };
 
   registerAdminRoutes(app, { db, mapFetch: options.mapFetch, limit });
+  registerAdminTotpRoutes(app, { db, limit });
   registerAddressRoutes(app,{db,limit});
   registerPlacePhotoRoutes(app, {db,mapFetch:options.mapFetch,limit});
   const roadClosures = createRoadClosureService(options.traffic);
@@ -218,6 +220,15 @@ export function createApi(options: { db: FuelDatabase; sanitizePhoto:(buffer:Buf
     if (!account || !timingSafeEqual(actual, Buffer.from(expected, 'hex'))) {
       accountLoginFailures.fail(email);
       throw new ApiError('E-mail ou senha incorretos.', 401);
+    }
+    // Administrador com login em 2 etapas: senha certa ainda não abre sessão sem o código.
+    if (needsSecondFactor(account)) {
+      if (req.body.code === undefined || req.body.code === '')
+        throw new ApiError('Digite o código de 6 dígitos do seu app autenticador.', 401, 'TOTP_REQUIRED');
+      if (!consumeSecondFactor(db, account, req.body.code)) {
+        accountLoginFailures.fail(email);
+        throw new ApiError('Código de verificação incorreto. Use o código atual do app ou um código de recuperação.', 401, 'TOTP_REQUIRED');
+      }
     }
     res.json({ user: setSession(res, account) });
   }));

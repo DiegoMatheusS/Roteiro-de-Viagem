@@ -3,6 +3,7 @@ import type {FuelDatabase} from './database';
 import {ROAD_ALERT_TYPES} from '../src/types/roadAlerts';
 import {initializeAddressIndex} from './addressIndex';
 import {initializeRadarDatabase} from './radars';
+import {initializeAdminTotp} from './adminTotp';
 
 const roadAlertKinds=ROAD_ALERT_TYPES.map(type=>`'${type.id}'`).join(',');
 
@@ -164,5 +165,6 @@ export function initializeDatabase(db:FuelDatabase){
   db.prepare('INSERT OR IGNORE INTO photo_uploads SELECT id,user_id,created_at FROM photos WHERE created_at>?').run(new Date(Date.now() - 7 * 86400000).toISOString());
   initializeAddressIndex(db);
   initializeRadarDatabase(db);
+  initializeAdminTotp(db);
   return db;
 }

@@ -13,7 +13,7 @@
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
     "test": "node --import tsx --test tests/*.test.ts",
-    "test:ui": "node --import tsx tests/address-memory-ui.ts && node --import tsx tests/navigation-motion-ui.ts && node --import tsx tests/road-alert-art-ui.ts && node --import tsx tests/startup-history-ui.ts && node --import tsx tests/explore-panel-ui.ts && node --import tsx tests/traffic-ui.ts && node --import tsx tests/gps-calibration-ui.ts && node --import tsx tests/navigation-search-ui.ts && node --import tsx tests/destination-stops-ui.ts && node --import tsx tests/navigation-gps-state-ui.ts && node --import tsx tests/navigation-native-gps-ui.ts && node --import tsx tests/navigation-loading-ui.ts && node --import tsx tests/navigation-touch-ui.ts && node --import tsx tests/route-edit-ui.ts && node --import tsx tests/map-poi-anchors-ui.ts && node --import tsx tests/poi-density-ui.ts && node --import tsx tests/place-balloon-ui.ts && node --import tsx tests/map-registered-places-ui.ts && node --import tsx tests/maplibre-standalone-ui.ts && node --import tsx tests/route-offline-map-ui.ts && node --import tsx tests/ui-smoke.ts && node --import tsx tests/part3-ui.ts && node --import tsx tests/part4-ui.ts && node --import tsx tests/convoy-alerts-ui.ts && node --import tsx tests/android-sos-ui.ts && node --import tsx tests/settings-admin-ui.ts",
+    "test:ui": "node --import tsx tests/address-memory-ui.ts && node --import tsx tests/navigation-motion-ui.ts && node --import tsx tests/road-alert-art-ui.ts && node --import tsx tests/startup-history-ui.ts && node --import tsx tests/explore-panel-ui.ts && node --import tsx tests/traffic-ui.ts && node --import tsx tests/gps-calibration-ui.ts && node --import tsx tests/navigation-search-ui.ts && node --import tsx tests/destination-stops-ui.ts && node --import tsx tests/navigation-gps-state-ui.ts && node --import tsx tests/navigation-native-gps-ui.ts && node --import tsx tests/navigation-loading-ui.ts && node --import tsx tests/navigation-touch-ui.ts && node --import tsx tests/route-edit-ui.ts && node --import tsx tests/map-poi-anchors-ui.ts && node --import tsx tests/poi-density-ui.ts && node --import tsx tests/place-balloon-ui.ts && node --import tsx tests/map-registered-places-ui.ts && node --import tsx tests/maplibre-standalone-ui.ts && node --import tsx tests/route-offline-map-ui.ts && node --import tsx tests/ui-smoke.ts && node --import tsx tests/part3-ui.ts && node --import tsx tests/part4-ui.ts && node --import tsx tests/convoy-alerts-ui.ts && node --import tsx tests/android-sos-ui.ts && node --import tsx tests/settings-admin-ui.ts && node --import tsx tests/admin-2fa-ui.ts",
     "test:radars:ui": "node --import tsx tests/radars-ui.ts",
     "sim:navigation": "node --import tsx tests/navigation-drive-sim.ts",
     "admin": "node --import tsx server/moderator.ts",
@@ -55,6 +55,7 @@
     "sharp": "^0.35.5",
     "tsx": "^4.21.0",
     "tz-lookup": "^6.1.25",
+    "uqr": "0.1.3",
     "vite": "^8.3.0"
   },
   "devDependencies": {
@@ -71,17 +72,19 @@
     "autoprefixer": "^10.4.21",
     "concurrently": "^10.0.6",
     "esbuild": "^0.28.0",
-    "miniflare": "5.20261118.0-beta",
+    "miniflare": "^5.20261208.1",
     "playwright": "^1.64.0",
     "tailwindcss": "^4.3.3",
     "typescript": "^7.0.2",
-    "wrangler": "^4.165.0"
+    "wrangler": "^4.173.1"
   },
   "engines": {
     "node": ">=22.18.0"
   },
   "overrides": {
-    "@capacitor/cli": { "tar": "8.0.5" },
+    "@capacitor/cli": {
+      "tar": "8.0.5"
+    },
     "body-parser": "^1.20.9",
     "uuid": "^11.1.1",
     "tar": "8.0.5"

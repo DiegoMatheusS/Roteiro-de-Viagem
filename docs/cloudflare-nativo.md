@@ -64,6 +64,7 @@ Defina em **Workers > ruavo-api > Settings > Variables and Secrets**, ou com
 | `GOOGLE_CLIENT_ID` | Client ID Web já usado pelo login Google |
 | `RESEND_API_KEY`, `RDV_FEEDBACK_EMAIL_FROM`, `RDV_FEEDBACK_EMAIL_TO` | Configuração existente de envio de relatos por e-mail |
 | `RDV_BOOTSTRAP_ADMIN_EMAIL`, `RDV_BOOTSTRAP_ADMIN_HASH` | Ativação inicial privada do administrador, conforme o procedimento existente |
+| `RDV_ADMIN_2FA_RESET_EMAIL` | Emergência: desliga o login em 2 etapas desse administrador na próxima inicialização do banco e encerra as sessões dele. Use só se perder o celular e os códigos de recuperação; apague a variável logo depois |
 
 O Worker recusa a API com 503 até que `WEB_PROXY_SECRET` e `PUBLIC_APP_URL`
 estejam configurados. Em uma primeira publicação, configure esses valores
