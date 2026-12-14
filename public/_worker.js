@@ -6,8 +6,8 @@ const securityHeaders = {
   'Referrer-Policy': 'strict-origin-when-cross-origin',
   // HTTPS only from now on for this host (no preload, so a custom domain can still opt out later).
   'Strict-Transport-Security': 'max-age=31536000',
-  // Safe baseline for the HTML, maps and Google sign-in (no script-src restriction yet).
-  'Content-Security-Policy': "base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'",
+  // Scripts only from this site and Google sign-in; MapLibre may start its worker from a blob: URL.
+  'Content-Security-Policy': "base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self' https://accounts.google.com/gsi/client; worker-src 'self' blob:",
 };
 const protect = response => {
   const result = new Response(response.body, response);

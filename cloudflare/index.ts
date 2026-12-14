@@ -7,6 +7,7 @@ import {isIP} from 'node:net';
 import {createApi} from '../server/api';
 import {initializeDatabase} from '../server/schema';
 import {bootstrapInitialAdmin} from '../server/bootstrap-admin';
+import {resetAdminTotp} from '../server/adminTotp';
 import {createRadarSync,type RadarSourceStore} from '../server/radars';
 import {createOfficialRadarSync} from '../server/officialRadars';
 import {durableSqlite} from './sqlite';
@@ -28,6 +29,7 @@ interface Env{
   TOMTOM_TRAFFIC_API_KEY?:string;
   RDV_BOOTSTRAP_ADMIN_EMAIL?:string;
   RDV_BOOTSTRAP_ADMIN_HASH?:string;
+  RDV_ADMIN_2FA_RESET_EMAIL?:string;
   RESEND_API_KEY?:string;
   RDV_FEEDBACK_EMAIL_FROM?:string;
   RDV_FEEDBACK_EMAIL_TO?:string;
@@ -113,6 +115,7 @@ export class RuavoDatabase extends DurableObject<Env>{
       component='database-admin';
       if(!env.RUAVO_RESTORE_OBJECT)
         bootstrapInitialAdmin(db,{email:env.RDV_BOOTSTRAP_ADMIN_EMAIL,passwordHash:env.RDV_BOOTSTRAP_ADMIN_HASH});
+      if(!env.RUAVO_RESTORE_OBJECT)resetAdminTotp(db,env.RDV_ADMIN_2FA_RESET_EMAIL);
       component='database-api';
       const sourceStore=sources(env.RADAR_SOURCES);
       const api=createApi({db,migrateLocalPhotos:false,photoDirectory:'/tmp/ruavo-photos',

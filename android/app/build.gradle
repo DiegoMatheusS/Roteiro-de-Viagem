@@ -42,8 +42,11 @@ android {
         }
         release {
             if (signingReady) signingConfig signingConfigs.releaseKey
-            minifyEnabled false
-            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+            // R8 remove código não usado e ofusca o APK/AAB publicado. As regras do
+            // Capacitor (plugins e @PluginMethod) vêm do próprio capacitor-android.
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
     }
 }
