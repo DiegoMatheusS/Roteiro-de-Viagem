@@ -343,7 +343,7 @@ export const ActiveTripModal: React.FC<ActiveTripModalProps> = ({
         <Speedometer position={isGpsActive?tracking.position:null}/>
       </div>
       <div className="rdv-nav-right-controls">
-        <VoiceGuidanceControl guidance={nextTurn}/>
+        <VoiceGuidanceControl guidance={nextTurn} roadAlert={upcoming?.alert??null} rerouteNotice={rerouteNotice}/>
         <button type="button" aria-label="Centralizar mapa na minha localização"
           title={cameraMode==='exploring'?'Voltar a seguir o GPS':'Centralizar GPS'}
           onClick={()=>setCenterRequest(v=>v+1)} disabled={!isGpsActive}

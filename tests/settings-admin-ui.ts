@@ -116,5 +116,30 @@ try{
     assert.deepEqual(errors,[]);
     await page.close();
   }
+  {
+    // Voz e som: RUAVO's own recorded voice (Dora) is the default and plays the bundled clip.
+    const {page,errors}=await openSettings({id:'u1',displayName:'Viajante',role:'user'});
+    const clips:string[]=[];
+    page.on('request',request=>{if(request.url().includes('/voices/'))clips.push(new URL(request.url()).pathname);});
+    await page.getByRole('button',{name:/^Voz e som/}).click();
+    const voz=page.getByRole('region',{name:'Voz e som'});
+    const select=voz.getByLabel('Voz',{exact:true});
+    assert.equal(await select.inputValue(),'ruavo:dora');
+    await voz.getByText('Voz gravada do RUAVO. No app Android funciona sem internet.').waitFor();
+    await voz.getByRole('switch',{name:'Falar nome da rua'}).or(voz.getByRole('checkbox',{name:'Falar nome da rua'})).first().waitFor();
+    await page.screenshot({path:'test-results/settings-voz-ruavo.png'});
+    await page.evaluate(()=>{const w=window as unknown as {phoneSpoken:string[]};w.phoneSpoken=[];
+      window.speechSynthesis.speak=(utterance:SpeechSynthesisUtterance)=>{w.phoneSpoken.push(utterance.text);};});
+    await voz.getByRole('button',{name:'Ouvir exemplo'}).click();
+    for(let i=0;i<50&&!clips.length;i++)await page.waitForTimeout(100);
+    assert.ok(clips.includes('/voices/dora/exemplo.mp3'),clips.join(','));
+    await page.waitForTimeout(4500);
+    assert.deepEqual(await page.evaluate(()=>(window as unknown as {phoneSpoken:string[]}).phoneSpoken),[],'the clip played, no phone TTS fallback');
+    await select.selectOption('device');
+    assert.equal(await voz.getByText('Falar nome da rua').count(),0,'street toggle only applies to RUAVO voices');
+    assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('role:driving-preferences:v1')||'{}').voiceURI),'device');
+    assert.deepEqual(errors,[]);
+    await page.close();
+  }
   console.log('settings admin UI ok');
 }finally{await browser?.close();await vite.close();}
