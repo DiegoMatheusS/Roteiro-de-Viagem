@@ -1,0 +1,23 @@
+name: Gerar pontos curados (temporário)
+on:
+  push:
+    branches: [feat/ruavo-pontos-grande-sp-interior]
+    paths: [scripts/curated-places/**]
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node scripts/curated-places/build.mjs
+      - run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898299+github-actions[bot]@users.noreply.github.com"
+          git add src/catalogs/greaterSpInlandExplore.ts scripts/curated-places/report.json
+          git diff --cached --quiet || git commit -m "Gerar catálogo de pontos da Grande SP e interior"
+          git push
