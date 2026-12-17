@@ -24,6 +24,21 @@ export const GREATER_SP_INLAND_EXPLORE_CATALOG: readonly ExplorePlace[] = [
     "curated": true
   },
   {
+    "id": "sp-museu-da-lingua-portuguesa",
+    "name": "Museu da Língua Portuguesa",
+    "coords": [
+      -23.535,
+      -46.635
+    ],
+    "kind": "museum",
+    "category": "Cultura",
+    "city": "São Paulo",
+    "address": "Museu da Língua Portuguesa, São Paulo, SP",
+    "sourceUrl": "https://pt.wikipedia.org/wiki/Museu_da_L%C3%ADngua_Portuguesa",
+    "coordinateSource": "https://pt.wikipedia.org/wiki/Museu_da_L%C3%ADngua_Portuguesa",
+    "curated": true
+  },
+  {
     "id": "sp-memorial-da-america-latina",
     "name": "Memorial da América Latina",
     "coords": [
@@ -42,6 +57,25 @@ export const GREATER_SP_INLAND_EXPLORE_CATALOG: readonly ExplorePlace[] = [
     "curated": true
   },
   {
+    "id": "sp-parque-da-aclimacao",
+    "name": "Parque da Aclimação",
+    "coords": [
+      -23.57472,
+      -46.62889
+    ],
+    "kind": "park",
+    "category": "Natureza",
+    "city": "São Paulo",
+    "address": "Parque da Aclimação, São Paulo, SP",
+    "photo": "https://thumb.wikimedia.org/wikipedia/commons/thumb/d/d5/Parque_da_Aclima%C3%A7%C3%A3o%2C_S%C3%A3o_Paulo_-_SP.jpg/330px-Parque_da_Aclima%C3%A7%C3%A3o%2C_S%C3%A3o_Paulo_-_SP.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+    "photoPage": "https://commons.wikimedia.org/wiki/File:Parque_da_Aclima%C3%A7%C3%A3o,_S%C3%A3o_Paulo_-_SP.jpg",
+    "photoCredit": "Adriano Makoto Suzuki · CC BY 2.0",
+    "photoLicense": "https://creativecommons.org/licenses/by/2.0",
+    "sourceUrl": "https://pt.wikipedia.org/wiki/Parque_da_Aclima%C3%A7%C3%A3o",
+    "coordinateSource": "https://pt.wikipedia.org/wiki/Parque_da_Aclima%C3%A7%C3%A3o",
+    "curated": true
+  },
+  {
     "id": "sp-parque-da-juventude-dom-paulo-evaristo-arns",
     "name": "Parque da Juventude Dom Paulo Evaristo Arns",
     "coords": [
@@ -57,6 +91,25 @@ export const GREATER_SP_INLAND_EXPLORE_CATALOG: readonly ExplorePlace[] = [
     "photoCredit": "Peter Louiz · Public domain",
     "sourceUrl": "https://pt.wikipedia.org/wiki/Parque_da_Juventude_Dom_Paulo_Evaristo_Arns",
     "coordinateSource": "https://pt.wikipedia.org/wiki/Parque_da_Juventude_Dom_Paulo_Evaristo_Arns",
+    "curated": true
+  },
+  {
+    "id": "sp-represa-de-guarapiranga",
+    "name": "Represa de Guarapiranga",
+    "coords": [
+      -23.71056,
+      -46.72111
+    ],
+    "kind": "lake",
+    "category": "Natureza",
+    "city": "São Paulo",
+    "address": "Represa de Guarapiranga, São Paulo, SP",
+    "photo": "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/69/Barragem_Guarapiranga-Sao_Paulo.jpg/330px-Barragem_Guarapiranga-Sao_Paulo.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+    "photoPage": "https://commons.wikimedia.org/wiki/File:Barragem_Guarapiranga-Sao_Paulo.jpg",
+    "photoCredit": "Hamilton Breternitz Furtado · CC BY 3.0",
+    "photoLicense": "https://creativecommons.org/licenses/by/3.0",
+    "sourceUrl": "https://pt.wikipedia.org/wiki/Represa_de_Guarapiranga",
+    "coordinateSource": "https://pt.wikipedia.org/wiki/Represa_de_Guarapiranga",
     "curated": true
   },
   {
@@ -151,6 +204,85 @@ export const GREATER_SP_INLAND_EXPLORE_CATALOG: readonly ExplorePlace[] = [
     "photoLicense": "https://creativecommons.org/licenses/by-sa/4.0",
     "sourceUrl": "https://pt.wikipedia.org/wiki/Solar_da_Marquesa_de_Santos",
     "coordinateSource": "https://pt.wikipedia.org/wiki/Solar_da_Marquesa_de_Santos",
+    "curated": true
+  },
+  {
+    "id": "sp-ponte-estaiada",
+    "name": "Ponte Estaiada",
+    "aliases": [
+      "Ponte Octávio Frias de Oliveira"
+    ],
+    "coords": [
+      -23.61278,
+      -46.69917
+    ],
+    "kind": "bridge",
+    "category": "Cultura",
+    "city": "São Paulo",
+    "address": "Ponte Estaiada, São Paulo, SP",
+    "photo": "https://thumb.wikimedia.org/wikipedia/commons/thumb/0/0e/Ponte_estaiada_Octavio_Frias_-_Sao_Paulo.jpg/330px-Ponte_estaiada_Octavio_Frias_-_Sao_Paulo.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+    "photoPage": "https://commons.wikimedia.org/wiki/File:Ponte_estaiada_Octavio_Frias_-_Sao_Paulo.jpg",
+    "photoCredit": "Marcosleal · CC BY-SA 3.0",
+    "photoLicense": "https://creativecommons.org/licenses/by-sa/3.0",
+    "sourceUrl": "https://pt.wikipedia.org/wiki/Ponte_Oct%C3%A1vio_Frias_de_Oliveira",
+    "coordinateSource": "https://pt.wikipedia.org/wiki/Ponte_Oct%C3%A1vio_Frias_de_Oliveira",
+    "curated": true
+  },
+  {
+    "id": "sp-edificio-italia",
+    "name": "Edifício Itália",
+    "coords": [
+      -23.54556,
+      -46.64361
+    ],
+    "kind": "viewpoint",
+    "category": "Natureza",
+    "city": "São Paulo",
+    "address": "Edifício Itália, São Paulo, SP",
+    "photo": "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/43/Edif%C3%ADcio_It%C3%A1lia-12151.jpg/330px-Edif%C3%ADcio_It%C3%A1lia-12151.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+    "photoPage": "https://commons.wikimedia.org/wiki/File:Edif%C3%ADcio_It%C3%A1lia-12151.jpg",
+    "photoCredit": "Paul R. Burley · CC BY-SA 4.0",
+    "photoLicense": "https://creativecommons.org/licenses/by-sa/4.0",
+    "sourceUrl": "https://pt.wikipedia.org/wiki/Edif%C3%ADcio_It%C3%A1lia",
+    "coordinateSource": "https://pt.wikipedia.org/wiki/Edif%C3%ADcio_It%C3%A1lia",
+    "curated": true
+  },
+  {
+    "id": "sp-nubank-parque",
+    "name": "Nubank Parque",
+    "coords": [
+      -23.527583,
+      -46.6785
+    ],
+    "kind": "attraction",
+    "category": "Atração",
+    "city": "São Paulo",
+    "address": "Nubank Parque, São Paulo, SP",
+    "photo": "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/86/NuBank_Parque_%2855293434390%29_%28cropped%29.jpg/330px-NuBank_Parque_%2855293434390%29_%28cropped%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+    "photoPage": "https://commons.wikimedia.org/wiki/File:NuBank_Parque_(55293434390)_(cropped).jpg",
+    "photoCredit": "Mílton Jung · CC BY 4.0",
+    "photoLicense": "https://creativecommons.org/licenses/by/4.0",
+    "sourceUrl": "https://pt.wikipedia.org/wiki/Nubank_Parque",
+    "coordinateSource": "https://pt.wikipedia.org/wiki/Nubank_Parque",
+    "curated": true
+  },
+  {
+    "id": "sp-estadio-do-morumbi",
+    "name": "Estádio do Morumbi",
+    "coords": [
+      -23.6,
+      -46.720139
+    ],
+    "kind": "attraction",
+    "category": "Atração",
+    "city": "São Paulo",
+    "address": "Estádio do Morumbi, São Paulo, SP",
+    "photo": "https://thumb.wikimedia.org/wikipedia/commons/thumb/7/77/Est%C3%A1dio_do_Morumbi.jpg/330px-Est%C3%A1dio_do_Morumbi.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+    "photoPage": "https://commons.wikimedia.org/wiki/File:Est%C3%A1dio_do_Morumbi.jpg",
+    "photoCredit": "Arne Müseler · CC BY-SA 3.0 de",
+    "photoLicense": "https://creativecommons.org/licenses/by-sa/3.0/de/deed.en",
+    "sourceUrl": "https://pt.wikipedia.org/wiki/Est%C3%A1dio_do_Morumbi",
+    "coordinateSource": "https://pt.wikipedia.org/wiki/Est%C3%A1dio_do_Morumbi",
     "curated": true
   },
   {
@@ -287,6 +419,91 @@ export const GREATER_SP_INLAND_EXPLORE_CATALOG: readonly ExplorePlace[] = [
     "tourismPurpose": "day_trip"
   },
   {
+    "id": "sp-vila-de-paranapiacaba",
+    "name": "Vila de Paranapiacaba",
+    "aliases": [
+      "Paranapiacaba"
+    ],
+    "coords": [
+      -23.7778,
+      -46.30139
+    ],
+    "kind": "historic",
+    "category": "Cultura",
+    "city": "Santo André",
+    "address": "Vila de Paranapiacaba, Santo André, SP",
+    "photo": "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/35/Vis%C3%A3o_Panor%C3%A2mica_da_Cidade.jpg/330px-Vis%C3%A3o_Panor%C3%A2mica_da_Cidade.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+    "photoPage": "https://commons.wikimedia.org/wiki/File:Vis%C3%A3o_Panor%C3%A2mica_da_Cidade.jpg",
+    "photoCredit": "Vertematti · CC BY-SA 4.0",
+    "photoLicense": "https://creativecommons.org/licenses/by-sa/4.0",
+    "sourceUrl": "https://pt.wikipedia.org/wiki/Paranapiacaba",
+    "coordinateSource": "https://pt.wikipedia.org/wiki/Paranapiacaba",
+    "curated": true,
+    "tourismPurpose": "day_trip"
+  },
+  {
+    "id": "sp-represa-billings",
+    "name": "Represa Billings",
+    "coords": [
+      -23.76667,
+      -46.62389
+    ],
+    "kind": "lake",
+    "category": "Natureza",
+    "city": "São Bernardo do Campo",
+    "address": "Represa Billings, São Bernardo do Campo, SP",
+    "photo": "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/c5/Billings_2008051703.jpg/330px-Billings_2008051703.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+    "photoPage": "https://commons.wikimedia.org/wiki/File:Billings_2008051703.jpg",
+    "photoCredit": "Hamilton Breternitz Furtado · CC BY 3.0",
+    "photoLicense": "https://creativecommons.org/licenses/by/3.0",
+    "sourceUrl": "https://pt.wikipedia.org/wiki/Represa_Billings",
+    "coordinateSource": "https://pt.wikipedia.org/wiki/Represa_Billings",
+    "curated": true
+  },
+  {
+    "id": "sp-santuario-nacional-de-aparecida",
+    "name": "Santuário Nacional de Aparecida",
+    "aliases": [
+      "Catedral Basílica de Nossa Senhora Aparecida"
+    ],
+    "coords": [
+      -22.850592,
+      -45.233836
+    ],
+    "kind": "church",
+    "category": "Cultura",
+    "city": "Aparecida",
+    "address": "Santuário Nacional de Aparecida, Aparecida, SP",
+    "photo": "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/55/Santu%C3%A1rio_Nacional_de_Aparecida_%28SP%29.jpg/330px-Santu%C3%A1rio_Nacional_de_Aparecida_%28SP%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+    "photoPage": "https://commons.wikimedia.org/wiki/File:Santu%C3%A1rio_Nacional_de_Aparecida_(SP).jpg",
+    "photoCredit": "Marcos Elias de Oliveira Júnior · CC0",
+    "photoLicense": "http://creativecommons.org/publicdomain/zero/1.0/deed.en",
+    "sourceUrl": "https://pt.wikipedia.org/wiki/Catedral_Bas%C3%ADlica_de_Nossa_Senhora_Aparecida",
+    "coordinateSource": "https://pt.wikipedia.org/wiki/Catedral_Bas%C3%ADlica_de_Nossa_Senhora_Aparecida",
+    "curated": true,
+    "tourismPurpose": "day_trip"
+  },
+  {
+    "id": "sp-sao-luiz-do-paraitinga",
+    "name": "São Luiz do Paraitinga",
+    "coords": [
+      -23.22194,
+      -45.31
+    ],
+    "kind": "city",
+    "category": "Cidade",
+    "city": "São Luiz do Paraitinga",
+    "address": "São Luiz do Paraitinga, SP",
+    "photo": "https://thumb.wikimedia.org/wikipedia/commons/thumb/0/0c/S%C3%A3o_Luiz_do_Paraitinga.jpg/330px-S%C3%A3o_Luiz_do_Paraitinga.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+    "photoPage": "https://commons.wikimedia.org/wiki/File:S%C3%A3o_Luiz_do_Paraitinga.jpg",
+    "photoCredit": "Governo do Estado de São Paulo · CC BY 2.0",
+    "photoLicense": "https://creativecommons.org/licenses/by/2.0",
+    "sourceUrl": "https://pt.wikipedia.org/wiki/S%C3%A3o_Luiz_do_Paraitinga",
+    "coordinateSource": "https://pt.wikipedia.org/wiki/S%C3%A3o_Luiz_do_Paraitinga",
+    "curated": true,
+    "tourismPurpose": "vacation"
+  },
+  {
     "id": "sp-bananal",
     "name": "Bananal",
     "coords": [
@@ -366,6 +583,26 @@ export const GREATER_SP_INLAND_EXPLORE_CATALOG: readonly ExplorePlace[] = [
     "tourismPurpose": "vacation"
   },
   {
+    "id": "sp-analandia",
+    "name": "Analândia",
+    "coords": [
+      -22.12583,
+      -47.66278
+    ],
+    "kind": "city",
+    "category": "Cidade",
+    "city": "Analândia",
+    "address": "Analândia, SP",
+    "photo": "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/63/Morro_do_Cuscuzeiro_-_Anal%C3%A2ndia.jpg/330px-Morro_do_Cuscuzeiro_-_Anal%C3%A2ndia.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+    "photoPage": "https://commons.wikimedia.org/wiki/File:Morro_do_Cuscuzeiro_-_Anal%C3%A2ndia.jpg",
+    "photoCredit": "Urbanetz · CC BY-SA 2.0",
+    "photoLicense": "https://creativecommons.org/licenses/by-sa/2.0",
+    "sourceUrl": "https://pt.wikipedia.org/wiki/Anal%C3%A2ndia",
+    "coordinateSource": "https://pt.wikipedia.org/wiki/Anal%C3%A2ndia",
+    "curated": true,
+    "tourismPurpose": "day_trip"
+  },
+  {
     "id": "sp-avare",
     "name": "Avaré",
     "coords": [
@@ -425,6 +662,66 @@ export const GREATER_SP_INLAND_EXPLORE_CATALOG: readonly ExplorePlace[] = [
     "tourismPurpose": "day_trip"
   },
   {
+    "id": "sp-monte-alegre-do-sul",
+    "name": "Monte Alegre do Sul",
+    "coords": [
+      -22.68194,
+      -46.68083
+    ],
+    "kind": "city",
+    "category": "Cidade",
+    "city": "Monte Alegre do Sul",
+    "address": "Monte Alegre do Sul, SP",
+    "photo": "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/38/Monte_Alegre_do_Sul_-_Portal_de_entrada.jpg/330px-Monte_Alegre_do_Sul_-_Portal_de_entrada.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+    "photoPage": "https://commons.wikimedia.org/wiki/File:Monte_Alegre_do_Sul_-_Portal_de_entrada.jpg",
+    "photoCredit": "Enio Prado · CC BY-SA 2.0",
+    "photoLicense": "https://creativecommons.org/licenses/by-sa/2.0",
+    "sourceUrl": "https://pt.wikipedia.org/wiki/Monte_Alegre_do_Sul",
+    "coordinateSource": "https://pt.wikipedia.org/wiki/Monte_Alegre_do_Sul",
+    "curated": true,
+    "tourismPurpose": "day_trip"
+  },
+  {
+    "id": "sp-pedreira",
+    "name": "Pedreira",
+    "coords": [
+      -22.74194,
+      -46.90083
+    ],
+    "kind": "city",
+    "category": "Cidade",
+    "city": "Pedreira",
+    "address": "Pedreira, SP",
+    "photo": "https://thumb.wikimedia.org/wikipedia/commons/thumb/d/d1/Pedreira_-_panoramio_%285%29.jpg/330px-Pedreira_-_panoramio_%285%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+    "photoPage": "https://commons.wikimedia.org/wiki/File:Pedreira_-_panoramio_(5).jpg",
+    "photoCredit": "enioprado · CC BY-SA 3.0",
+    "photoLicense": "https://creativecommons.org/licenses/by-sa/3.0",
+    "sourceUrl": "https://pt.wikipedia.org/wiki/Pedreira_(munic%C3%ADpio)",
+    "coordinateSource": "https://pt.wikipedia.org/wiki/Pedreira_(munic%C3%ADpio)",
+    "curated": true,
+    "tourismPurpose": "day_trip"
+  },
+  {
+    "id": "sp-lindoia",
+    "name": "Lindoia",
+    "coords": [
+      -22.52278,
+      -46.65
+    ],
+    "kind": "city",
+    "category": "Cidade",
+    "city": "Lindóia",
+    "address": "Lindóia, SP",
+    "photo": "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/21/Ponte_em_Arcos_-_Lind%C3%B3ia_-_20220423114351.jpg/330px-Ponte_em_Arcos_-_Lind%C3%B3ia_-_20220423114351.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+    "photoPage": "https://commons.wikimedia.org/wiki/File:Ponte_em_Arcos_-_Lind%C3%B3ia_-_20220423114351.jpg",
+    "photoCredit": "Joalpe · CC BY-SA 4.0",
+    "photoLicense": "https://creativecommons.org/licenses/by-sa/4.0",
+    "sourceUrl": "https://pt.wikipedia.org/wiki/Lindoia",
+    "coordinateSource": "https://pt.wikipedia.org/wiki/Lindoia",
+    "curated": true,
+    "tourismPurpose": "vacation"
+  },
+  {
     "id": "sp-jundiai",
     "name": "Jundiaí",
     "coords": [
@@ -462,6 +759,26 @@ export const GREATER_SP_INLAND_EXPLORE_CATALOG: readonly ExplorePlace[] = [
     "coordinateSource": "https://pt.wikipedia.org/wiki/Ibi%C3%BAna",
     "curated": true,
     "tourismPurpose": "day_trip"
+  },
+  {
+    "id": "sp-santa-rita-do-passa-quatro",
+    "name": "Santa Rita do Passa Quatro",
+    "coords": [
+      -21.71,
+      -47.4778
+    ],
+    "kind": "city",
+    "category": "Cidade",
+    "city": "Santa Rita do Passa Quatro",
+    "address": "Santa Rita do Passa Quatro, SP",
+    "photo": "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/28/Santa_Rita_do_Passa_Quatro_%28April_2018%29_30.jpg/330px-Santa_Rita_do_Passa_Quatro_%28April_2018%29_30.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+    "photoPage": "https://commons.wikimedia.org/wiki/File:Santa_Rita_do_Passa_Quatro_(April_2018)_30.jpg",
+    "photoCredit": "Sturm · CC BY-SA 4.0",
+    "photoLicense": "https://creativecommons.org/licenses/by-sa/4.0",
+    "sourceUrl": "https://pt.wikipedia.org/wiki/Santa_Rita_do_Passa_Quatro",
+    "coordinateSource": "https://pt.wikipedia.org/wiki/Santa_Rita_do_Passa_Quatro",
+    "curated": true,
+    "tourismPurpose": "vacation"
   },
   {
     "id": "sp-ribeirao-preto",
@@ -502,6 +819,26 @@ export const GREATER_SP_INLAND_EXPLORE_CATALOG: readonly ExplorePlace[] = [
     "curated": true
   },
   {
+    "id": "sp-tatui",
+    "name": "Tatuí",
+    "coords": [
+      -23.35583,
+      -47.85694
+    ],
+    "kind": "city",
+    "category": "Cidade",
+    "city": "Tatuí",
+    "address": "Tatuí, SP",
+    "photo": "https://thumb.wikimedia.org/wikipedia/commons/thumb/b/b7/Conservat%C3%B3rio_de_Tatu%C3%AD_%282005%29.jpg/330px-Conservat%C3%B3rio_de_Tatu%C3%AD_%282005%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+    "photoPage": "https://commons.wikimedia.org/wiki/File:Conservat%C3%B3rio_de_Tatu%C3%AD_(2005).jpg",
+    "photoCredit": "Paulo Rogério · CC BY-SA 3.0",
+    "photoLicense": "http://creativecommons.org/licenses/by-sa/3.0/",
+    "sourceUrl": "https://pt.wikipedia.org/wiki/Tatu%C3%AD",
+    "coordinateSource": "https://pt.wikipedia.org/wiki/Tatu%C3%AD",
+    "curated": true,
+    "tourismPurpose": "day_trip"
+  },
+  {
     "id": "sp-barretos",
     "name": "Barretos",
     "coords": [
@@ -519,6 +856,66 @@ export const GREATER_SP_INLAND_EXPLORE_CATALOG: readonly ExplorePlace[] = [
     "sourceUrl": "https://pt.wikipedia.org/wiki/Barretos",
     "coordinateSource": "https://pt.wikipedia.org/wiki/Barretos",
     "curated": true
+  },
+  {
+    "id": "sp-nazare-paulista",
+    "name": "Nazaré Paulista",
+    "coords": [
+      -23.18083,
+      -46.395
+    ],
+    "kind": "city",
+    "category": "Cidade",
+    "city": "Nazaré Paulista",
+    "address": "Nazaré Paulista, SP",
+    "photo": "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/c4/NazarePta.JPG/330px-NazarePta.JPG?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+    "photoPage": "https://commons.wikimedia.org/wiki/File:NazarePta.JPG",
+    "photoCredit": "Humberto Do Lago Müller · CC BY-SA 3.0",
+    "photoLicense": "https://creativecommons.org/licenses/by-sa/3.0",
+    "sourceUrl": "https://pt.wikipedia.org/wiki/Nazar%C3%A9_Paulista",
+    "coordinateSource": "https://pt.wikipedia.org/wiki/Nazar%C3%A9_Paulista",
+    "curated": true,
+    "tourismPurpose": "day_trip"
+  },
+  {
+    "id": "sp-piracaia",
+    "name": "Piracaia",
+    "coords": [
+      -23.05389,
+      -46.35778
+    ],
+    "kind": "city",
+    "category": "Cidade",
+    "city": "Piracaia",
+    "address": "Piracaia, SP",
+    "photo": "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/18/Cachoeira_do_Pi%C3%A3o.jpg/330px-Cachoeira_do_Pi%C3%A3o.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+    "photoPage": "https://commons.wikimedia.org/wiki/File:Cachoeira_do_Pi%C3%A3o.jpg",
+    "photoCredit": "Nelson Ricanelo de Godoy · CC BY-SA 4.0",
+    "photoLicense": "https://creativecommons.org/licenses/by-sa/4.0",
+    "sourceUrl": "https://pt.wikipedia.org/wiki/Piracaia",
+    "coordinateSource": "https://pt.wikipedia.org/wiki/Piracaia",
+    "curated": true,
+    "tourismPurpose": "day_trip"
+  },
+  {
+    "id": "sp-salto",
+    "name": "Salto",
+    "coords": [
+      -23.20083,
+      -47.28694
+    ],
+    "kind": "city",
+    "category": "Cidade",
+    "city": "Salto",
+    "address": "Salto, SP",
+    "photo": "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/c0/Salto_SP.jpg/330px-Salto_SP.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+    "photoPage": "https://commons.wikimedia.org/wiki/File:Salto_SP.jpg",
+    "photoCredit": "Governo do Estado de São Paulo · CC BY 2.0",
+    "photoLicense": "https://creativecommons.org/licenses/by/2.0",
+    "sourceUrl": "https://pt.wikipedia.org/wiki/Salto_(S%C3%A3o_Paulo)",
+    "coordinateSource": "https://pt.wikipedia.org/wiki/Salto_(S%C3%A3o_Paulo)",
+    "curated": true,
+    "tourismPurpose": "day_trip"
   },
   {
     "id": "sp-sao-jose-dos-campos",
@@ -576,6 +973,46 @@ export const GREATER_SP_INLAND_EXPLORE_CATALOG: readonly ExplorePlace[] = [
     "sourceUrl": "https://pt.wikipedia.org/wiki/Pindamonhangaba",
     "coordinateSource": "https://pt.wikipedia.org/wiki/Pindamonhangaba",
     "curated": true
+  },
+  {
+    "id": "sp-ilha-solteira",
+    "name": "Ilha Solteira",
+    "coords": [
+      -20.43278,
+      -51.34278
+    ],
+    "kind": "city",
+    "category": "Cidade",
+    "city": "Ilha Solteira",
+    "address": "Ilha Solteira, SP",
+    "photo": "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/ac/Placa_Eu_Amo_Ilha_Solteira.jpg/330px-Placa_Eu_Amo_Ilha_Solteira.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+    "photoPage": "https://commons.wikimedia.org/wiki/File:Placa_Eu_Amo_Ilha_Solteira.jpg",
+    "photoCredit": "Barão de Itararé · CC BY-SA 4.0",
+    "photoLicense": "https://creativecommons.org/licenses/by-sa/4.0",
+    "sourceUrl": "https://pt.wikipedia.org/wiki/Ilha_Solteira",
+    "coordinateSource": "https://pt.wikipedia.org/wiki/Ilha_Solteira",
+    "curated": true,
+    "tourismPurpose": "vacation"
+  },
+  {
+    "id": "sp-paraibuna",
+    "name": "Paraibuna",
+    "coords": [
+      -23.38583,
+      -45.66194
+    ],
+    "kind": "city",
+    "category": "Cidade",
+    "city": "Paraibuna",
+    "address": "Paraibuna, SP",
+    "photo": "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/67/Igreja_do_ros%C3%A1rio_e_Santa_Casa.jpg/330px-Igreja_do_ros%C3%A1rio_e_Santa_Casa.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+    "photoPage": "https://commons.wikimedia.org/wiki/File:Igreja_do_ros%C3%A1rio_e_Santa_Casa.jpg",
+    "photoCredit": "Paulo Roberto de Souza · CC BY-SA 2.0",
+    "photoLicense": "https://creativecommons.org/licenses/by-sa/2.0",
+    "sourceUrl": "https://pt.wikipedia.org/wiki/Paraibuna",
+    "coordinateSource": "https://pt.wikipedia.org/wiki/Paraibuna",
+    "curated": true,
+    "tourismPurpose": "day_trip"
   },
   {
     "id": "sp-pico-do-itapeva",
