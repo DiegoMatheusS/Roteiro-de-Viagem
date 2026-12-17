@@ -1,7 +1,8 @@
 import type { Express } from 'express';
 import type { FuelDatabase } from './db';
 import { clientIp, ApiError, asyncRoute, validate, now, auth, user } from './http';
-import { validateCoordinates, nearbyPlaceRows, roadRoute, osrmExclude, parseRouteAvoid, type MapFetch, type Coordinates } from './maps';
+import { validateCoordinates, nearbyPlaceRows, roadRoute, roadRoutingPath, osrmExclude, parseRouteAvoid, type MapFetch, type Coordinates } from './maps';
+import { fetchRouting } from './routing';
 import { privateRoadRoute } from './routeCache';
 import { avoidClosedRoads, closedRoadError, type RoadClosureService } from './roadClosures';
 import { findBlockingRoadClosure } from '../src/services/roadClosures';
@@ -64,14 +65,12 @@ export function registerItineraryRoutes(app: Express, options: { db: FuelDatabas
     limit(`alternatives:${clientIp(req)}`, 20, 60000);
     const origin = validate(() => validateCoordinates([req.body?.originCoords]))[0];
     const destination = validate(() => validateCoordinates([req.body?.destinationCoords]))[0];
-    const base = process.env.ROUTING_URL || 'https://router.project-osrm.org';
-    const path = `${origin[1]},${origin[0]};${destination[1]},${destination[0]}`;
-    const url = `${base}/route/v1/driving/${path}?overview=full&geometries=geojson&steps=true&alternatives=true`;
+    const path = `${roadRoutingPath('route', [origin, destination])}?overview=full&geometries=geojson&steps=true&alternatives=true`;
     // Preferências de rota (evitar pedágios/rodovias). Se o roteador não conseguir
     // atendê-las, a rota normal é usada e a resposta avisa com avoidApplied=false.
     let avoid = parseRouteAvoid(req.body?.avoid);
     const requestRoutes = async (exclude: string) => {
-      const response = await mapFetch(url + exclude, {signal:AbortSignal.timeout(18000),headers:{'User-Agent':'RoteiroDeViagem/1.0'}});
+      const response = await fetchRouting(path + exclude, mapFetch, {signal:AbortSignal.timeout(18000)});
       if (!response.ok) throw new Error('Serviço de rotas indisponível.');
       const body = await response.json() as any;
       if (body?.code !== 'Ok' || !Array.isArray(body.routes) || !body.routes.length) throw new Error('Sem rotas verificadas.');

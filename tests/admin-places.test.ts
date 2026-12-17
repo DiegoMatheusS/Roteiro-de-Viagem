@@ -200,7 +200,7 @@ test('diárias de hospedagem passam por revisão e preservam a cotação mais re
   } finally { await f.close(); }
 });
 
-test('SOS usa somente cadastros policiais ativos, mesmo com mapa externo disponível', async () => {
+test('SOS prioriza cadastros policiais ativos e só usa o OpenStreetMap onde não há cadastro', async () => {
   const manual = { ...draft, kind: 'police', name: 'Delegacia da Vila', lat: -23.542, lng: -46.66 };
   const imported = { type: 'node', id: 8901, lat: -23.55, lon: -46.66,
     tags: { amenity: 'police', name: 'Posto rodoviário do teste' } };
@@ -224,7 +224,8 @@ test('SOS usa somente cadastros policiais ativos, mesmo com mapa externo dispon�
         tags: { amenity: 'police', name: 'DELEGACIA DA VILA' } }] });
     }
     const target = new URL(String(url));
-    if (target.pathname.startsWith('/table/')) return new Response(null, { status: 501 });
+    // Any provider's table service (the fallback router lives under a path prefix).
+    if (target.pathname.includes('/table/')) return new Response(null, { status: 501 });
     const coords = target.pathname.split('/').at(-1)!.split(';').map(point => point.split(',').map(Number));
     routedTo.push(coords[1][1]);
     const distance = coords[1][1] === manual.lat ? 900 : 1800;
@@ -251,9 +252,12 @@ test('SOS usa somente cadastros policiais ativos, mesmo com mapa externo dispon�
     assert.equal((await remove(manualResult.body.id)).status, 200);
     providerUp = true;
     assert.equal((await search()).body.station.name, imported.tags.name);
+    assert.equal(discoveryCalls, 0, 'com cadastro ativo, não consulta a fonte externa');
     assert.equal((await remove(importResult.body.id)).status, 200);
-    assert.equal((await search()).status, 404);
-    assert.equal(discoveryCalls, 0, 'sem cadastro ativo, não consulta a fonte externa');
+    const fallback = await search();
+    assert.equal(fallback.status, 200);
+    assert.deepEqual(fallback.body.station, { name: 'DELEGACIA DA VILA', coords: [manual.lat, manual.lng], source: 'osm' });
+    assert.equal(discoveryCalls, 1, 'sem cadastro ativo, o SOS consulta o OpenStreetMap uma vez por região');
   } finally { await f.close(); }
 });
 

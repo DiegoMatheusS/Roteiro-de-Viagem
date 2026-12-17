@@ -1,10 +1,12 @@
 import type { Express } from 'express';
 import type { FuelDatabase } from './db';
 import { ApiError, asyncRoute, clientIp, validate } from './http';
-import { nearbyPlaceRows, roadRoute, roadRoutingEndpoint, validateCoordinates, type Coordinates, type MapFetch } from './maps';
+import { nearbyPlaceRows, roadRoute, roadRoutingPath, validateCoordinates, type Coordinates, type MapFetch } from './maps';
+import { fetchRouting } from './routing';
 import { distanceBetweenKm } from '../src/services/gpsTracking';
 import { sampleRoutePath } from '../src/types/itinerary';
 import type { NearbyPoliceStation, PoliceRoute } from '../src/types/policeRoute';
+import { nearbyOsmPolice } from './osmPolice';
 
 const SEARCH_RADIUS_KM = 50;
 const MAX_CANDIDATES = 6;
@@ -14,30 +16,45 @@ const MAX_ORIGIN_SNAP_KM = 0.5;
 const MAX_STATION_SNAP_KM = 0.35;
 type Station = PoliceRoute['station'];
 
-function selectPoliceStations(db: FuelDatabase, origin: Coordinates): Station[] {
-  // Only active, admin-managed police facilities. No external POI discovery.
-  const ranked = nearbyPlaceRows(db, [origin], SEARCH_RADIUS_KM, { kind: 'police' })
+/** Admin-managed active police units within the SOS radius, nearest first. */
+function managedPoliceStations(db: FuelDatabase, origin: Coordinates): NearbyPoliceStation[] {
+  return nearbyPlaceRows(db, [origin], SEARCH_RADIUS_KM, { kind: 'police' })
     .filter(row => row.managed && row.active)
-    .map(row => ({ station: { name: row.name, coords: [row.lat, row.lng] as Coordinates },
-      distance: distanceBetweenKm(origin, [row.lat, row.lng]) }))
-    .sort((a, b) => a.distance - b.distance);
-  const stations: Station[] = [];
+    .map(row => ({ name: String(row.name), coords: [row.lat, row.lng] as Coordinates,
+      distanceKm: distanceBetweenKm(origin, [row.lat, row.lng]),
+      address: typeof row.address === 'string' && row.address.trim() ? row.address.trim() : undefined,
+      phone: typeof row.phone === 'string' && row.phone.trim() ? row.phone.trim() : undefined }))
+    .sort((a, b) => a.distanceKm - b.distanceKm);
+}
+
+/** Managed units win. Only where the admin registered none within the radius,
+ * public OpenStreetMap police facilities fill the gap (marked source 'osm'). */
+async function policeCandidates(db: FuelDatabase, origin: Coordinates, mapFetch: MapFetch, max: number) {
   const names = new Intl.Collator('pt-BR', { sensitivity: 'base' });
-  for (const { station } of ranked) {
-    if (stations.some(other => names.compare(other.name, station.name) === 0 &&
+  let ranked = managedPoliceStations(db, origin);
+  if (!ranked.length) ranked = (await nearbyOsmPolice(db, origin, SEARCH_RADIUS_KM, mapFetch))
+    .map(station => ({ ...station, distanceKm: distanceBetweenKm(origin, station.coords) }));
+  const result: NearbyPoliceStation[] = [];
+  for (const station of ranked) {
+    if (result.some(other => names.compare(other.name, station.name) === 0 &&
       distanceBetweenKm(other.coords, station.coords) < 0.05)) continue;
-    stations.push(station);
-    if (stations.length === MAX_CANDIDATES) break;
+    result.push(station);
+    if (result.length === max) break;
   }
-  return stations;
+  return result;
+}
+
+async function selectPoliceStations(db: FuelDatabase, origin: Coordinates, mapFetch: MapFetch): Promise<Station[]> {
+  return (await policeCandidates(db, origin, mapFetch, MAX_CANDIDATES))
+    .map(({ name, coords, source }) => source ? { name, coords, source } : { name, coords });
 }
 
 async function nearestStationByRoad(origin: Coordinates, stations: Station[], mapFetch: MapFetch) {
-  const endpoint = roadRoutingEndpoint('table', [origin, ...stations.map(station => station.coords)]);
+  const path = roadRoutingPath('table', [origin, ...stations.map(station => station.coords)]);
   const destinations = stations.map((_, index) => index + 1).join(';');
-  const response = await mapFetch(`${endpoint}?sources=0&destinations=${destinations}&annotations=distance`, {
-    signal: AbortSignal.timeout(TABLE_TIMEOUT_MS), headers: { 'User-Agent': 'RoteiroDeViagem/1.0' }
-  });
+  // The table is only a shortcut; a slow provider must not wait for a hedge.
+  const response = await fetchRouting(`${path}?sources=0&destinations=${destinations}&annotations=distance`, mapFetch,
+    { signal: AbortSignal.timeout(TABLE_TIMEOUT_MS) }, { hedgeMs: TABLE_TIMEOUT_MS });
   if (!response.ok) return null;
   const table = await response.json() as {
     code?: string;
@@ -101,26 +118,13 @@ async function findPoliceRoute(origin: Coordinates, stations: Station[], mapFetc
   }
 }
 
-/** Fast SOS lookup: admin-managed police units by straight-line distance.
- * Database only, no routing provider, so it answers in milliseconds even when
- * the road router is slow or offline. Accepts a coarse GPS fix. */
-export function nearestPoliceStations(db: FuelDatabase, origin: Coordinates, max = 3): NearbyPoliceStation[] {
-  const names = new Intl.Collator('pt-BR', { sensitivity: 'base' });
-  const result: NearbyPoliceStation[] = [];
-  const ranked = nearbyPlaceRows(db, [origin], SEARCH_RADIUS_KM, { kind: 'police' })
-    .filter(row => row.managed && row.active)
-    .map(row => ({ row, distanceKm: distanceBetweenKm(origin, [row.lat, row.lng]) }))
-    .sort((a, b) => a.distanceKm - b.distanceKm);
-  for (const { row, distanceKm } of ranked) {
-    const coords = [row.lat, row.lng] as Coordinates;
-    if (result.some(other => names.compare(other.name, row.name) === 0 &&
-      distanceBetweenKm(other.coords, coords) < 0.05)) continue;
-    result.push({ name: String(row.name), coords, distanceKm: Math.round(distanceKm * 10) / 10,
-      address: typeof row.address === 'string' && row.address.trim() ? row.address.trim() : undefined,
-      phone: typeof row.phone === 'string' && row.phone.trim() ? row.phone.trim() : undefined });
-    if (result.length === max) break;
-  }
-  return result;
+/** Fast SOS lookup by straight-line distance, with no routing provider involved.
+ * Admin-managed units come from the database in milliseconds; only where none
+ * exists within the radius it consults the cached OpenStreetMap fallback. */
+export async function nearestPoliceStations(db: FuelDatabase, origin: Coordinates, mapFetch: MapFetch,
+  max = 3): Promise<NearbyPoliceStation[]> {
+  return (await policeCandidates(db, origin, mapFetch, max))
+    .map(station => ({ ...station, distanceKm: Math.round(station.distanceKm * 10) / 10 }));
 }
 
 export function registerPoliceRoute(app: Express, db: FuelDatabase, mapFetch: MapFetch,
@@ -128,15 +132,15 @@ export function registerPoliceRoute(app: Express, db: FuelDatabase, mapFetch: Ma
   app.post('/api/sos/nearest-police', asyncRoute(async (req, res) => {
     const [origin] = validate(() => validateCoordinates([req.body?.originCoords], 1));
     limit(`sos-nearest-police:${clientIp(req)}`, 30, 60_000);
-    res.json({ stations: nearestPoliceStations(db, origin) });
+    res.json({ stations: await nearestPoliceStations(db, origin, mapFetch) });
   }));
   app.post('/api/sos/police-route', asyncRoute(async (req, res) => {
     const [origin] = validate(() => validateCoordinates([req.body?.originCoords], 1));
     limit(`sos-police-route:${clientIp(req)}`, 6, 60_000);
-    const stations = selectPoliceStations(db, origin);
-    if (!stations.length) throw new ApiError('Nenhuma delegacia ou posto policial cadastrado na região.', 404);
+    const stations = await selectPoliceStations(db, origin, mapFetch);
+    if (!stations.length) throw new ApiError('Nenhuma delegacia ou posto policial encontrado na região.', 404);
     const nearest = await findPoliceRoute(origin, stations, mapFetch);
-    if (!nearest) throw new ApiError('Não foi possível traçar uma rota por estrada até uma unidade policial cadastrada. Tente novamente.', 503);
+    if (!nearest) throw new ApiError('Não foi possível traçar uma rota por estrada até uma unidade policial. Tente novamente.', 503);
     res.json(nearest);
   }));
 }

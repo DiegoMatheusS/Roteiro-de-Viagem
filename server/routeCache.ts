@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { FuelDatabase } from './db';
 import { osrmExclude, roadRoute, type Coordinates, type MapFetch, type RouteAvoid } from './maps';
+import { primaryRoutingUrl } from './routing';
 
 // Routes may include a person's home or precise GPS origin.
 // Cache only in the owner's account; never expose to the public geocoding index.
@@ -28,7 +29,7 @@ export async function privateRoadRoute(
   points: Coordinates[], fetcher: MapFetch = fetch, withGeometry = true, avoid?: RouteAvoid
 ): Promise<CachedRoad> {
   if (!ownerId) return roadRoute(points, fetcher, withGeometry, { avoid });
-  const origin = process.env.ROUTING_URL || 'https://router.project-osrm.org';
+  const origin = primaryRoutingUrl();
   const key = createHash('sha256').update(JSON.stringify({
     origin, withGeometry, instructionsVersion: 2, ...(osrmExclude(avoid) ? { exclude: osrmExclude(avoid) } : {}), points: points.map(pair => pair.map(value => Number(value.toFixed(6))))
   })).digest('hex');
