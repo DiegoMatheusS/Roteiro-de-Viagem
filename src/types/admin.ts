@@ -12,6 +12,8 @@ export const PLACE_KINDS = [
   { id: 'hotel', label: 'Hotel', icon: '🏨' },
   { id: 'city', label: 'Cidade ou destino', icon: '📍' },
   { id: 'viewpoint', label: 'Mirante', icon: '🌄' },
+  { id: 'peak', label: 'Pico ou montanha', icon: '⛰️' },
+  { id: 'lighthouse', label: 'Farol', icon: '🗼' },
   { id: 'park', label: 'Parque', icon: '🌳' },
   { id: 'square', label: 'Praça', icon: '🛝' },
   { id: 'museum', label: 'Museu', icon: '🏛️' },
@@ -28,7 +30,7 @@ export const PLACE_KINDS = [
   { id: 'attraction', label: 'Outra atração turística', icon: '📍' },
   { id: 'other', label: 'Outro estabelecimento', icon: '📍' }
 ] as const;
-export const TOURIST_PLACE_KINDS = ['city', 'waterfall', 'lake', 'viewpoint', 'park', 'square', 'museum', 'theatre', 'scenic_road', 'tourist_street', 'bridge', 'church', 'landmark', 'historic', 'beach', 'trail', 'nature_reserve', 'attraction'] as const;
+export const TOURIST_PLACE_KINDS = ['city', 'waterfall', 'lake', 'viewpoint', 'peak', 'lighthouse', 'park', 'square', 'museum', 'theatre', 'scenic_road', 'tourist_street', 'bridge', 'church', 'landmark', 'historic', 'beach', 'trail', 'nature_reserve', 'attraction'] as const;
 export const TOURISM_PURPOSES = [
   { id: 'vacation', label: 'Ideal para férias' },
   { id: 'day_trip', label: 'Passeio comum' }

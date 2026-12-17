@@ -7,6 +7,8 @@ import {addressDto,publicAddressMatches} from './addressIndex';
 import {addressMatches,addressQueryTokens,addressSearchText,matchingPostcode,normalizePostcode,parseAddressParts,requestedPostcode} from '../src/services/addressDetails';
 import {matchingHouseNumber,rankLocationSuggestions,requestedHouseNumber} from '../src/services/locationSuggestions';
 import {isStreetAddressQuery,streetQueryForManualPin} from '../src/services/manualAddressPin';
+import {searchMunicipalities} from './municipalities';
+import {normalizeAddressText} from '../src/services/locationSuggestions';
 import type {LocationSelection} from '../src/types/itinerary';
 import type {AddressParts} from '../src/types/address';
 
@@ -32,6 +34,18 @@ export function registerAddressRoutes(app:Express,{db,limit}:{db:FuelDatabase;li
     const saved=owner?(db.prepare('SELECT * FROM user_saved_locations WHERE user_id=? ORDER BY saved_at DESC LIMIT 50').all(owner) as any[])
       .map(row=>({...row,parts_json:JSON.stringify(parseAddressParts(row.address))})).map(addressDto).filter(place=>addressMatches(q,place)):[];
     let matches=rankLocationSuggestions(q,[...personal,...saved,...publicAddressMatches(db,q)],bias);
+    // Nome de cidade: o município exato vem primeiro (SP antes de homônimos de
+    // outros estados), em vez de rua homônima de outra cidade ("Santos" não
+    // pode trazer "Alameda Santos, São Paulo" no topo).
+    if(!isStreetAddressQuery(q)&&!requestedPostcode(q)&&!requestedHouseNumber(q)){
+      const normalized=normalizeAddressText(q).replace(/\s+(sp|sao paulo)$/,'');
+      const cities=searchMunicipalities(q)
+        .filter(city=>normalizeAddressText(city.name)===normalized)
+        .sort((a,b)=>(a.uf==='SP'?0:1)-(b.uf==='SP'?0:1))
+        .map(city=>({id:`ibge:${city.code}`,name:city.name,address:`${city.name}, ${city.uf}`,
+          coords:city.coords,category:'city',addressParts:{city:city.name,state:city.uf}}));
+      if(cities.length)matches=[...cities,...matches.filter(place=>!cities.some(city=>city.name===place.name&&place.category==='city'))];
+    }
     const postcode=requestedPostcode(q);if(postcode)matches=matches.filter(place=>matchingPostcode(place,postcode));
     const number=requestedHouseNumber(q);
     const numbered=number?matches.filter(place=>matchingHouseNumber(place,number)):matches;

@@ -2,7 +2,7 @@
 
 /** Places the car drives along or over, not a stop: a famous street, a bridge, a scenic road. */
 export const PASS_THROUGH_KINDS = new Set(['tourist_street', 'bridge', 'scenic_road']);
-export const SCENIC_KINDS = new Set(['waterfall', 'viewpoint', 'museum', 'park', 'attraction', 'historic', 'nature_reserve', 'beach',
+export const SCENIC_KINDS = new Set(['waterfall', 'viewpoint', 'peak', 'lighthouse', 'museum', 'park', 'attraction', 'historic', 'nature_reserve', 'beach',
   'church', 'landmark', ...PASS_THROUGH_KINDS]);
 const WEIGHTS: Record<string, number> = {
   waterfall: 11, viewpoint: 10, beach: 10, nature_reserve: 9,
