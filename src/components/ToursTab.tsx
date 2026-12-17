@@ -1,4 +1,4 @@
-import {useEffect,useMemo,useRef,useState,type CSSProperties,type PointerEvent} from 'react';
+import {useCallback,useEffect,useMemo,useRef,useState,type CSSProperties,type PointerEvent} from 'react';
 import {routeCoordinates} from '../services/routeTarget';
 import {Bookmark,ChevronRight,ChevronUp,Compass,Droplets,Flag,Landmark,LocateFixed,MapPin,Mic,Route,Search,Trees,Waves,X,Luggage} from 'lucide-react';
 import type {TripPlan,Vehicle} from '../types';
@@ -13,10 +13,13 @@ import {useExplorePhotos} from '../hooks/useExplorePhotos';
 import {useGpsPermissionAction} from '../hooks/useGpsPermissionAction';
 import {InteractiveMap} from './InteractiveMap';
 import {TripPreviewScreen} from './TripPreviewScreen';
-import {DestinationStops} from './DestinationStops';
+import {RouteSupportStops} from './RouteSupportStops';
 import {ExplorePlacePhoto} from './ExplorePlacePhoto';
 import {fetchRouteChoices,choiceToTrip} from '../services/routeChoices';
 import {prepareRoadPreview} from '../services/itinerary';
+import {searchLocations} from '../services/locationSearch';
+import {orderStopsAlongRoute,type RouteSupportItem} from '../services/routeSupport';
+import type {LocationSelection} from '../types/itinerary';
 import {GUEST_NAVIGATION_VEHICLE} from '../services/guestNavigationVehicle';
 import '../role-explore-figma.css';
 
@@ -86,6 +89,28 @@ export function ToursTab({currentVehicle,onStartTrip,onSaveTrip,savedTripIds}:To
   const [preview,setPreview]=useState<TripPlan|null>(null);
   const [previewDestination,setPreviewDestination]=useState<string|null>(null);
   const [previewError,setPreviewError]=useState('');
+  /** Route before any stop was added: "Pelo caminho" keeps listing the same road. */
+  const [supportRoute,setSupportRoute]=useState<[number,number][]>([]);
+  const [supportPins,setSupportPins]=useState<Place[]>([]);
+  const [supportFocus,setSupportFocus]=useState<[number,number]|null>(null);
+  const showSupportOnMap=useCallback((items:RouteSupportItem[])=>setSupportPins(items.filter(item=>item.onMap)
+    .map(item=>({id:item.id,name:item.name,kind:item.kind as Place['kind'],lat:item.coords[0],lng:item.coords[1],
+      address:item.address||'',sourceUrl:'',description:'',website:'',phone:item.phone||'',active:true,managed:item.verified}))),[]);
+  /** Any city or address, not only registered destinations ("Belo Horizonte"). */
+  const [cityResults,setCityResults]=useState<LocationSelection[]>([]);
+  useEffect(()=>{
+    const text=query.trim();
+    setCityResults([]);
+    if(text.length<3)return;
+    const controller=new AbortController();
+    const timer=window.setTimeout(()=>{
+      void searchLocations(text,origin,controller.signal).then(result=>{
+        if(controller.signal.aborted)return;
+        setCityResults(result.results.filter(place=>place.coords&&place.coords.length===2).slice(0,3));
+      }).catch(()=>{/* A busca de cidades é um atalho; os passeios cadastrados continuam na lista. */});
+    },450);
+    return()=>{controller.abort();window.clearTimeout(timer);};
+  },[query]);
   const [voiceError,setVoiceError]=useState('');
   const pending=useRef<AbortController|null>(null);
   useEffect(()=>()=>pending.current?.abort(),[]);
@@ -122,6 +147,7 @@ export function ToursTab({currentVehicle,onStartTrip,onSaveTrip,savedTripIds}:To
       else if(startNow&&!vacation)onStartTrip(verified);
       else{
         setPreviewDestination(vacation?place.id:null);
+        setSupportRoute(vacation?verified.routePath:[]);setSupportPins([]);setSupportFocus(null);
         setPreviewError('');
         setPreview(verified);
       }
@@ -133,18 +159,20 @@ export function ToursTab({currentVehicle,onStartTrip,onSaveTrip,savedTripIds}:To
   };
   const closePreview=()=>{
     pending.current?.abort();
-    setPreview(null);setPreviewDestination(null);setPreviewError('');
+    setPreview(null);setPreviewDestination(null);setPreviewError('');setSupportRoute([]);setSupportPins([]);setSupportFocus(null);
   };
-  const toggleStop=async(place:Place)=>{
+  const toggleStop=async(place:{id:string;name:string;coords:[number,number];kind:string})=>{
     if(!preview||pending.current)return;
     const controller=new AbortController();
     pending.current=controller;
     setBusyId(place.id);setPreviewError('');
     const stops=preview.manualStops??[];
+    // A new stop goes where it sits along the road, not always last.
     const nextStops=stops.some(stop=>stop.location.id===place.id)
       ? stops.filter(stop=>stop.location.id!==place.id)
-      : [...stops,{id:crypto.randomUUID(),stayMinutes:0,location:{id:place.id,name:place.name,
-          coords:[place.lat,place.lng] as [number,number],category:place.kind}}];
+      : orderStopsAlongRoute(supportRoute.length>1?supportRoute:preview.routePath,
+        [...stops,{id:crypto.randomUUID(),stayMinutes:0,location:{id:place.id,name:place.name,
+          coords:place.coords,category:place.kind}}],stop=>stop.location.coords);
     try{
       const next=await prepareRoadPreview({...preview,manualStops:nextStops},currentVehicle||GUEST_NAVIGATION_VEHICLE,controller.signal);
       if(!controller.signal.aborted)setPreview(next);
@@ -271,6 +299,20 @@ export function ToursTab({currentVehicle,onStartTrip,onSaveTrip,savedTripIds}:To
       {gps.status!=='ready'&&<div className="rdv-explore-gps-hint">
         <button type="button" onClick={()=>void permission.request()}>Ativar GPS</button>
       </div>}
+      {cityResults.length>0&&<div className="rdv-explore-city-trips" role="group" aria-label="Viajar para uma cidade">
+        <p className="rdv-explore-city-title">Viajar para</p>
+        {cityResults.map(city=>{
+          const id=`city:${city.id??`${city.coords![0].toFixed(4)},${city.coords![1].toFixed(4)}`}`;
+          return <button key={id} type="button" disabled={busyId!==null}
+            aria-label={`Planejar viagem de férias para ${city.name}`}
+            onClick={()=>void loadRoute({id,name:city.name,coords:city.coords!,tourismPurpose:'vacation'})}
+            className="rdv-explore-city-trip">
+            <Luggage size={17} strokeWidth={1.6} aria-hidden="true"/>
+            <span><strong>{city.name}</strong>{city.address&&city.address!==city.name&&<small>{city.address}</small>}</span>
+            {busyId===id?<span className="rdv-explore-city-busy">Calculando…</span>:<ChevronRight size={16} aria-hidden="true"/>}
+          </button>;
+        })}
+      </div>}
       <div className="rdv-explore-list" aria-label="Passeios encontrados">
         {visible.map(source=>{
           const place={...source,...(photos[source.id]||{})};
@@ -311,7 +353,7 @@ export function ToursTab({currentVehicle,onStartTrip,onSaveTrip,savedTripIds}:To
         })}
         {visible.length<filtered.length&&<button type="button" className="rdv-explore-more"
           onClick={()=>setVisibleCount(count=>count+PAGE_SIZE)}>Mostrar mais</button>}
-        {filtered.length===0&&<div className="rdv-explore-empty">
+        {filtered.length===0&&cityResults.length===0&&<div className="rdv-explore-empty">
           <Compass size={24} strokeWidth={1.5}/>
           <strong>{(filter==='vacation'||filter==='day_trip')&&classifiedStatus!=='ready'
             ? classifiedStatus==='loading'?'Carregando destinos…':'Não foi possível carregar os destinos.'
@@ -325,8 +367,11 @@ export function ToursTab({currentVehicle,onStartTrip,onSaveTrip,savedTripIds}:To
       vehicleType={currentVehicle?.type||'motorcycle'} isSaved={savedTripIds.includes(preview.id)}
       onClose={closePreview} onAdjust={closePreview}
       mapEditing={busyId!==null} mapEditError={previewError}
-      routeDetails={previewDestination&&<DestinationStops key={previewDestination} id={previewDestination}
-        stops={preview.manualStops??[]} busy={busyId!==null} onToggle={place=>void toggleStop(place)}/>}
+      highlightPlaces={previewDestination?supportPins:undefined} focusedCoords={supportFocus}
+      routeDetails={previewDestination&&supportRoute.length>1&&<RouteSupportStops key={previewDestination}
+        routePath={supportRoute} stops={preview.manualStops??[]} busy={busyId!==null}
+        onToggle={item=>void toggleStop(item)} onShowOnMap={showSupportOnMap}
+        onFocus={item=>setSupportFocus([...item.coords])}/>}
       onSave={()=>onSaveTrip(preview)}
       onStart={()=>{onStartTrip(preview);closePreview();}}/>}
   </section>;

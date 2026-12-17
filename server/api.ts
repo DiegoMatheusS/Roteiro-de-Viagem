@@ -26,6 +26,7 @@ import { registerWeatherRoutes } from './weather';
 import { registerTollRoutes } from './tolls';
 import { registerRoadAlertRoutes } from './roadAlerts';
 import { registerPoliceRoute } from './policeRoute';
+import { registerRouteSupportRoutes } from './routeSupport';
 import { verifyGoogleCredential, canAutoLinkGoogleIdentity } from './googleAuth';
 import { stationOpeningStatus } from './openingHours';
 import {registerTrafficRoutes,type TrafficOptions} from './trafficCore';
@@ -109,6 +110,7 @@ export function createApi(options: { db: FuelDatabase; sanitizePhoto:(buffer:Buf
   registerItineraryRoutes(app, { db, mapFetch: options.mapFetch, limit, roadClosures,
     trafficKey: options.traffic?.key || (() => process.env.TOMTOM_TRAFFIC_API_KEY || '') });
   registerTouristRoutes(app, { db, mapFetch: options.mapFetch, limit, roadClosures });
+  registerRouteSupportRoutes(app, { db, mapFetch: options.mapFetch, limit });
   registerSharingRoutes(app, db, limit);
   registerTravelerStateRoutes(app, db, limit);
   registerConvoyRoutes(app, db, limit);

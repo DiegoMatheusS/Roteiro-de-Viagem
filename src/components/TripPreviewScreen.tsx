@@ -1,7 +1,7 @@
 import React, {useRef,useState,type CSSProperties,type PointerEvent} from 'react';
 import {ArrowLeft, Bookmark, Check, Expand, Minimize2, Navigation2, Play, RefreshCw, Route, RotateCcw} from 'lucide-react';
 import type {TripPlan, VehicleType} from '../types';
-import {TOURISM_PURPOSES} from '../types/admin';
+import {TOURISM_PURPOSES,type Place} from '../types/admin';
 import {InteractiveMap} from './InteractiveMap';
 
 interface TripPreviewScreenProps {
@@ -19,6 +19,10 @@ interface TripPreviewScreenProps {
   mapEditing?:boolean;
   mapEditError?:string;
   routeDetails?: React.ReactNode;
+  /** Places pinned on the trip map, such as the "Pelo caminho" group being viewed. */
+  highlightPlaces?: Place[];
+  /** Centers the trip map on a place picked from the details. */
+  focusedCoords?: [number,number]|null;
 }
 
 function formatDistance(distance:number):string {
@@ -33,7 +37,7 @@ function formatDuration(durationMinutes:number):string {
 /** Tela 3/7: visual do Figma, usando dados e geometria da rota verificada. */
 export function TripPreviewScreen({
   trip, vehicleType, isSaved, error, onClose, onAdjust, onStart, onSave,
-  onRegenerate, regenerating = false, onDragWaypoint, mapEditing=false, mapEditError='', routeDetails
+  onRegenerate, regenerating = false, onDragWaypoint, mapEditing=false, mapEditError='', routeDetails, highlightPlaces, focusedCoords
 }:TripPreviewScreenProps) {
   const [mapExpanded,setMapExpanded]=useState(false);
   const [panelSize,setPanelSize]=useState<'compact'|'normal'|'expanded'>('normal');
@@ -81,7 +85,8 @@ export function TripPreviewScreen({
           routePath={trip.routePath} navigationMode={false}
           blueRoute showFuelStations={false}
           onDragWaypoint={mapEditing?undefined:onDragWaypoint}
-          stops={trip.stops} tolls={trip.tolls||[]}
+          stops={trip.stops} tolls={trip.tolls||[]} highlightPlaces={highlightPlaces}
+          focusedCoords={focusedCoords} focusedZoom={14}
           tollVehicleType={vehicleType} className="w-full h-full"/>
       </div>
       <header className="rdv-preview-header">

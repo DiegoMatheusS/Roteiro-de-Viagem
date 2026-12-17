@@ -111,8 +111,13 @@ export default function StandaloneNavigationMap(props:MapRendererProps & {onUnav
   const nearbyPlaces=useNearbyPlaces(placeViewport?.points||EMPTY_POINTS,
     (props.showPlaces??true)&&Boolean(placeViewport),placeViewport?.radiusKm??5,
     {bounds:placeViewport?.bounds,refreshMs:MAP_PLACES_REFRESH_MS,includeFuel:true});
-  const places=useMemo(()=>props.showFuelStations===false?nearbyPlaces.filter(place=>place.kind!=='fuel'):nearbyPlaces,
-    [nearbyPlaces,props.showFuelStations]);
+  const places=useMemo(()=>{
+    const base=props.showFuelStations===false?nearbyPlaces.filter(place=>place.kind!=='fuel'):nearbyPlaces;
+    const pinned=props.highlightPlaces||[];
+    if(!pinned.length)return base;
+    const ids=new Set(pinned.map(place=>place.id));
+    return [...base.filter(place=>!ids.has(place.id)),...pinned];
+  },[nearbyPlaces,props.showFuelStations,props.highlightPlaces]);
   const data=useRef({stations:fuel.stations,places});data.current={stations:fuel.stations,places};
   const runtime=useRef<{render:()=>void;orient:()=>void;interacting:()=>boolean;
     setBaseStyle:(style:MapStyleType)=>void;
