@@ -5,7 +5,7 @@ import type { DeviceLocation } from '../services/locationService';
 import {
   eligibleAutomaticReroute,evaluateOffRoute,initialOffRouteState,
   requestAutomaticReroute,confirmStopArrival,initialStopArrivalState,
-  routeNeedsRefreshAfterStop,isReliableStopRefreshFix,canApplyRerouteFromLatestGps,REROUTE_COOLDOWN_MS,
+  routeNeedsRefreshAfterStop,isReliableStopRefreshFix,canApplyRerouteFromLatestGps,REROUTE_COOLDOWN_MS,REROUTE_MAX_BACKOFF_MS,withRerouteTimeout,
   eligibleWaypointReroute,pendingRouteWaypoints,requestWaypointReroute,
   type ReroutedNavigation
 } from '../services/autoReroute';
@@ -28,6 +28,8 @@ export function useAutoReroute(options:{
   const lastRouteKey=useRef('');
   const current=useRef(options);current.current=options;
   const inflight=useRef<AbortController|null>(null);
+  /** Consecutive failed requests: each one doubles the wait before the next. */
+  const failures=useRef(0);
   const noticeTimer=useRef<ReturnType<typeof setTimeout>|null>(null);
   const clearNotice=()=>{
     if(noticeTimer.current!==null){clearTimeout(noticeTimer.current);noticeTimer.current=null;}
@@ -37,6 +39,7 @@ export function useAutoReroute(options:{
     const oldTrip=lastRouteKey.current.split(':')[0];
     // Preserve the request throttle when a request replaces the route.
     const lastAttemptAt=oldTrip===options.trip.id?state.current.lastAttemptAt:0;
+    if(oldTrip!==options.trip.id)failures.current=0;
     state.current={...initialOffRouteState(),lastAttemptAt};
     stopArrival.current=initialStopArrivalState();
     lastRouteKey.current=routeKey;
@@ -91,12 +94,20 @@ export function useAutoReroute(options:{
     const plannedSkipKey=(options.trip.navigationSkippedStopIds||[]).join('|');
     const plannedRouteVersion=options.trip.navigationReroute?.updatedAt||'original';
     inflight.current=controller;
+    // A failing server must not be asked again every 10 s for the whole drive:
+    // 10 s, 20 s, 40 s, then once a minute until a request works.
+    const backOff=()=>{
+      failures.current+=1;
+      const wait=Math.min(REROUTE_MAX_BACKOFF_MS,REROUTE_COOLDOWN_MS*2**(failures.current-1));
+      state.current={...state.current,lastAttemptAt:Math.max(state.current.lastAttemptAt,
+        Date.now()+wait-REROUTE_COOLDOWN_MS)};
+    };
     clearNotice();setNotice('recalculating');
-    const request=itinerary
+    const request=withRerouteTimeout(itinerary
       ?requestAutomaticReroute(options.trip,fix.coords,options.trackedDistanceKm,controller.signal)
       :requestWaypointReroute(options.trip,fix.coords,
         pendingRouteWaypoints(options.trip,route,state.current.progressMeters??null,fix.coords),
-        options.trackedDistanceKm,controller.signal);
+        options.trackedDistanceKm,controller.signal));
     void request
       .then(next=>{
         if(controller.signal.aborted || !current.current.enabled ||
@@ -110,10 +121,11 @@ export function useAutoReroute(options:{
         }
         const live=current.current.position;
         // Do not install a route whose start is now far behind the driver.
-        if (!canApplyRerouteFromLatestGps(live, next.originCoords) ||
+        if (!canApplyRerouteFromLatestGps(live, next.originCoords, Date.now(), next.routePath) ||
           findBlockingRoadClosure(next.routePath, [...(options.roadClosures || []), ...(current.current.roadClosures || [])])) {
-          setNotice('unavailable');return;
+          backOff();setNotice('unavailable');return;
         }
+        failures.current=0;
         current.current.onReroute(next);
         setNotice('updated');
         clearNotice();
@@ -121,7 +133,9 @@ export function useAutoReroute(options:{
       })
       .catch(error=>{
         if(controller.signal.aborted)return;
+        controller.abort();
         void error; // Network errors do not replace an existing verified route.
+        backOff();
         if(current.current.enabled)setNotice('unavailable');
       })
       .finally(()=>{if(inflight.current===controller)inflight.current=null;});

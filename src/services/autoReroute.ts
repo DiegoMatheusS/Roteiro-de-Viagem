@@ -20,6 +20,8 @@ export const OFF_ROUTE_FAST_MIN_METERS=25;
  * wrong turn right after a recalculation is still caught in a city, and
  * below the route-adjust API limit (8 per minute). */
 export const REROUTE_COOLDOWN_MS=10000;
+/** Longest wait between requests after repeated failures. */
+export const REROUTE_MAX_BACKOFF_MS=60000;
 
 export interface ReroutedNavigation {
   originCoords:Coordinates;
@@ -142,10 +144,16 @@ export function isReliableStopRefreshFix(fix:DeviceLocation|null,now=Date.now())
  * replace the visible route unless the latest fix is still fresh, accurate
  * and reasonably close to the coordinates used for the request. */
 export function canApplyRerouteFromLatestGps(
-  latest:DeviceLocation|null,origin:Coordinates,now=Date.now()
+  latest:DeviceLocation|null,origin:Coordinates,now=Date.now(),
+  routePath?:readonly Coordinates[]
 ):boolean{
   if(!isReliableStopRefreshFix(latest,now)||!coordsValid(origin))return false;
-  return distanceBetweenKm(latest!.coords,origin)<=.35;
+  if(distanceBetweenKm(latest!.coords,origin)<=.35)return true;
+  // A slow mobile connection can answer after the car has driven past the
+  // request origin. If the driver is already on the new road line, the route
+  // is still right: install it instead of discarding every slow answer.
+  return !!routePath&&routePath.length>=2&&
+    distanceToRouteMeters(latest!.coords,routePath)<=Math.max(40,latest!.accuracyMeters+25);
 }
 
 /** Skip/confirm controls are designed for parked, precise GPS only. Do not
@@ -384,9 +392,33 @@ interface VerifiedItineraryResponse {
   warnings?:string[];
   waypoints?:Coordinates[];
 }
+/** The router snaps every point to the nearest road. A destination or stop
+ * inside a park, beach or farm can sit hundreds of metres from it; the trip's
+ * own route already ends there. Accept the same snapping the driver is
+ * following, never a different place. */
+export interface RerouteSnapping{
+  /** Last point of the route being replaced (snapped destination). */
+  routeEnd?:Coordinates;
+  /** Route being replaced, to measure how far each pass-through point is from road. */
+  previousPath?:readonly Coordinates[];
+}
+const SNAP_TOLERANCE_KM=.35;
+export function rerouteEndMatches(end:Coordinates,destination:Coordinates,snapping?:RerouteSnapping):boolean{
+  if(distanceBetweenKm(end,destination)<=SNAP_TOLERANCE_KM)return true;
+  return !!snapping?.routeEnd&&coordsValid(snapping.routeEnd)&&
+    distanceBetweenKm(snapping.routeEnd,destination)<=5&&
+    distanceBetweenKm(end,snapping.routeEnd)<=SNAP_TOLERANCE_KM;
+}
+/** A pass-through point must be on the new road as close as it was on the old one. */
+export function passesThroughPoint(point:Coordinates,routePath:readonly Coordinates[],snapping?:RerouteSnapping):boolean{
+  const previous=snapping?.previousPath&&snapping.previousPath.length>=2
+    ?distanceToRouteMeters(point,snapping.previousPath):Infinity;
+  const allowed=Number.isFinite(previous)?Math.max(160,Math.min(2000,previous+80)):160;
+  return distanceToRouteMeters(point,routePath)<=allowed;
+}
 export function verifiedReroute(
   result:VerifiedItineraryResponse,origin:Coordinates,destination:Coordinates,
-  trackedAtKm:number,now=new Date(),expectedWaypoints?:Coordinates[]
+  trackedAtKm:number,now=new Date(),expectedWaypoints?:Coordinates[],snapping?:RerouteSnapping
 ):ReroutedNavigation{
   if(!result || !Array.isArray(result.routePath) || result.routePath.length<2 ||
     result.routePath.length>8000 || !result.routePath.every(coordsValid) ||
@@ -398,19 +430,34 @@ export function verifiedReroute(
     result.warnings?.some(w=>typeof w==='string'&&
       /rota recuperada do histórico|percurso pode estar desatualizado/i.test(w)) ||
     distanceBetweenKm(result.routePath[0],origin)>.35 ||
-    distanceBetweenKm(result.routePath[result.routePath.length-1],destination)>.35 ||
+    !rerouteEndMatches(result.routePath[result.routePath.length-1],destination,snapping) ||
     (expectedWaypoints!==undefined &&
       (!Array.isArray(result.waypoints) ||
         result.waypoints.length!==expectedWaypoints.length ||
         result.waypoints.some((point,i)=>!coordsValid(point)||
           distanceBetweenKm(point,expectedWaypoints[i])>.08) ||
-        expectedWaypoints.slice(1,-1).some(point=>distanceToRouteMeters(point,result.routePath)>160))))
+        expectedWaypoints.slice(1,-1).some(point=>!passesThroughPoint(point,result.routePath,snapping)))))
     throw new Error('O roteador não confirmou um novo percurso rodoviário válido.');
   if(!Number.isFinite(trackedAtKm)||trackedAtKm<0)
     throw new Error('Distância do GPS inválida para atualizar a rota.');
   return {originCoords:origin,routePath:result.routePath,routeSteps:result.routeSteps,
     distanceKm:result.distanceKm,drivingMinutes:result.drivingMinutes,
     trackedAtKm,updatedAt:now.toISOString()};
+}
+
+export function tripSnapping(trip:TripPlan):RerouteSnapping{
+  const path=trip.navigationReroute?.routePath||trip.routePath;
+  const original=trip.routePath;
+  return {routeEnd:original[original.length-1]??path[path.length-1],previousPath:original.length>=2?original:path};
+}
+/** A request that never answers must not block every later recalculation:
+ * on Android the HTTP call ignores AbortSignal and can wait 45 s. */
+export const REROUTE_REQUEST_TIMEOUT_MS=20000;
+export function withRerouteTimeout<T>(request:Promise<T>,ms=REROUTE_REQUEST_TIMEOUT_MS):Promise<T>{
+  let timer:ReturnType<typeof setTimeout>|undefined;
+  return Promise.race([request,new Promise<T>((_,reject)=>{
+    timer=setTimeout(()=>reject(new Error('O servidor de rotas demorou para responder.')),ms);
+  })]).finally(()=>{if(timer!==undefined)clearTimeout(timer);});
 }
 
 /** Calls the already-existing itinerary API, not an external OSRM URL.
@@ -444,7 +491,7 @@ export async function requestAutomaticReroute(trip:TripPlan,origin:Coordinates,
       })
     });
     return {...verifiedReroute(response,origin,trip.destinationCoords,trackedAtKm,
-      new Date(),expectedWaypoints),remainingStopIds:remaining.map(stop=>stop.id)};
+      new Date(),expectedWaypoints,tripSnapping(trip)),remainingStopIds:remaining.map(stop=>stop.id)};
   }catch(error){
     if(signal?.aborted)throw error;
     if (error instanceof FuelApiError && error.code === ROAD_CLOSED_CODE) throw error;
@@ -484,14 +531,15 @@ export async function requestWaypointReroute(trip:TripPlan,origin:Coordinates,
           manualStops:[],acceptedSuggestions:[],limits:{mode:'destination'},avoid:routeAvoidRequest()
         })
       });
-      return keep(verifiedReroute(response,origin,trip.destinationCoords,trackedAtKm,new Date(),points));
+      return keep(verifiedReroute(response,origin,trip.destinationCoords,trackedAtKm,new Date(),points,tripSnapping(trip)));
     }
     const response=await fuelApi<AdjustedRouteResponse>('/routes/adjust',{
       method:'POST',signal,body:JSON.stringify({waypoints:points,avoid:routeAvoidRequest()})
     });
     if(response?.routingSource!=='OSRM')throw new Error('O roteador não confirmou um novo percurso rodoviário válido.');
-    const next=verifiedReroute(response,origin,trip.destinationCoords,trackedAtKm,new Date());
-    if(routed.some(point=>distanceToRouteMeters(point,next.routePath)>160))
+    const snapping=tripSnapping(trip);
+    const next=verifiedReroute(response,origin,trip.destinationCoords,trackedAtKm,new Date(),undefined,snapping);
+    if(routed.some(point=>!passesThroughPoint(point,next.routePath,snapping)))
       throw new Error('O novo percurso não passa pelos pontos do roteiro.');
     return keep(next);
   }catch(error){

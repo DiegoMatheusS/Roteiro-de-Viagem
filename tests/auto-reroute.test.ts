@@ -138,7 +138,7 @@ test('navegação mantém rota restante e progresso relativo, não reseta distâ
  assert.match(app,/storageService\.setActiveTrip\(updated\)/);
  assert.match(app,/onNavigationReroute=\{handleNavigationReroute\}/);
  assert.match(hook,/inflight\.current\?\.abort\(\)/);
- assert.match(hook,/if\s*\(!canApplyRerouteFromLatestGps\(live,\s*next\.originCoords\)/);
+ assert.match(hook,/if\s*\(!canApplyRerouteFromLatestGps\(live,\s*next\.originCoords,\s*Date\.now\(\),\s*next\.routePath\)/);
  assert.match(service,/roundTrip:false/);
  assert.match(service,/\x27\/routes\/itinerary\x27/);
  assert.doesNotMatch(service,/https:\/\/router\.project-osrm\.org/);
@@ -410,4 +410,39 @@ test('o GPS solicita rota após parada mesmo sem desvio e oculta conversões ant
  assert.match(hud,/const nextTurn=useMemo\(\(\)=>\(!isOpen\|\|outsideCorridor\|\|recalculating\|\|refreshingStopRoute\|\|usingLocalRoadGraph\|\|blockedByClosure\)\?null/);
  assert.match(hud,/Atualizando trajeto para as paradas restantes/);
  assert.match(hud,/Rota anterior mantida até atualizar/);
+});
+
+test('destino fora da rua (parque, praia) não faz todo recálculo falhar',async()=>{
+ const {rerouteEndMatches,passesThroughPoint,tripSnapping,withRerouteTimeout}=await import('../src/services/autoReroute');
+ const park:Point=[-23.5874,-46.6576];
+ const roadEnd:Point=[-23.5834,-46.6576]; // ~445 m da coordenada do destino
+ const origin:Point=[-23.5614,-46.6559];
+ const candidate={routePath:[origin,[-23.57,-46.657],roadEnd] as Point[],
+   routeSteps:[{coords:origin,distanceFromStartKm:0,type:'depart',name:''}],
+   distanceKm:3,drivingMinutes:8,durationMinutes:8,stale:false,waypoints:[origin,park]};
+ assert.throws(()=>verifiedReroute(candidate,origin,park,1),'sem a rota original o fim continua exigido a 350 m');
+ const trip={...direct,destinationCoords:park,routePath:[[-23.55,-46.65],roadEnd]} as unknown as TripPlan;
+ const snapping=tripSnapping(trip);
+ assert.doesNotThrow(()=>verifiedReroute(candidate,origin,park,1,new Date(),[origin,park],snapping));
+ assert.equal(rerouteEndMatches([-23.60,-46.6576],park,snapping),false,'outro lugar continua recusado');
+ assert.equal(passesThroughPoint([-23.57,-46.661],candidate.routePath,{previousPath:[[-23.55,-46.6566],[-23.59,-46.6566]]}),true);
+ assert.equal(passesThroughPoint([-23.57,-46.68],candidate.routePath,{previousPath:[[-23.55,-46.6566],[-23.59,-46.6566]]}),false);
+ await assert.rejects(withRerouteTimeout(new Promise(()=>{}),20),/demorou/);
+});
+
+test('resposta lenta ainda vale se o motorista já está na nova rota',()=>{
+ const origin:Point=[-23.5,-46.5];
+ const newRoute:Point[]=[origin,[-23.5,-46.49],[-23.5,-46.48]];
+ const ahead=fix(0,[-23.5,-46.485]); // ~1 km à frente da origem, sobre a nova linha
+ assert.equal(canApplyRerouteFromLatestGps(ahead,origin,now),false);
+ assert.equal(canApplyRerouteFromLatestGps(ahead,origin,now,newRoute),true);
+ assert.equal(canApplyRerouteFromLatestGps(fix(0,[-23.49,-46.485]),origin,now,newRoute),false,'longe da nova linha');
+});
+
+test('falhas seguidas espaçam as tentativas e a voz não repete o erro',()=>{
+ const hook=readFileSync(new URL('../src/hooks/useAutoReroute.ts',import.meta.url),'utf8');
+ assert.match(hook,/REROUTE_COOLDOWN_MS\*2\*\*\(failures\.current-1\)/);
+ assert.match(hook,/withRerouteTimeout\(/);
+ const voice=readFileSync(new URL('../src/components/VoiceGuidanceControl.tsx',import.meta.url),'utf8');
+ assert.match(voice,/REROUTE_FAILURE_REPEAT_MS/);
 });
