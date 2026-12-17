@@ -9,11 +9,11 @@ jobs:
   publicar:
     runs-on: ubuntu-latest
     steps:
-      - name: Baixar APK do PR 270 (Android, run 50078067229)
+      - name: Baixar APK do PR 272 (Android, run 50078621114)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh run download 50078067229 -R "$GITHUB_REPOSITORY" -n roteiro-android-debug -D apk
+          gh run download 50078621114 -R "$GITHUB_REPOSITORY" -n roteiro-android-debug -D apk
           find apk -name app-debug.apk -exec cp {} ruavo-debug.apk \;
           ls -la ruavo-debug.apk
       - name: Publicar como pré-lançamento de teste
@@ -22,6 +22,6 @@ jobs:
         run: |
           gh release delete teste-android -R "$GITHUB_REPOSITORY" --yes --cleanup-tag || true
           gh release create teste-android ruavo-debug.apk -R "$GITHUB_REPOSITORY" \
-            --prerelease --target 1985c64800b9ceff89d43263d1f3f7c4bd1f9947 \
-            --title "APK de teste (debug) - PR 270 (Explorar: região no mapa) 1985c64" \
-            --notes "Build de teste (debug) do PR 270 (seletor de regiões do Explorar leva o mapa até a região), commit 1985c64800b9ceff89d43263d1f3f7c4bd1f9947, sobre o main com os PRs até o 269. Não é uma versão oficial."
+            --prerelease --target 58f4787d1bcb94315b247f4f1d9097a2899b43ef \
+            --title "APK de teste (debug) - PR 272 (Pelo caminho nas férias) 58f4787" \
+            --notes "Build de teste (debug) do PR 272 (Pelo caminho: postos, comida, hotéis, pousadas, atrações e polícia na viagem de férias; busca de qualquer cidade), commit 58f4787, sobre o main com os PRs até o 269. Não é uma versão oficial."
