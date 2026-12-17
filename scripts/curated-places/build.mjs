@@ -32,7 +32,7 @@ const pages = new Map();
 for (let index = 0; index < seed.places.length; index += 20) {
   const titles = seed.places.slice(index, index + 20).map(place => place.title);
   const data = await api('pt.wikipedia.org', {action: 'query', prop: 'coordinates|pageimages|info', inprop: 'url',
-    piprop: 'name', pilicense: 'free', coprimary: 'primary', redirects: '1', titles: titles.join('|')});
+    piprop: 'name', pilicense: 'free', coprimary: 'primary', colimit: 'max', pilimit: 'max', redirects: '1', titles: titles.join('|')});
   const aliases = new Map();
   for (const item of [...(data.query?.normalized || []), ...(data.query?.redirects || [])]) aliases.set(item.from, item.to);
   for (const title of titles) {
