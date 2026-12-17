@@ -15,6 +15,7 @@ import { FuelStationModal } from './FuelStationModal';
 import { useNearbyPlaces } from '../hooks/useNearbyPlaces';
 import { isPolicePlace } from '../services/placeIconKind';
 import {mapPlaceViewport,sameMapPlaceQuery,type MapPlaceQuery} from '../services/mapPlaceViewport';
+import {mapAreaBounds,mapAreaFitPadding,mergePinnedPlaces,type MapAreaFit} from '../services/mapAreaFit';
 import {MAP_PLACES_REFRESH_MS} from '../services/placeRefresh';
 import {standaloneVisiblePlaces} from '../services/standaloneVisiblePlaces';
 import { PlaceModal } from './PlaceModal';
@@ -121,6 +122,10 @@ export interface InteractiveMapProps {
   focusedCoords?: [number, number] | null;
   /** Zoom for an explicit focus; navigation and other callers keep their defaults. */
   focusedZoom?:number;
+  /** Frame these points once per new key (e.g. Explorar region picker). */
+  fitArea?:import('../services/mapAreaFit').MapAreaFit|null;
+  /** Places drawn at any zoom, beside those the map loads for its viewport. */
+  pinnedPlaces?:Place[];
   convoyParticipants?: ConvoyParticipant[];
   meetingPoints?: MeetingPoint[];
   interactive?: boolean;
@@ -200,6 +205,8 @@ const HybridInteractiveMap: React.FC<MapRendererProps & {resumeViewport?:MapFall
   userSpeedMetersPerSecond,
   focusedCoords,
   focusedZoom=15,
+  fitArea,
+  pinnedPlaces,
   convoyParticipants = EMPTY_CONVOY,
   meetingPoints = EMPTY_MEETINGS,
   onSelectCoordinates,
@@ -333,12 +340,14 @@ const HybridInteractiveMap: React.FC<MapRendererProps & {resumeViewport?:MapFall
   const nearbyPlaces = useNearbyPlaces(placeViewport?.points||EMPTY_ROUTE,showPlaces&&Boolean(placeViewport),
     placeViewport?.radiusKm??5,{bounds:placeViewport?.bounds,refreshMs:MAP_PLACES_REFRESH_MS,includeFuel:true});
   const places=useMemo(()=>{
-    const base=showFuelStations&&!hidePolicePlaces?nearbyPlaces:nearbyPlaces.filter(place=>
+    const loaded=mergePinnedPlaces(nearbyPlaces,pinnedPlaces);
+    const base=showFuelStations&&!hidePolicePlaces?loaded:loaded.filter(place=>
       (showFuelStations||place.kind!=='fuel')&&!(hidePolicePlaces&&isPolicePlace(place)));
     if(!highlightPlaces.length)return base;
+    // Highlighted places skip the filters above (e.g. "Pelo caminho" fuel stations).
     const ids=new Set(highlightPlaces.map(place=>place.id));
     return [...base.filter(place=>!ids.has(place.id)),...highlightPlaces];
-  },[nearbyPlaces,showFuelStations,hidePolicePlaces,highlightPlaces]);
+  },[nearbyPlaces,pinnedPlaces,showFuelStations,hidePolicePlaces,highlightPlaces]);
   const [selectedStation, setSelectedStation] = useState<string | null>(null);
   const [stationSection, setStationSection] = useState<'prices' | 'comments'>('prices');
   const [stationMode,setStationMode] = useState<'view'|'edit'>('view');
@@ -1119,6 +1128,19 @@ const HybridInteractiveMap: React.FC<MapRendererProps & {resumeViewport?:MapFall
       createHybridCameraPort(mapInstanceRef.current).focus(focusedCoords,focusedZoom,reducedMotion);
     }
   }, [focusedCoords,focusedZoom]);
+
+  // Region picker: frame every listed point once per request key.
+  const lastAreaFitKeyRef=useRef<MapAreaFit['key']|undefined>(undefined);
+  useEffect(()=>{
+    const map=mapInstanceRef.current;
+    if(!fitArea||!map||!hasMapReady||fitArea.key===lastAreaFitKeyRef.current)return;
+    const bounds=mapAreaBounds(fitArea.points);
+    if(!bounds)return;
+    lastAreaFitKeyRef.current=fitArea.key;
+    const reducedMotion=window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ?? false;
+    if(!reducedMotion)fallbackCameraBusyUntilRef.current=performance.now()+900;
+    createHybridCameraPort(map).fitArea?.(bounds,mapAreaFitPadding(fitArea.maxZoom),reducedMotion);
+  },[fitArea,hasMapReady]);
 
   // Weather observations use MapLibre-native pins when the vector base exists.
   // The raster fallback stays available and keeps identical provider attribution.

@@ -3,34 +3,45 @@ import {PLACE_KINDS,TOURIST_PLACE_KINDS} from '../types/admin';
 import {isPolicePlace,placeIconKind} from './placeIconKind';
 import type {ExploreArea, ExploreCoords, ExploreFilter, ExplorePlace} from '../types/explore';
 import {EXPLORE_CATALOG} from '../catalogs/explore';
+import {EXPLORE_ALL_REGIONS_ID,EXPLORE_ALL_REGIONS_LABEL,EXPLORE_CURATED_STATE,EXPLORE_REGIONS,EXPLORE_STATE_NAMES,type ExploreRegion} from '../catalogs/exploreRegions';
 
 const touristKinds = new Set<string>(TOURIST_PLACE_KINDS);
 const natureKinds = new Set(['park', 'square', 'waterfall', 'lake', 'nature_reserve', 'trail', 'beach', 'viewpoint']);
 const cultureKinds = new Set(['museum', 'theatre', 'historic', 'church', 'bridge', 'tourist_street']);
 const businessKinds=new Set(['restaurant','supermarket','shopping','inn','cafe','hotel','other']);
-const metropolitanCities = new Set(['São Paulo','Arujá','Barueri','Biritiba Mirim','Caieiras','Cajamar',
-  'Carapicuíba','Cotia','Diadema','Embu das Artes','Embu-Guaçu','Ferraz de Vasconcelos',
-  'Francisco Morato','Franco da Rocha','Guararema','Guarulhos','Itapecerica da Serra','Itapevi',
-  'Itaquaquecetuba','Jandira','Juquitiba','Mairiporã','Mauá','Mogi das Cruzes','Osasco',
-  'Pirapora do Bom Jesus','Poá','Ribeirão Pires','Rio Grande da Serra','Salesópolis',
-  'Santa Isabel','Santana de Parnaíba','Santo André','São Bernardo do Campo','São Caetano do Sul',
-  'São Lourenço da Serra','Suzano','Taboão da Serra','Vargem Grande Paulista'].map(normalizeExploreText));
-const coastalCities = new Set(['Santos','São Vicente','Guarujá','Praia Grande','Bertioga','Cubatão',
-  'Mongaguá','Itanhaém','Peruíbe','Caraguatatuba','São Sebastião','Ilhabela','Ubatuba',
-  'Iguape','Ilha Comprida','Cananéia'].map(normalizeExploreText));
+export const EXPLORE_AREA_LABELS: Record<ExploreArea, string> = Object.fromEntries([
+  [EXPLORE_ALL_REGIONS_ID,EXPLORE_ALL_REGIONS_LABEL],...EXPLORE_REGIONS.map(region=>[region.id,region.label])
+]);
 
-export const EXPLORE_AREA_LABELS: Record<ExploreArea, string> = {
-  all:'Todas as regiões',metropolitan:'Capital e Grande SP',inland:'Interior de SP',coast:'Litoral de SP'
-};
+interface CompiledRegions {byCity:Map<string,ExploreRegion[]>;stateDefault:Map<string,ExploreRegion>;stateNames:Map<string,string>}
+const compiledRegions=new WeakMap<readonly ExploreRegion[],CompiledRegions>();
+function compileRegions(regions:readonly ExploreRegion[]):CompiledRegions {
+  let compiled=compiledRegions.get(regions);
+  if(compiled)return compiled;
+  compiled={byCity:new Map(),stateDefault:new Map(),stateNames:new Map(
+    Object.entries(EXPLORE_STATE_NAMES).map(([code,name])=>[normalizeExploreText(name),code]))};
+  for(const region of regions){
+    if(region.stateDefault&&!compiled.stateDefault.has(region.state))compiled.stateDefault.set(region.state,region);
+    for(const city of region.cities||[]){
+      const key=normalizeExploreText(city);
+      compiled.byCity.set(key,[...(compiled.byCity.get(key)||[]),region]);
+    }
+  }
+  compiledRegions.set(regions,compiled);
+  return compiled;
+}
 
-export function exploreArea(place: ExplorePlace): Exclude<ExploreArea, 'all'> | undefined {
-  const state = /,\s*([A-Z]{2})(?:,\s*Brasil)?\s*$/.exec(place.address)?.[1];
-  if (state && state !== 'SP') return undefined;
-  const city=normalizeExploreText(place.city);
-  if(metropolitanCities.has(city))return 'metropolitan';
-  if(coastalCities.has(city))return 'coast';
-  if(place.curated || /,\s*(SP|São Paulo)(,\s*Brasil)?\s*$/i.test(place.address))return 'inland';
-  return undefined;
+/** Região do seletor do Explorar a que o lugar pertence, pela lista de dados
+ * em catalogs/exploreRegions.ts. Lugares fora de todas as regiões ficam só
+ * em "Todas as regiões". */
+export function exploreArea(place: ExplorePlace, regions: readonly ExploreRegion[] = EXPLORE_REGIONS): Exclude<ExploreArea, 'all'> | undefined {
+  const {byCity,stateDefault,stateNames}=compileRegions(regions);
+  const tail=/,\s*([^,]+?)(?:,\s*Brasil)?\s*$/i.exec(place.address)?.[1]?.trim()||'';
+  const state=/^[A-Za-z]{2}$/.test(tail)?tail.toUpperCase():stateNames.get(normalizeExploreText(tail));
+  const city=byCity.get(normalizeExploreText(place.city))?.find(region=>!state||region.state===state);
+  if(city)return city.id;
+  const fallbackState=state??(place.curated?EXPLORE_CURATED_STATE:undefined);
+  return fallbackState?stateDefault.get(fallbackState)?.id:undefined;
 }
 
 export function normalizeExploreText(value: string): string {
@@ -115,4 +126,25 @@ export function filterExplorePlaces(
     const text = normalizeExploreText([place.name, place.city, place.address, place.category, ...(place.aliases || [])].join(' '));
     return terms.every(term => text.includes(term));
   });
+}
+
+/** Pontos que o mapa enquadra ao escolher uma região: os passeios listados
+ * nela ou, sem nenhum, a área cadastrada da região. */
+export function exploreRegionFitPoints(
+  places: readonly Pick<ExplorePlace,'coords'>[], area: ExploreArea,
+  regions: readonly ExploreRegion[] = EXPLORE_REGIONS
+): ExploreCoords[] {
+  const points=places.map(place=>place.coords).filter(([lat,lng])=>
+    Number.isFinite(lat)&&Number.isFinite(lng)&&Math.abs(lat)<=90&&Math.abs(lng)<=180);
+  if(points.length)return points.map(([lat,lng])=>[lat,lng]);
+  const bounds=regions.find(region=>region.id===area)?.bounds;
+  return bounds?[[bounds.south,bounds.west],[bounds.north,bounds.east]]:[];
+}
+
+/** The map's place shape, so the map can draw and open a listed passeio. */
+export function explorePlaceToMapPlace(place: ExplorePlace): Place {
+  return {id:place.id,name:place.name,kind:place.kind as Place['kind'],lat:place.coords[0],lng:place.coords[1],
+    address:place.address,sourceUrl:place.sourceUrl||'',description:'',website:'',phone:'',active:true,
+    ...(place.tourismPurpose?{tourismPurpose:place.tourismPurpose}:{}),
+    ...(place.routeCoords?{arrivalLat:place.routeCoords[0],arrivalLng:place.routeCoords[1]}:{})};
 }

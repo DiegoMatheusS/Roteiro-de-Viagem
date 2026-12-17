@@ -25,12 +25,15 @@ export interface CameraFitPadding {
   bottomRight:[number,number];
   maxZoom:number;
 }
+export interface CameraArea {south:number;west:number;north:number;east:number}
 export interface CameraPort {
   zoom():number;
   stop():void;
   firstGpsFix(point:CameraPoint,reducedMotion?:boolean):void;
   focus(point:CameraPoint,zoom:number,reducedMotion?:boolean):void;
   fitRoute(points:readonly CameraPoint[],padding:CameraFitPadding):void;
+  /** Frame an area (Explorar region picker), animated unless reduced motion. */
+  fitArea?(bounds:CameraArea,padding:CameraFitPadding,reducedMotion:boolean):void;
   recenter(point:CameraPoint,navigation:boolean,reducedMotion:boolean,restoreNavigationView?:boolean):void;
   follow(point:CameraPoint,reducedMotion:boolean,durationMs?:number):void;
   /** Optional: native turn zoom, never invoked by the raster/Leaflet fallback. */
@@ -51,7 +54,7 @@ interface LeafletCamera {
   flyTo(point:CameraPoint,zoom:number,options:{duration:number;easeLinearity:number}):unknown;
   panTo(point:CameraPoint,options:{animate:boolean;duration?:number;easeLinearity?:number}):unknown;
   fitBounds(points:CameraPoint[],options:{
-    paddingTopLeft:[number,number];paddingBottomRight:[number,number];maxZoom:number;animate:boolean
+    paddingTopLeft:[number,number];paddingBottomRight:[number,number];maxZoom:number;animate:boolean;duration?:number
   }):unknown;
 }
 /** Current production camera owner: both Leaflet overlays and MapLibre bridge use its viewport. */
@@ -74,6 +77,12 @@ export function createHybridCameraPort(map:LeafletCamera):CameraPort {
       map.fitBounds([...points],{
         paddingTopLeft:padding.topLeft,paddingBottomRight:padding.bottomRight,
         maxZoom:padding.maxZoom,animate:false
+      });
+    },
+    fitArea(area,padding,reducedMotion){
+      map.fitBounds([[area.south,area.west],[area.north,area.east]],{
+        paddingTopLeft:padding.topLeft,paddingBottomRight:padding.bottomRight,
+        maxZoom:padding.maxZoom,animate:!reducedMotion,duration:0.8
       });
     },
     recenter(point,navigation,reducedMotion,restoreNavigationView=false){
@@ -171,6 +180,15 @@ export function createStandaloneMapLibreCameraPort(
           bottom:padding.bottomRight[1],right:padding.bottomRight[0]},
           maxZoom:padding.maxZoom,duration:0,...orientation()}
       );
+    },
+    fitArea(area,padding,reducedMotion){
+      pendingZoom=undefined;pendingView=null;
+      const duration=reducedMotion?0:900;
+      if(duration)animating(duration);
+      map.fitBounds([[area.west,area.south],[area.east,area.north]],
+        {padding:{top:padding.topLeft[1],left:padding.topLeft[0],
+          bottom:padding.bottomRight[1],right:padding.bottomRight[0]},
+          maxZoom:padding.maxZoom,duration,...orientation()});
     },
     recenter(point,navigation,reducedMotion,restoreNavigationView=false){
       const zoom=recenterZoom(map.getZoom(),navigation,restoreNavigationView);
