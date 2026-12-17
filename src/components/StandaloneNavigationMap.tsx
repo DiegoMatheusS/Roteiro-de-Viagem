@@ -40,6 +40,7 @@ import {visiblePlacesSignature} from '../services/mapVisiblePlaces';
 import {useFuelStations} from '../hooks/useFuelStations';
 import {useNearbyPlaces} from '../hooks/useNearbyPlaces';
 import {mapPlaceViewport,sameMapPlaceQuery,type MapPlaceQuery} from '../services/mapPlaceViewport';
+import {mapAreaBounds,mapAreaFitPadding,mergePinnedPlaces,type MapAreaFit} from '../services/mapAreaFit';
 import {MAP_PLACES_REFRESH_MS} from '../services/placeRefresh';
 import {FuelStationModal} from './FuelStationModal';
 import {PlaceModal} from './PlaceModal';
@@ -111,8 +112,10 @@ export default function StandaloneNavigationMap(props:MapRendererProps & {onUnav
   const nearbyPlaces=useNearbyPlaces(placeViewport?.points||EMPTY_POINTS,
     (props.showPlaces??true)&&Boolean(placeViewport),placeViewport?.radiusKm??5,
     {bounds:placeViewport?.bounds,refreshMs:MAP_PLACES_REFRESH_MS,includeFuel:true});
-  const places=useMemo(()=>props.showFuelStations===false?nearbyPlaces.filter(place=>place.kind!=='fuel'):nearbyPlaces,
-    [nearbyPlaces,props.showFuelStations]);
+  const places=useMemo(()=>{
+    const loaded=mergePinnedPlaces(nearbyPlaces,props.pinnedPlaces);
+    return props.showFuelStations===false?loaded.filter(place=>place.kind!=='fuel'):loaded;
+  },[nearbyPlaces,props.pinnedPlaces,props.showFuelStations]);
   const data=useRef({stations:fuel.stations,places});data.current={stations:fuel.stations,places};
   const runtime=useRef<{render:()=>void;orient:()=>void;interacting:()=>boolean;
     setBaseStyle:(style:MapStyleType)=>void;
@@ -237,6 +240,7 @@ export default function StandaloneNavigationMap(props:MapRendererProps & {onUnav
     let fitInputs:unknown[]=[];
     let waitingForIdle=false;
     let lastFocus:MapRendererProps['focusedCoords'];
+    let lastAreaFitKey:MapAreaFit['key']|undefined;
     let lastPoliceRoute:MapRendererProps['policeRoute'];
     captureFallback=()=>loaded?captureMapFallbackViewport(map,{...camera.snapshot(),
       fittedRoute:fitted,focusedCoords:lastFocus},TILE_PROVIDERS[styleRef.current].maxZoom):undefined;
@@ -386,6 +390,14 @@ export default function StandaloneNavigationMap(props:MapRendererProps & {onUnav
         camera.explore();cameraPort.focus(p.focusedCoords,p.focusedZoom??15,reducedMotion());
       }
       lastFocus=p.focusedCoords;
+      if(p.fitArea&&p.fitArea.key!==lastAreaFitKey){
+        const bounds=mapAreaBounds(p.fitArea.points);
+        if(bounds){
+          lastAreaFitKey=p.fitArea.key;
+          camera.explore();
+          cameraPort.fitArea?.(bounds,mapAreaFitPadding(p.fitArea.maxZoom),reducedMotion());
+        }
+      }
     };
     const updatePlacePins=()=>{
       const p=latest.current;
