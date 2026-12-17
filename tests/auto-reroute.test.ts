@@ -7,7 +7,8 @@ import {
   initialOffRouteState,evaluateOffRoute,distanceToRouteMeters,isGpsOutsideRouteCorridor,
   verifiedReroute,eligibleDirectReroute,eligibleAutomaticReroute,
   orderedRerouteStops,remainingRerouteStops,confirmStopArrival,initialStopArrivalState,
-  requestAutomaticReroute,REROUTE_COOLDOWN_MS,
+  requestAutomaticReroute,requestWaypointReroute,isServerFailureWorthOsrmDirect,
+  REROUTE_COOLDOWN_MS,
   canEditStopsWhileStationary,canConfirmStopManually,
   routeNeedsRefreshAfterStop,isReliableStopRefreshFix,canApplyRerouteFromLatestGps
 } from '../src/services/autoReroute';
@@ -141,7 +142,8 @@ test('navegação mantém rota restante e progresso relativo, não reseta distâ
  assert.match(hook,/if\s*\(!canApplyRerouteFromLatestGps\(live,\s*next\.originCoords,\s*Date\.now\(\),\s*next\.routePath\)/);
  assert.match(service,/roundTrip:false/);
  assert.match(service,/\x27\/routes\/itinerary\x27/);
- assert.doesNotMatch(service,/https:\/\/router\.project-osrm\.org/);
+ // Plano B: OSRM direto só como fallback quando o servidor próprio falha.
+ assert.match(service,/isServerFailureWorthOsrmDirect/);
 });
 
 test('mapa não anuncia conversões antigas quando o GPS confiável sai do corredor',()=>{
@@ -445,4 +447,107 @@ test('falhas seguidas espaçam as tentativas e a voz não repete o erro',()=>{
  assert.match(hook,/withRerouteTimeout\(/);
  const voice=readFileSync(new URL('../src/components/VoiceGuidanceControl.tsx',import.meta.url),'utf8');
  assert.match(voice,/REROUTE_FAILURE_REPEAT_MS/);
+});
+
+const osrmPayload=(points:Point[])=>({
+  code:'Ok',
+  routes:[{
+    distance:1980,duration:360,
+    geometry:{coordinates:points.map(p=>[p[1],p[0]])},
+    legs:points.slice(1).map((_,i)=>({
+      distance:660,duration:120,
+      steps:[{distance:660,name:'Rua Teste',
+        maneuver:{type:i===0?'depart':'turn',modifier:'right',
+          location:[points[i][1],points[i][0]]}}]
+    }))
+  }]
+});
+test('plano B: servidor fora (503) recalcula direto no OSRM com as paradas',async()=>{
+ const originalFetch=globalThis.fetch;
+ const origin:Point=[-23.5004,-46.5004];
+ const expected=[origin,planStops[0].location.coords,planStops[1].location.coords,path[1]];
+ const urls:string[]=[];
+ globalThis.fetch=async(input)=>{
+  const url=String(input);urls.push(url);
+  if(url==='/api/routes/itinerary')
+   return new Response(JSON.stringify({error:'O servidor ainda não está configurado.'}),
+     {status:503,headers:{'Content-Type':'application/json'}});
+  assert.match(url,/^https:\/\/router\.project-osrm\.org\/route\/v1\/driving\//);
+  assert.match(url,/overview=full&geometries=geojson&steps=true/);
+  const coords=url.split('/driving/')[1].split('?')[0].split(';')
+   .map(pair=>pair.split(',').map(Number).reverse() as Point);
+  assert.deepEqual(coords,expected,'origem, paradas na ordem e destino');
+  return new Response(JSON.stringify(osrmPayload(expected)),
+   {status:200,headers:{'Content-Type':'application/json'}});
+ };
+ try{
+  const updated=await requestAutomaticReroute(plan,origin,23.1);
+  assert.deepEqual(updated.remainingStopIds,['stop-a','stop-b']);
+  assert.equal(updated.distanceKm,1.98);
+  assert.equal(updated.drivingMinutes,6);
+  assert.ok(updated.routeSteps.length>=1);
+  assert.equal(urls.length,2);
+ }finally{globalThis.fetch=originalFetch;}
+});
+test('plano B não dispara em erro de validação nem rota impossível',async()=>{
+ const originalFetch=globalThis.fetch;
+ const origin:Point=[-23.5004,-46.5004];
+ let osrmCalls=0;
+ const respond=(status:number,error:string)=>async(input:unknown)=>{
+  if(String(input).includes('project-osrm')){osrmCalls++;
+   return new Response(JSON.stringify(osrmPayload([origin,path[1]])),{status:200});}
+  return new Response(JSON.stringify({error}),
+   {status,headers:{'Content-Type':'application/json'}});
+ };
+ try{
+  globalThis.fetch=respond(400,'Confira as paradas.') as typeof fetch;
+  await assert.rejects(requestAutomaticReroute(plan,origin,1),/Confira as paradas/);
+  globalThis.fetch=respond(503,'Não foi encontrado um trajeto rodoviário.') as typeof fetch;
+  await assert.rejects(requestAutomaticReroute(plan,origin,1),/trajeto rodoviário/);
+  assert.equal(osrmCalls,0,'validação legítima não chama OSRM direto');
+ }finally{globalThis.fetch=originalFetch;}
+});
+test('plano B: falha de rede na API própria também cai pro OSRM direto',async()=>{
+ const originalFetch=globalThis.fetch;
+ const origin:Point=[-23.5004,-46.5004];
+ globalThis.fetch=async(input)=>{
+  if(String(input)==='/api/routes/itinerary')throw new TypeError('Failed to fetch');
+  return new Response(JSON.stringify(osrmPayload([origin,path[1]])),
+   {status:200,headers:{'Content-Type':'application/json'}});
+ };
+ try{
+  const updated=await requestAutomaticReroute(direct,origin,3);
+  assert.equal(updated.distanceKm,1.98);
+ }finally{globalThis.fetch=originalFetch;}
+});
+test('plano B na rota cênica passa pelos pontos ainda à frente',async()=>{
+ const originalFetch=globalThis.fetch;
+ const scenic={...direct,editedWaypoint:[-23.5,-46.495]} as unknown as TripPlan;
+ const origin:Point=[-23.5004,-46.5004];
+ const waypoint:Point=[-23.5,-46.495];
+ globalThis.fetch=async(input)=>{
+  const url=String(input);
+  if(url==='/api/routes/adjust')
+   return new Response(JSON.stringify({error:'Servidor indisponível.'}),
+    {status:503,headers:{'Content-Type':'application/json'}});
+  assert.match(url,/project-osrm/);
+  return new Response(JSON.stringify(osrmPayload([origin,waypoint,path[1]])),
+   {status:200,headers:{'Content-Type':'application/json'}});
+ };
+ try{
+  const updated=await requestWaypointReroute(scenic,origin,[waypoint],5);
+  assert.deepEqual(updated.remainingWaypoints,[waypoint]);
+  assert.equal(updated.distanceKm,1.98);
+ }finally{globalThis.fetch=originalFetch;}
+});
+test('classificação de falha do servidor para o plano B',async()=>{
+ const {FuelApiError}=await import('../src/services/fuelApi');
+ assert.equal(isServerFailureWorthOsrmDirect(new FuelApiError('x',503)),true);
+ assert.equal(isServerFailureWorthOsrmDirect(new FuelApiError('x',429)),true);
+ assert.equal(isServerFailureWorthOsrmDirect(new FuelApiError('x',400)),false);
+ assert.equal(isServerFailureWorthOsrmDirect(new FuelApiError('x',401)),false);
+ assert.equal(isServerFailureWorthOsrmDirect(
+   new FuelApiError('Não foi encontrado um trajeto rodoviário.',503)),false);
+ assert.equal(isServerFailureWorthOsrmDirect(new TypeError('Failed to fetch')),true);
+ assert.equal(isServerFailureWorthOsrmDirect(new Error('O roteador não confirmou')),false);
 });
