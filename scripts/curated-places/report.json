@@ -1,0 +1,239 @@
+{
+  "generatedAt": "2026-12-17T14:33:58.884Z",
+  "included": 42,
+  "withPhoto": 41,
+  "skipped": [
+    {
+      "title": "Museu da Língua Portuguesa",
+      "reason": "sem artigo ou sem coordenadas"
+    },
+    {
+      "title": "Parque da Aclimação",
+      "reason": "sem artigo ou sem coordenadas"
+    },
+    {
+      "title": "Parque Estadual das Fontes do Ipiranga",
+      "reason": "sem artigo ou sem coordenadas"
+    },
+    {
+      "title": "Represa de Guarapiranga",
+      "reason": "sem artigo ou sem coordenadas"
+    },
+    {
+      "title": "Theatro São Pedro",
+      "reason": "sem artigo ou sem coordenadas"
+    },
+    {
+      "title": "Ponte Octávio Frias de Oliveira",
+      "reason": "sem artigo ou sem coordenadas"
+    },
+    {
+      "title": "Edifício Itália",
+      "reason": "sem artigo ou sem coordenadas"
+    },
+    {
+      "title": "Catedral Metropolitana Ortodoxa de São Paulo",
+      "reason": "sem artigo ou sem coordenadas"
+    },
+    {
+      "title": "Allianz Parque",
+      "reason": "sem artigo ou sem coordenadas"
+    },
+    {
+      "title": "Estádio do Morumbi",
+      "reason": "sem artigo ou sem coordenadas"
+    },
+    {
+      "title": "Paranapiacaba",
+      "reason": "sem artigo ou sem coordenadas"
+    },
+    {
+      "title": "Represa Billings",
+      "reason": "sem artigo ou sem coordenadas"
+    },
+    {
+      "title": "Casarão do Chá",
+      "reason": "sem artigo ou sem coordenadas"
+    },
+    {
+      "title": "Templo Zu Lai",
+      "reason": "sem artigo ou sem coordenadas"
+    },
+    {
+      "title": "Reserva Florestal do Morro Grande",
+      "reason": "sem artigo ou sem coordenadas"
+    },
+    {
+      "title": "Parque Estadual do Itaberaba",
+      "reason": "sem artigo ou sem coordenadas"
+    },
+    {
+      "title": "Pico do Urubu",
+      "reason": "sem artigo ou sem coordenadas"
+    },
+    {
+      "title": "Basílica de Nossa Senhora Aparecida",
+      "reason": "sem artigo ou sem coordenadas"
+    },
+    {
+      "title": "São Luiz do Paraitinga",
+      "reason": "sem artigo ou sem coordenadas"
+    },
+    {
+      "title": "Analândia",
+      "reason": "sem artigo ou sem coordenadas"
+    },
+    {
+      "title": "Monte Alegre do Sul",
+      "reason": "sem artigo ou sem coordenadas"
+    },
+    {
+      "title": "Pedreira (São Paulo)",
+      "reason": "sem artigo ou sem coordenadas"
+    },
+    {
+      "title": "Lindóia",
+      "reason": "sem artigo ou sem coordenadas"
+    },
+    {
+      "title": "Santa Rita do Passa Quatro",
+      "reason": "sem artigo ou sem coordenadas"
+    },
+    {
+      "title": "Tatuí",
+      "reason": "sem artigo ou sem coordenadas"
+    },
+    {
+      "title": "Nazaré Paulista",
+      "reason": "sem artigo ou sem coordenadas"
+    },
+    {
+      "title": "Piracaia",
+      "reason": "sem artigo ou sem coordenadas"
+    },
+    {
+      "title": "Salto (São Paulo)",
+      "reason": "sem artigo ou sem coordenadas"
+    },
+    {
+      "title": "Ilha Solteira",
+      "reason": "sem artigo ou sem coordenadas"
+    },
+    {
+      "title": "Paraibuna",
+      "reason": "sem artigo ou sem coordenadas"
+    },
+    {
+      "title": "Parque Estadual de Vassununga",
+      "reason": "sem artigo ou sem coordenadas"
+    },
+    {
+      "title": "Parque Estadual Intervales",
+      "reason": "sem artigo ou sem coordenadas"
+    },
+    {
+      "title": "Caverna do Diabo",
+      "reason": "sem artigo ou sem coordenadas"
+    },
+    {
+      "title": "Pico dos Marins",
+      "reason": "sem artigo ou sem coordenadas"
+    },
+    {
+      "title": "Palácio Boa Vista",
+      "reason": "sem artigo ou sem coordenadas"
+    },
+    {
+      "title": "Museu Felícia Leirner",
+      "reason": "sem artigo ou sem coordenadas"
+    },
+    {
+      "title": "Parque do Varvito",
+      "reason": "sem artigo ou sem coordenadas"
+    },
+    {
+      "title": "Museu Republicano Convenção de Itu",
+      "reason": "sem artigo ou sem coordenadas"
+    },
+    {
+      "title": "Floresta Nacional de Ipanema",
+      "reason": "sem artigo ou sem coordenadas"
+    },
+    {
+      "title": "Torre do Castelo",
+      "reason": "sem artigo ou sem coordenadas"
+    },
+    {
+      "title": "Moinho Povos Unidos",
+      "reason": "sem artigo ou sem coordenadas"
+    },
+    {
+      "title": "Engenho Central de Piracicaba",
+      "reason": "sem artigo ou sem coordenadas"
+    },
+    {
+      "title": "Escola Superior de Agricultura Luiz de Queiroz",
+      "reason": "sem artigo ou sem coordenadas"
+    },
+    {
+      "title": "Eclusa de Barra Bonita",
+      "reason": "sem artigo ou sem coordenadas"
+    },
+    {
+      "title": "Jardim Botânico de Sorocaba",
+      "reason": "sem artigo ou sem coordenadas"
+    },
+    {
+      "title": "Pedra Grande (Atibaia)",
+      "reason": "sem artigo ou sem coordenadas"
+    },
+    {
+      "title": "Morro do Cuscuzeiro",
+      "reason": "sem artigo ou sem coordenadas"
+    },
+    {
+      "title": "Represa do Lobo",
+      "reason": "sem artigo ou sem coordenadas"
+    },
+    {
+      "title": "Memorial Aeroespacial Brasileiro",
+      "reason": "sem artigo ou sem coordenadas"
+    },
+    {
+      "title": "Bosque da Princesa",
+      "reason": "sem artigo ou sem coordenadas"
+    },
+    {
+      "title": "Parque Estadual Furnas do Bom Jesus",
+      "reason": "sem artigo ou sem coordenadas"
+    },
+    {
+      "title": "Wet'n Wild São Paulo",
+      "reason": "sem artigo ou sem coordenadas"
+    },
+    {
+      "title": "Museu Casa de Portinari",
+      "reason": "sem artigo ou sem coordenadas"
+    },
+    {
+      "title": "Parque Estadual de Porto Ferreira",
+      "reason": "sem artigo ou sem coordenadas"
+    },
+    {
+      "title": "Parque Estadual do Itapetinga",
+      "reason": "sem artigo ou sem coordenadas"
+    },
+    {
+      "title": "Cuesta de Botucatu",
+      "reason": "sem artigo ou sem coordenadas"
+    },
+    {
+      "title": "Usina Hidrelétrica de Ilha Solteira",
+      "reason": "sem artigo ou sem coordenadas"
+    },
+    {
+      "title": "Salto de Avanhandava",
+      "reason": "sem artigo ou sem coordenadas"
+    }
+  ]
+}
