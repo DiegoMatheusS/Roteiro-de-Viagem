@@ -6,6 +6,7 @@ import type { MandatoryStop } from '../types/itinerary';
 import { isFreshGpsFix } from './gpsFreshness';
 import { distanceBetweenKm } from './gpsTracking';
 import { FuelApiError, fuelApi } from './fuelApi';
+import { sampleRoutePath } from '../types/itinerary';
 
 type Coordinates=[number,number];
 
@@ -460,8 +461,94 @@ export function withRerouteTimeout<T>(request:Promise<T>,ms=REROUTE_REQUEST_TIME
   })]).finally(()=>{if(timer!==undefined)clearTimeout(timer);});
 }
 
-/** Calls the already-existing itinerary API, not an external OSRM URL.
- * No server changes and no straight lines when routing is unreachable. */
+/** Plano B: the online recalculation goes through our own API, which relays
+ * to the public OSRM. When our server is down or limited (quota, 5xx) the
+ * recalculation died even with internet and a healthy OSRM. In that case —
+ * and only then — the client asks the public OSRM directly, with the same
+ * call the server makes, and the answer goes through the same
+ * verifiedReroute validation. A legitimate validation answer from our API
+ * (4xx, impossible route, closed road) never triggers the direct call. */
+export const OSRM_DIRECT_BASE_URL='https://router.project-osrm.org';
+const OSRM_DIRECT_TIMEOUT_MS=15000;
+/** Server/network failure of our own API: worth trying OSRM directly.
+ * Validation answers (other 4xx) and "no road route exists" are not. */
+export function isServerFailureWorthOsrmDirect(error:unknown):boolean{
+  if(error instanceof FuelApiError){
+    if(error.code===ROAD_CLOSED_CODE)return false;
+    if(/não foi encontrado um trajeto rodoviário|não foi encontrado um desvio/i.test(error.message))return false;
+    return error.status>=500||error.status===408||error.status===429;
+  }
+  // fetch() network failure (TypeError) or our own request timeout.
+  return error instanceof TypeError||
+    (error instanceof Error&&/demorou para responder|failed to fetch|network/i.test(error.message));
+}
+interface OsrmDirectRoute{
+  distance?:unknown;duration?:unknown;
+  geometry?:{coordinates?:unknown};
+  legs?:{distance?:unknown;duration?:unknown;steps?:unknown}[];
+}
+function parseOsrmDirectRoute(route:OsrmDirectRoute|undefined,legCount:number):VerifiedItineraryResponse{
+  if(!route||!Number.isFinite(route.distance)||(route.distance as number)<=0||
+     !Number.isFinite(route.duration)||(route.duration as number)<=0||
+     !Array.isArray(route.legs)||route.legs.length!==legCount||
+     !route.legs.every(leg=>Number.isFinite(leg.distance)&&(leg.distance as number)>=0))
+    throw new Error('Não foi encontrado um trajeto rodoviário.');
+  const raw=route.geometry?.coordinates;
+  if(!Array.isArray(raw)||raw.length<2||
+     !raw.every(p=>Array.isArray(p)&&p.length>=2&&Number.isFinite(p[0])&&Number.isFinite(p[1])&&
+       Math.abs(p[0])<=180&&Math.abs(p[1])<=90))
+    throw new Error('O provedor não retornou o desenho rodoviário da rota.');
+  const geometry=raw.map(p=>[p[1],p[0]] as Coordinates);
+  let travelledMeters=0;
+  const routeSteps:NavigationManeuver[]=route.legs
+    .flatMap(leg=>Array.isArray(leg.steps)?leg.steps:[])
+    .map((step:any):NavigationManeuver|null=>{
+      const currentKm=travelledMeters/1000;
+      travelledMeters+=Number.isFinite(step?.distance)?step.distance:0;
+      const location=step?.maneuver?.location;
+      if(!Array.isArray(location)||!Number.isFinite(location[0])||!Number.isFinite(location[1]))return null;
+      return {coords:[location[1],location[0]] as Coordinates,distanceFromStartKm:currentKm,
+        type:String(step.maneuver?.type||''),modifier:String(step.maneuver?.modifier||''),
+        ...(Number.isInteger(step.maneuver?.exit)&&step.maneuver.exit>0&&step.maneuver.exit<20
+          ?{exit:step.maneuver.exit}:{}),
+        name:String(step.name||'').slice(0,120)};
+    }).filter((step):step is NavigationManeuver=>step!==null);
+  const drivingMinutes=Math.max(1,Math.ceil((route.duration as number)/60));
+  return {routePath:sampleRoutePath(geometry,2500),routeSteps,
+    distanceKm:Number(((route.distance as number)/1000).toFixed(2)),
+    drivingMinutes,durationMinutes:drivingMinutes};
+}
+/** Same OSRM call the server makes (server/maps.ts roadRoute), from the
+ * client. Points are origin, stops/pass-through points (already capped by
+ * the callers) and destination, in order. */
+export async function requestOsrmDirectRoute(points:Coordinates[],
+  signal?:AbortSignal):Promise<VerifiedItineraryResponse>{
+  if(points.length<2||!points.every(coordsValid))
+    throw new Error('Não foi encontrado um trajeto rodoviário.');
+  const avoid=routeAvoidRequest();
+  const classes=[avoid?.tolls&&'toll',avoid?.motorways&&'motorway'].filter(Boolean);
+  const coordinates=points.map(p=>`${p[1]},${p[0]}`).join(';');
+  const call=async(exclude:string)=>{
+    const url=`${OSRM_DIRECT_BASE_URL}/route/v1/driving/${coordinates}`+
+      `?overview=full&geometries=geojson&steps=true${exclude}`;
+    const timeout=AbortSignal.timeout(OSRM_DIRECT_TIMEOUT_MS);
+    const response=await fetch(url,{signal:signal?AbortSignal.any([signal,timeout]):timeout});
+    if(!response.ok)throw new Error('Cálculo de desvio indisponível.');
+    const payload=await response.json().catch(()=>null) as
+      {code?:string;routes?:OsrmDirectRoute[]}|null;
+    if(payload?.code!=='Ok')throw new Error('Não foi encontrado um trajeto rodoviário.');
+    return parseOsrmDirectRoute(payload.routes?.[0],points.length-1);
+  };
+  if(!classes.length)return call('');
+  // Same fallback as the server: if the provider cannot honour the
+  // toll/motorway preference, use the normal route instead of none.
+  try{return await call(`&exclude=${classes.join(',')}`);}
+  catch(error){if(signal?.aborted)throw error;return call('');}
+}
+
+/** Calls the already-existing itinerary API first; the public OSRM direct
+ * call is only the plano B when our server fails. No straight lines when
+ * routing is unreachable. */
 export async function requestAutomaticReroute(trip:TripPlan,origin:Coordinates,
   trackedAtKm:number,signal?:AbortSignal):Promise<ReroutedNavigation>{
   if(!eligibleAutomaticReroute(trip)||!coordsValid(origin))
@@ -495,9 +582,18 @@ export async function requestAutomaticReroute(trip:TripPlan,origin:Coordinates,
   }catch(error){
     if(signal?.aborted)throw error;
     if (error instanceof FuelApiError && error.code === ROAD_CLOSED_CODE) throw error;
-    // The existing online route remains the first choice. A *real* imported
-    // local street network may rescue navigation if the server is unreachable.
-    // Never draw a guessed straight line if neither source can route.
+    // Plano B: our server down/limited -> public OSRM directly, same
+    // points (origin, remaining stops, destination) and same validation.
+    if(isServerFailureWorthOsrmDirect(error)){
+      try{
+        const direct=await requestOsrmDirectRoute(expectedWaypoints,signal);
+        return {...verifiedReroute({...direct,waypoints:expectedWaypoints},origin,
+          trip.destinationCoords,trackedAtKm,new Date(),expectedWaypoints,tripSnapping(trip)),
+          remainingStopIds:remaining.map(stop=>stop.id)};
+      }catch(directError){if(signal?.aborted)throw directError;}
+    }
+    // A *real* imported local street network may still rescue navigation.
+    // Never draw a guessed straight line if no source can route.
     try{return await local();}
     catch{throw error;}
   }
@@ -545,6 +641,20 @@ export async function requestWaypointReroute(trip:TripPlan,origin:Coordinates,
   }catch(error){
     if(signal?.aborted)throw error;
     if (error instanceof FuelApiError && error.code === ROAD_CLOSED_CODE) throw error;
+    // Plano B: our server down/limited -> public OSRM directly through the
+    // same pass-through points still ahead (scenic points included, capped
+    // at MAX_REROUTE_WAYPOINTS as in the normal flow).
+    if(isServerFailureWorthOsrmDirect(error)){
+      try{
+        const direct=await requestOsrmDirectRoute(points,signal);
+        const snapping=tripSnapping(trip);
+        const next=verifiedReroute(direct,origin,trip.destinationCoords,trackedAtKm,
+          new Date(),undefined,snapping);
+        if(routed.some(point=>!passesThroughPoint(point,next.routePath,snapping)))
+          throw new Error('O novo percurso não passa pelos pontos do roteiro.');
+        return keep(next);
+      }catch(directError){if(signal?.aborted)throw directError;}
+    }
     try{return await local();}
     catch{throw error;}
   }
