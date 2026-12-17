@@ -73,7 +73,8 @@ test('rotas evitam pedágio/rodovia e voltam à rota normal quando o roteador n�
     assert.equal(fallback.status,200);
     assert.equal(fallback.body.avoidApplied,false,'avisa que mostrou a rota normal');
     assert.equal(fallback.body.options.length,1);
-    assert.deepEqual(urls.map(u=>/exclude=toll/.test(u)),[true,false]);
+    // Com o OSRM reserva, o exclude é tentado nos dois provedores antes de voltar à rota normal.
+    assert.deepEqual(urls.map(u=>/exclude=toll/.test(u)),[true,true,false]);
 
     rejectExclude=false;urls.length=0;
     const adjust=await post('/routes/adjust',{waypoints:[main[0],[-23.541,-46.625],main[1]],avoid:{tolls:true}});

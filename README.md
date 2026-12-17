@@ -114,7 +114,7 @@ O servidor importa a base na primeira execução em produção e confere atualiz
 uma vez por mês, com a data salva no banco. O app consulta a API atual; falhas na
 fonte preservam a base anterior. Dados e atribuição ODbL são publicados pela API.
 
-As opções estão em `.env.example`. Use `.env` para configurar portas, caminho do banco, domínio e provedores de mapas. Os servidores públicos de mapas podem ficar indisponíveis ou limitar consultas; o aplicativo informa a falha e só reutiliza estabelecimentos já consultados, sem inventar preços. Para uso com tráfego real, configure provedores adequados ao volume pelo `OVERPASS_URL` e `ROUTING_URL`.
+As opções estão em `.env.example`. Use `.env` para configurar portas, caminho do banco, domínio e provedores de mapas. Os servidores públicos de mapas podem ficar indisponíveis ou limitar consultas; o aplicativo informa a falha e só reutiliza estabelecimentos já consultados, sem inventar preços. Para uso com tráfego real, configure provedores adequados ao volume pelo `OVERPASS_URL` e `ROUTING_URL`. `ROUTING_URL` aceita vários servidores OSRM separados por vírgula; o primeiro tem prioridade e os demais servem de reserva.
 
 ```bash
 npm run build
