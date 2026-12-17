@@ -1,4 +1,5 @@
 import {readDrivingPreferences,VOICE_RATES,type DrivingPreferences} from './drivingPreferences';
+import {ALERT_CHIME_MS,playAlertChime} from './speedAlertSound';
 import {DEVICE_DEFAULT_VOICE,isRuavoVoice,ruavoVoiceFolder,type SpokenPhrase} from './ruavoVoiceClips';
 
 export const speechSupported=()=>typeof window!=='undefined'&&
@@ -57,6 +58,16 @@ function playClip(url:string,rate:number,token:number):Promise<boolean>{
 export function speakGuidance(phrase:SpokenPhrase|string,preferences=readDrivingPreferences()){
   const spoken=typeof phrase==='string'?{text:phrase,clips:[]}:phrase;
   stopGuidance();
+  const token=playback;
+  if(spoken.chime&&playAlertChime()){
+    // The chime goes first; the sentence starts once it ends (unless something newer was said).
+    window.setTimeout(()=>{if(token===playback)speakPhrase(spoken,preferences);},ALERT_CHIME_MS);
+    return;
+  }
+  speakPhrase(spoken,preferences);
+}
+
+function speakPhrase(spoken:SpokenPhrase,preferences:DrivingPreferences){
   const folder=ruavoVoiceFolder(preferences.voiceURI);
   if(!folder||!spoken.clips.length||!audioSupported()){speakWithDevice(spoken.text,preferences);return;}
   const token=playback;

@@ -365,8 +365,8 @@ try {
       'A navegação deve respeitar o som escolhido na Home');
     if(expectedVoice){
       // A voz própria do RUAVO (Dora, padrão) anuncia o início da navegação com o clipe gravado.
-      for(let i=0;i<60&&!voiceClips.includes('/voices/dora/iniciando_navegacao.mp3');i++)await guestPage.waitForTimeout(100);
-      assert.ok(voiceClips.includes('/voices/dora/iniciando_navegacao.mp3'),`clipes: ${voiceClips.join(',')}`);
+      for(let i=0;i<60&&!voiceClips.includes('/voices/dora/vamos_comecar.mp3');i++)await guestPage.waitForTimeout(100);
+      assert.ok(voiceClips.includes('/voices/dora/vamos_comecar.mp3'),`clipes: ${voiceClips.join(',')}`);
     }
     await navScreen.getByRole('status',{name:/Velocímetro/}).waitFor();
     // Registrar novas ocorrências pertence exclusivamente à navegação ativa.

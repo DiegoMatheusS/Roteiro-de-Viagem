@@ -1,7 +1,7 @@
 import {useEffect,useRef} from 'react';
 import {useVoicePreference} from '../hooks/useVoicePreference';
 import {speakGuidance,stopGuidance,voiceOutputSupported} from '../services/voiceGuidanceSpeech';
-import {eventPhrase,eventsPhrase,roadAlertPhrase,reroutePhrase,turnPhrase,type RerouteNotice,type SpokenGuidance} from '../services/ruavoVoiceClips';
+import {eventPhrase,eventsPhrase,roadAlertWarning,reroutePhrase,turnPhrase,type RerouteNotice,type SpokenGuidance} from '../services/ruavoVoiceClips';
 import type {RoadAlert} from '../types/roadAlerts';
 import {Volume2,VolumeX} from 'lucide-react';
 
@@ -23,7 +23,7 @@ interface VoiceGuidanceProps {
 }
 /** GPS must stay lost this long before "Sinal de GPS perdido" (tunnels, short gaps). */
 export const GPS_LOST_SPEAK_MS=10_000;
-/** "Iniciando navegação" waits this long for the first instruction to say both together. */
+/** "Vamos começar!" waits this long for the first instruction to say both together. */
 const START_WAIT_MS=2500;
 
 /** Optional spoken guidance: no tracking or microphone permission is required. */
@@ -45,7 +45,7 @@ export function VoiceGuidanceControl({guidance,variant='navigation',roadAlert=nu
     const phrase=turnPhrase(guidance);
     if(startPending.current&&phrase.clips.length){
       startPending.current=false;
-      speakGuidance({...phrase,text:`Iniciando navegação. ${phrase.text}`,clips:['iniciando_navegacao',...phrase.clips]});
+      speakGuidance({...phrase,text:`Vamos começar! ${phrase.text}`,clips:['vamos_comecar',...phrase.clips]});
       return;
     }
     startPending.current=false;
@@ -55,7 +55,7 @@ export function VoiceGuidanceControl({guidance,variant='navigation',roadAlert=nu
     if(!enabled||!supported||!startPending.current)return;
     const timer=window.setTimeout(()=>{
       if(!startPending.current)return;
-      startPending.current=false;speakGuidance(eventPhrase('iniciando_navegacao'));
+      startPending.current=false;speakGuidance(eventPhrase('vamos_comecar'));
     },START_WAIT_MS);
     return()=>window.clearTimeout(timer);
   },[enabled,supported]);
@@ -70,12 +70,12 @@ export function VoiceGuidanceControl({guidance,variant='navigation',roadAlert=nu
   useEffect(()=>{
     if(!enabled||!supported||!roadAlert||spokenAlerts.current.has(roadAlert.id))return;
     spokenAlerts.current.add(roadAlert.id);
-    speakGuidance(roadAlertPhrase(roadAlert));
+    speakGuidance(roadAlertWarning(roadAlert));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   },[enabled,roadAlert?.id]);
   useEffect(()=>{
     if(!enabled||!supported||!blockedByClosure)return;
-    speakGuidance(eventsPhrase('interdicao_frente','buscando_desvio'));
+    speakGuidance({...eventsPhrase('interdicao_frente','buscando_desvio'),chime:true});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   },[enabled,blockedByClosure]);
   const lastRerouteSpeech=useRef<{failedAt:number;recalculatingAt:number}>({failedAt:0,recalculatingAt:0});

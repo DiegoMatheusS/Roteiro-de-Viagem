@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {existsSync,readFileSync} from 'node:fs';
 import {
   distanceBand,roadAlertPhrase,reroutePhrase,turnPhrase,voiceClipCatalog,RADAR_LIMITS,DEFAULT_RUAVO_VOICE,
-  RUAVO_VOICES,convoyAlertPhrase,eventsPhrase
+  RUAVO_VOICES,convoyAlertPhrase,eventsPhrase,roadAlertWarning
 } from '../src/services/ruavoVoiceClips';
 import {CONVOY_ALERT_TYPES} from '../src/services/convoyAlerts';
 import {nextNavigationGuidance} from '../src/services/navigationGuidance';
@@ -85,4 +85,13 @@ test('the RUAVO voice is the default, the phone voice stays selectable',()=>{
   assert.equal(parseDrivingPreferences({voiceURI:''}).voiceURI,DEFAULT_RUAVO_VOICE);
   assert.equal(parseDrivingPreferences({voiceURI:'device'}).voiceURI,'device');
   assert.equal(parseDrivingPreferences({}).speakStreetNames,false);
+});
+
+test('route start greets with "Vamos começar!" and alerts come with the chime',()=>{
+  assert.equal(catalog.vamos_comecar,'Vamos começar!');
+  assert.equal(catalog.iniciando_navegacao,undefined);
+  assert.equal(roadAlertWarning({kind:'accident'}).chime,true);
+  assert.deepEqual(roadAlertWarning({kind:'accident'}).clips,roadAlertPhrase({kind:'accident'}).clips);
+  assert.equal(roadAlertPhrase({kind:'accident'}).chime,undefined);
+  assert.equal(convoyAlertPhrase('fuel').chime,true);
 });

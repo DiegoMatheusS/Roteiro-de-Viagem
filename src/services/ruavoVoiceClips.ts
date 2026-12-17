@@ -65,6 +65,8 @@ export interface SpokenPhrase{
   clips:string[];
   /** Part no clip can say (the street name), spoken by the phone TTS when enabled. */
   tail?:string;
+  /** Plays the RUAVO alert chime before the sentence (road alerts, closures, convoy). */
+  chime?:boolean;
 }
 
 const ORDINALS=['primeira','segunda','terceira'];
@@ -136,6 +138,10 @@ export function roadAlertPhrase(alert:Pick<RoadAlert,'kind'|'cameraKind'|'limitK
   if(section)return {text:'Radar de trecho à frente.',clips:['radar_trecho']};
   return {text:ALERT_SENTENCES[alert.kind],clips:[`alerta_${alert.kind}`]};
 }
+/** Same as roadAlertPhrase, with the alert chime first. */
+export function roadAlertWarning(alert:Pick<RoadAlert,'kind'|'cameraKind'|'limitKmh'>):SpokenPhrase{
+  return {...roadAlertPhrase(alert),chime:true};
+}
 
 export type RerouteNotice='recalculating'|'updated'|'unavailable';
 const REROUTE:Record<RerouteNotice,string>={
@@ -157,7 +163,7 @@ const EVENTS={
   destino_direita:'Seu destino está à direita.',
   destino_esquerda:'Seu destino está à esquerda.',
   chegou_parada:'Você chegou à parada.',
-  iniciando_navegacao:'Iniciando navegação.',
+  vamos_comecar:'Vamos começar!',
   mantenha_direita:'Mantenha-se à direita.',
   mantenha_esquerda:'Mantenha-se à esquerda.',
   faca_retorno:'Faça o retorno.',
@@ -189,7 +195,7 @@ export type ConvoyVoiceKind=keyof typeof CONVOY_ALERTS;
 /** The member's name can't be recorded, so the voice says "Um membro do comboio ...". */
 export function convoyAlertPhrase(kind:ConvoyVoiceKind):SpokenPhrase{
   const [clip,verb]=CONVOY_ALERTS[kind];
-  return {text:`Um membro do comboio ${verb}.`,clips:[clip]};
+  return {text:`Um membro do comboio ${verb}.`,clips:[clip],chime:true};
 }
 
 /** Every clip the app can ask for, with the sentence to record. */
