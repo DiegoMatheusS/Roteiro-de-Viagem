@@ -9,11 +9,11 @@ jobs:
   publicar:
     runs-on: ubuntu-latest
     steps:
-      - name: Baixar APK do build do main (Validar Android, run 49357148080)
+      - name: Baixar APK do PR 268 (Validar Android, run 50040982330)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh run download 49357148080 -R "$GITHUB_REPOSITORY" -n roteiro-android-debug -D apk
+          gh run download 50040982330 -R "$GITHUB_REPOSITORY" -n roteiro-android-debug -D apk
           find apk -name app-debug.apk -exec cp {} ruavo-debug.apk \;
           ls -la ruavo-debug.apk
       - name: Publicar como pré-lançamento de teste
@@ -22,6 +22,6 @@ jobs:
         run: |
           gh release delete teste-android -R "$GITHUB_REPOSITORY" --yes --cleanup-tag || true
           gh release create teste-android ruavo-debug.apk -R "$GITHUB_REPOSITORY" \
-            --prerelease --target cbf9e013d05f6e049e27e3d96221a4efe6a18bbe \
-            --title "APK de teste (debug) - main cbf9e01" \
-            --notes "Build de teste (debug) do main cbf9e013d05f6e049e27e3d96221a4efe6a18bbe, com os PRs até o 267 (vozes de navegação Dora e Alex). Não é uma versão oficial."
+            --prerelease --target 11e25d2ffa94bbc5a718270b883c7b12fb7d6abb \
+            --title "APK de teste (debug) - PR 268 (recálculo de rota) 11e25d2" \
+            --notes "Build de teste (debug) do PR 268 (recálculo de rota no celular), commit 11e25d2ffa94bbc5a718270b883c7b12fb7d6abb, sobre o main com os PRs até o 267. Não é uma versão oficial."
