@@ -75,6 +75,7 @@ const EMPTY_STOPS: RouteStop[] = [];
 const EMPTY_WEATHER: WeatherPoint[] = [];
 const EMPTY_TOLLS: RouteToll[] = [];
 const EMPTY_CONVOY: ConvoyParticipant[] = [];
+const EMPTY_HIGHLIGHT_PLACES: Place[] = [];
 const EMPTY_MEETINGS: MeetingPoint[] = [];
 export type {MapStyleType} from '../services/mapStyles';
 export interface MapVisiblePlace {
@@ -137,6 +138,9 @@ export interface InteractiveMapProps {
   showPlaces?:boolean;
   /** Explore lists passeios only: police stations stay for SOS and other maps. */
   hidePolicePlaces?:boolean;
+  /** Places pinned on purpose (e.g. "Pelo caminho" of a trip), shown even when the
+   * viewport query would leave them out, such as OSM fuel stations. */
+  highlightPlaces?:Place[];
   /** Explore shows all returned places; other screens keep the overview budget. */
   placeDensityMode?:import('../services/mapIconDensity').MapIconDensity|'all';
   touristHighlights?:boolean;
@@ -210,6 +214,7 @@ const HybridInteractiveMap: React.FC<MapRendererProps & {resumeViewport?:MapFall
   showFuelStations = true,
   showPlaces = true,
   hidePolicePlaces = false,
+  highlightPlaces = EMPTY_HIGHLIGHT_PLACES,
   placeDensityMode = 'moderate',
   touristHighlights = false,
   navigationMode = false,
@@ -336,9 +341,13 @@ const HybridInteractiveMap: React.FC<MapRendererProps & {resumeViewport?:MapFall
     placeViewport?.radiusKm??5,{bounds:placeViewport?.bounds,refreshMs:MAP_PLACES_REFRESH_MS,includeFuel:true});
   const places=useMemo(()=>{
     const loaded=mergePinnedPlaces(nearbyPlaces,pinnedPlaces);
-    return showFuelStations&&!hidePolicePlaces?loaded:loaded.filter(place=>
+    const base=showFuelStations&&!hidePolicePlaces?loaded:loaded.filter(place=>
       (showFuelStations||place.kind!=='fuel')&&!(hidePolicePlaces&&isPolicePlace(place)));
-  },[nearbyPlaces,pinnedPlaces,showFuelStations,hidePolicePlaces]);
+    if(!highlightPlaces.length)return base;
+    // Highlighted places skip the filters above (e.g. "Pelo caminho" fuel stations).
+    const ids=new Set(highlightPlaces.map(place=>place.id));
+    return [...base.filter(place=>!ids.has(place.id)),...highlightPlaces];
+  },[nearbyPlaces,pinnedPlaces,showFuelStations,hidePolicePlaces,highlightPlaces]);
   const [selectedStation, setSelectedStation] = useState<string | null>(null);
   const [stationSection, setStationSection] = useState<'prices' | 'comments'>('prices');
   const [stationMode,setStationMode] = useState<'view'|'edit'>('view');

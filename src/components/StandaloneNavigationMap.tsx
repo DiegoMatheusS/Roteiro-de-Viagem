@@ -114,8 +114,13 @@ export default function StandaloneNavigationMap(props:MapRendererProps & {onUnav
     {bounds:placeViewport?.bounds,refreshMs:MAP_PLACES_REFRESH_MS,includeFuel:true});
   const places=useMemo(()=>{
     const loaded=mergePinnedPlaces(nearbyPlaces,props.pinnedPlaces);
-    return props.showFuelStations===false?loaded.filter(place=>place.kind!=='fuel'):loaded;
-  },[nearbyPlaces,props.pinnedPlaces,props.showFuelStations]);
+    const base=props.showFuelStations===false?loaded.filter(place=>place.kind!=='fuel'):loaded;
+    const highlighted=props.highlightPlaces||[];
+    if(!highlighted.length)return base;
+    // Highlighted places skip the filters above (e.g. "Pelo caminho" fuel stations).
+    const ids=new Set(highlighted.map(place=>place.id));
+    return [...base.filter(place=>!ids.has(place.id)),...highlighted];
+  },[nearbyPlaces,props.pinnedPlaces,props.showFuelStations,props.highlightPlaces]);
   const data=useRef({stations:fuel.stations,places});data.current={stations:fuel.stations,places};
   const runtime=useRef<{render:()=>void;orient:()=>void;interacting:()=>boolean;
     setBaseStyle:(style:MapStyleType)=>void;

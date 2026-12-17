@@ -156,6 +156,9 @@ export function initializeDatabase(db:FuelDatabase){
       PRIMARY KEY(alert_id,user_id)
     );
     CREATE INDEX IF NOT EXISTS road_alert_checks_alert ON road_alert_checks(alert_id,present);
+    -- Map cells (0.05°) whose fuel, lodging, food and police were imported from OpenStreetMap
+    -- for "Pelo caminho". Only the cell and the time: no route or GPS is stored.
+    CREATE TABLE IF NOT EXISTS route_support_cells (cell TEXT PRIMARY KEY, fetched_at TEXT NOT NULL);
   `);
   // Existing approvals remain valid; previously automatic publications must be reviewed.
   db.prepare(`UPDATE prices SET approved_by=(SELECT moderator_id FROM moderation_actions WHERE target_type='prices' AND target_id=prices.id AND action='approve' ORDER BY created_at DESC LIMIT 1),
