@@ -1,0 +1,152 @@
+{
+  "generatedAt": "2026-12-17T14:35:21.079Z",
+  "included": 58,
+  "withPhoto": 58,
+  "skipped": [
+    {
+      "title": "Parque Estadual das Fontes do Ipiranga",
+      "reason": "sem artigo ou sem coordenadas"
+    },
+    {
+      "title": "Theatro São Pedro",
+      "reason": "sem artigo ou sem coordenadas"
+    },
+    {
+      "title": "Catedral Metropolitana Ortodoxa de São Paulo",
+      "reason": "sem artigo ou sem coordenadas"
+    },
+    {
+      "title": "Casarão do Chá",
+      "reason": "sem artigo ou sem coordenadas"
+    },
+    {
+      "title": "Templo Zu Lai",
+      "reason": "sem artigo ou sem coordenadas"
+    },
+    {
+      "title": "Reserva Florestal do Morro Grande",
+      "reason": "sem artigo ou sem coordenadas"
+    },
+    {
+      "title": "Parque Estadual do Itaberaba",
+      "reason": "sem artigo ou sem coordenadas"
+    },
+    {
+      "title": "Pico do Urubu",
+      "reason": "sem artigo ou sem coordenadas"
+    },
+    {
+      "title": "Parque Estadual de Vassununga",
+      "reason": "sem artigo ou sem coordenadas"
+    },
+    {
+      "title": "Parque Estadual Intervales",
+      "reason": "sem artigo ou sem coordenadas"
+    },
+    {
+      "title": "Caverna do Diabo",
+      "reason": "sem artigo ou sem coordenadas"
+    },
+    {
+      "title": "Pico dos Marins",
+      "reason": "sem artigo ou sem coordenadas"
+    },
+    {
+      "title": "Palácio Boa Vista",
+      "reason": "sem artigo ou sem coordenadas"
+    },
+    {
+      "title": "Museu Felícia Leirner",
+      "reason": "sem artigo ou sem coordenadas"
+    },
+    {
+      "title": "Parque do Varvito",
+      "reason": "sem artigo ou sem coordenadas"
+    },
+    {
+      "title": "Museu Republicano Convenção de Itu",
+      "reason": "sem artigo ou sem coordenadas"
+    },
+    {
+      "title": "Floresta Nacional de Ipanema",
+      "reason": "sem artigo ou sem coordenadas"
+    },
+    {
+      "title": "Torre do Castelo",
+      "reason": "sem artigo ou sem coordenadas"
+    },
+    {
+      "title": "Moinho Povos Unidos",
+      "reason": "sem artigo ou sem coordenadas"
+    },
+    {
+      "title": "Engenho Central de Piracicaba",
+      "reason": "sem artigo ou sem coordenadas"
+    },
+    {
+      "title": "Escola Superior de Agricultura Luiz de Queiroz",
+      "reason": "sem artigo ou sem coordenadas"
+    },
+    {
+      "title": "Eclusa de Barra Bonita",
+      "reason": "sem artigo ou sem coordenadas"
+    },
+    {
+      "title": "Jardim Botânico de Sorocaba",
+      "reason": "sem artigo ou sem coordenadas"
+    },
+    {
+      "title": "Pedra Grande (Atibaia)",
+      "reason": "sem artigo ou sem coordenadas"
+    },
+    {
+      "title": "Morro do Cuscuzeiro",
+      "reason": "sem artigo ou sem coordenadas"
+    },
+    {
+      "title": "Represa do Lobo",
+      "reason": "sem artigo ou sem coordenadas"
+    },
+    {
+      "title": "Memorial Aeroespacial Brasileiro",
+      "reason": "sem artigo ou sem coordenadas"
+    },
+    {
+      "title": "Bosque da Princesa",
+      "reason": "sem artigo ou sem coordenadas"
+    },
+    {
+      "title": "Parque Estadual Furnas do Bom Jesus",
+      "reason": "sem artigo ou sem coordenadas"
+    },
+    {
+      "title": "Wet'n Wild São Paulo",
+      "reason": "sem artigo ou sem coordenadas"
+    },
+    {
+      "title": "Museu Casa de Portinari",
+      "reason": "sem artigo ou sem coordenadas"
+    },
+    {
+      "title": "Parque Estadual de Porto Ferreira",
+      "reason": "sem artigo ou sem coordenadas"
+    },
+    {
+      "title": "Parque Estadual do Itapetinga",
+      "reason": "sem artigo ou sem coordenadas"
+    },
+    {
+      "title": "Cuesta de Botucatu",
+      "reason": "sem artigo ou sem coordenadas"
+    },
+    {
+      "title": "Usina Hidrelétrica de Ilha Solteira",
+      "reason": "sem artigo ou sem coordenadas"
+    },
+    {
+      "title": "Salto de Avanhandava",
+      "reason": "sem artigo ou sem coordenadas"
+    }
+  ],
+  "reviewNote": "Revisão manual: removidos Nubank Parque (já existia como Allianz Parque) e os sem foto livre (Museu da Língua Portuguesa, Mairiporã, Ibiúna, Taubaté, Hopi Hari); créditos ajustados."
+}

@@ -194,7 +194,15 @@ try {
   await exploring.getByRole('heading',{name:'Pinacoteca de São Paulo',exact:true}).waitFor();
   await exploring.getByPlaceholder('Buscar passeios').fill('');
   await exploring.getByRole('button',{name:'Cidades',exact:true}).click();
-  assert.equal(await exploring.locator('.rdv-explore-route-row').count(),14);
+  // More cities than one page: the first 20 show, 'Mostrar mais' loads the rest.
+  assert.equal(await exploring.locator('.rdv-explore-route-row').count(),20);
+  const moreCities=exploring.getByRole('button',{name:'Mostrar mais',exact:true});
+  for(let page=0;page<10&&await moreCities.isVisible();page++){
+    const shown=await exploring.locator('.rdv-explore-route-row').count();
+    await moreCities.click();
+    await exploring.locator('.rdv-explore-route-row').nth(shown).waitFor();
+  }
+  assert.ok(await exploring.locator('.rdv-explore-route-row').count()>=44,'every catalogued city is listed');
   await exploring.getByRole('heading',{name:'Campos do Jordão',exact:true}).waitFor();
   await exploring.getByLabel('Região dos passeios').selectOption('inland');
   await exploring.getByRole('button',{name:'Todos',exact:true}).click();
