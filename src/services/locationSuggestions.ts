@@ -61,7 +61,12 @@ export function rankLocationSuggestions(query:string,places:LocationSelection[],
     if(place.id)ids.add(place.id);fingerprints.add(fingerprint);
     const words=new Set((name+' '+address).split(' '));
     const matches=tokens.filter(token=>words.has(token)||(!/^\d+$/.test(token)&&token.length>=3&&[...words].some(word=>word.startsWith(token)))).length;
-    const score=matches*100+(name===normalized?60:name.startsWith(normalized)?30:0)+(address.includes(normalized)?20:0);
+    const streetTypes=['rua','avenida','alameda','travessa','estrada','rodovia','praca','viela','largo'];
+    const queryIsStreet=streetTypes.includes(tokens[0]);
+    const city=normalizeAddressText(place.addressParts?.city||'');
+    const score=matches*100+(name===normalized?60:name.startsWith(normalized)?30:0)+(address.includes(normalized)?20:0)
+      +(city&&city===normalized?80:0)
+      +(!queryIsStreet&&streetTypes.includes(name.split(' ')[0])?-40:0);
     return [{place,index,score,distance:bias&&place.coords?distanceBetweenKm(bias,place.coords):Infinity}];
   }).sort((a,b)=>b.score-a.score||(Number.isFinite(a.distance)&&Number.isFinite(b.distance)?a.distance-b.distance:0)||a.index-b.index)
     .map(item=>item.place);

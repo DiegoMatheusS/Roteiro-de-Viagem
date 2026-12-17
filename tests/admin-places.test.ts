@@ -398,3 +398,16 @@ test('pedágio reclassificado deixa a cobrança da rota e recupera as tarifas ao
     assert.equal((f.db.prepare('SELECT COUNT(*) AS total FROM toll_entries').get() as any).total, 1);
   } finally { await f.close(); }
 });
+
+test('admin registers peak and lighthouse kinds manually', async () => {
+  const f = await fixture();
+  try {
+    for (const kind of ['peak', 'lighthouse']) {
+      const created = await f.call('/admin/places', { ...draft, kind, name: `Local ${kind}` }, f.cookie);
+      assert.equal(created.status, 201, JSON.stringify(created.body));
+      assert.equal(created.body.kind, kind);
+    }
+    const tourist = (await f.call('/admin/places?group=tourist', undefined, f.cookie)).body.items;
+    assert.deepEqual(tourist.map((place: any) => place.kind).sort(), ['lighthouse', 'peak']);
+  } finally { await f.close(); }
+});

@@ -23,6 +23,8 @@ const adminTouristKinds: Record<string, { category: RouteStop['category']; inter
   waterfall: { category: 'parque', interest: 'natureza' },
   lake: { category: 'parque', interest: 'natureza' },
   viewpoint: { category: 'mirante', interest: 'panoramico' },
+  peak: { category: 'mirante', interest: 'panoramico' },
+  lighthouse: { category: 'mirante', interest: 'panoramico' },
   park: { category: 'parque', interest: 'natureza' },
   square: { category: 'parque', interest: 'natureza' },
   nature_reserve: { category: 'parque', interest: 'natureza' },

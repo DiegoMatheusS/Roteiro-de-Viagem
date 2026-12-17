@@ -39,6 +39,17 @@ export function PlacesManager({ onChange }: { onChange: () => void }) {
     if (request === latestLoad.current) setResult(next);
   };
   useEffect(() => { load(1).catch(error => setError(error.message)); }, [group, city, purpose]);
+  // Cadastros feitos fora desta tela (ex.: fila do "Achar locais") não passam
+  // pelo act(), então a contagem ficava velha. Recarrega a página atual ao
+  // receber o evento e, como garantia, a cada 30s com a aba visível.
+  const loadRef = useRef(load); loadRef.current = load;
+  const pageRef = useRef(result.page); pageRef.current = result.page;
+  useEffect(() => {
+    const refresh = () => { if (!document.hidden) loadRef.current(pageRef.current).catch(() => {}); };
+    window.addEventListener('ruavo:places-changed', refresh);
+    const timer = window.setInterval(refresh, 30000);
+    return () => { window.removeEventListener('ruavo:places-changed', refresh); window.clearInterval(timer); };
+  }, []);
   const act = async <T,>(path: string, body: unknown, method = 'POST'): Promise<T> => {
     setBusy(true); setError('');
     try {

@@ -45,3 +45,13 @@ test('house-number matching distinguishes building numbers from street names and
   assert.equal(matchingHouseNumber(place('single','Paulista 100','São Paulo',[-23.55,-46.63]),'100'),true);
   assert.equal(matchingHouseNumber(place('leading','100 Avenida Paulista','São Paulo',[-23.55,-46.63]),'100'),true);
 });
+
+
+test('city-name search puts the city ahead of a namesake street elsewhere',()=>{
+  const street={...place('alameda','Alameda Santos','Alameda Santos, São Paulo, SP',[-23.56,-46.65]),
+    addressParts:{street:'Alameda Santos',city:'São Paulo',state:'SP'}};
+  const inCity={...place('praia','Praia do Gonzaga','Santos, SP',[-23.97,-46.33]),
+    addressParts:{city:'Santos',state:'SP'}};
+  assert.equal(rankLocationSuggestions('Santos',[street,inCity])[0].id,'praia');
+  assert.equal(rankLocationSuggestions('Alameda Santos',[inCity,street])[0].id,'alameda');
+});
