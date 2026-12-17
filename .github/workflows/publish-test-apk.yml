@@ -9,11 +9,11 @@ jobs:
   publicar:
     runs-on: ubuntu-latest
     steps:
-      - name: Baixar APK do PR 268 (Validar Android, run 50040982330)
+      - name: Baixar APK do PR 268 (Validar Android, run 50043724437)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh run download 50040982330 -R "$GITHUB_REPOSITORY" -n roteiro-android-debug -D apk
+          gh run download 50043724437 -R "$GITHUB_REPOSITORY" -n roteiro-android-debug -D apk
           find apk -name app-debug.apk -exec cp {} ruavo-debug.apk \;
           ls -la ruavo-debug.apk
       - name: Publicar como pré-lançamento de teste
