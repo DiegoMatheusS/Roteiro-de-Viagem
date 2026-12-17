@@ -2,7 +2,8 @@ import type {TourismPurpose} from './admin';
 
 export type ExploreCoords = [number, number];
 export type ExploreFilter = 'all' | 'near' | 'nature' | 'culture' | 'road' | 'cities' | 'waterfalls' | 'lakes' | 'parks' | 'racetracks' | 'businesses' | TourismPurpose;
-export type ExploreArea = 'all' | 'metropolitan' | 'inland' | 'coast';
+/** 'all' ou o id de uma região de catalogs/exploreRegions.ts. */
+export type ExploreArea = string;
 
 export interface ExplorePlace {
   id: string;

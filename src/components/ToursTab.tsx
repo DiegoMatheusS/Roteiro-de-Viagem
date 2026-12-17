@@ -5,7 +5,7 @@ import type {TripPlan,Vehicle} from '../types';
 import type {ExploreArea,ExploreFilter,ExplorePlace} from '../types/explore';
 import type {Place} from '../types/admin';
 import {fuelApi} from '../services/fuelApi';
-import {EXPLORE_AREA_LABELS,exploreDistanceKm,filterExplorePlaces,mergeExplorePlaces} from '../services/explorePlaces';
+import {EXPLORE_AREA_LABELS,exploreDistanceKm,explorePlaceToMapPlace,exploreRegionFitPoints,filterExplorePlaces,mergeExplorePlaces} from '../services/explorePlaces';
 import {useDeviceLocation} from '../hooks/useDeviceLocation';
 import {useTouristDiscoveryAnchor} from '../hooks/useTouristDiscoveryAnchor';
 import {useNearbyPlaces} from '../hooks/useNearbyPlaces';
@@ -77,9 +77,12 @@ export function ToursTab({currentVehicle,onStartTrip,onSaveTrip,savedTripIds}:To
     setFilter(value);setVisibleCount(PAGE_SIZE);
     if(value==='vacation'||value==='day_trip'){setArea('all');setCollapsed(false);}
   };
+  // Each pick, even of the same region again, frames it on the map.
+  const [areaFitRequest,setAreaFitRequest]=useState(0);
   const updateArea=(value:ExploreArea)=>{
     setArea(value);setVisibleCount(PAGE_SIZE);
     if(filter==='near')setFilter('all');
+    setAreaFitRequest(count=>count+1);
   };
   const [busyId,setBusyId]=useState<string|null>(null);
   const [error,setError]=useState('');
@@ -94,6 +97,12 @@ export function ToursTab({currentVehicle,onStartTrip,onSaveTrip,savedTripIds}:To
     [classified,places,touristOrigin?.[0],touristOrigin?.[1]]);
   const filtered=useMemo(()=>filterExplorePlaces(allPlaces,filter,query,touristOrigin,area),
     [allPlaces,filter,query,touristOrigin?.[0],touristOrigin?.[1],area]);
+  // Map pins for the listed passeios: the map only loads its own places from
+  // zoom 9, so a whole region would otherwise appear empty.
+  const pinnedPlaces=useMemo(()=>filtered.map(explorePlaceToMapPlace),[filtered]);
+  const fitArea=useMemo(()=>areaFitRequest?{key:areaFitRequest,points:exploreRegionFitPoints(filtered,area)}:null,
+    // Only a new pick moves the camera; places loading later keep the frame.
+    [areaFitRequest]);// eslint-disable-line react-hooks/exhaustive-deps
   const visible=filtered.slice(0,visibleCount);
   const photos=useExplorePhotos(visible,!collapsed);
   const featured=filtered[0];
@@ -236,6 +245,7 @@ export function ToursTab({currentVehicle,onStartTrip,onSaveTrip,savedTripIds}:To
     <div className="rdv-explore-map" aria-label="Mapa das redondezas">
       <InteractiveMap roadStyle initialStyle="light" userLiveCoords={origin}
         focusedCoords={mapFocus} focusedZoom={12.5} placeDensityMode="all"
+        fitArea={fitArea} pinnedPlaces={pinnedPlaces}
         onGoToPlace={place=>void loadRoute(allPlaces.find(item=>item.id===place.id)??place,false,true)}
         showFuelStations={false} hidePolicePlaces className="w-full h-full"/>
       <button type="button" className="rdv-explore-map-gps" aria-label="Centralizar nas redondezas do GPS"
