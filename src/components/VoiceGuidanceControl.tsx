@@ -27,6 +27,8 @@ export const GPS_LOST_SPEAK_MS=10_000;
 const START_WAIT_MS=2500;
 
 /** Optional spoken guidance: no tracking or microphone permission is required. */
+/** A failed recalculation is announced at most once in this interval. */
+export const REROUTE_FAILURE_REPEAT_MS=3*60_000;
 export function VoiceGuidanceControl({guidance,variant='navigation',roadAlert=null,rerouteNotice='idle',
   offRoute=false,blockedByClosure=false,gpsReady,stopsRemaining}:VoiceGuidanceProps){
   const supported=voiceOutputSupported();
@@ -76,10 +78,21 @@ export function VoiceGuidanceControl({guidance,variant='navigation',roadAlert=nu
     speakGuidance(eventsPhrase('interdicao_frente','buscando_desvio'));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   },[enabled,blockedByClosure]);
+  const lastRerouteSpeech=useRef<{failedAt:number;recalculatingAt:number}>({failedAt:0,recalculatingAt:0});
   useEffect(()=>{
     if(!enabled||!supported||rerouteNotice==='idle')return;
+    const now=Date.now(),spoken=lastRerouteSpeech.current;
+    // Retries after a failure are silent: say "não foi possível" once, and
+    // "recalculando" again only after a working route or a long pause.
+    const repeat=rerouteNotice==='unavailable'?now-spoken.failedAt<REROUTE_FAILURE_REPEAT_MS:
+      rerouteNotice==='recalculating'?spoken.failedAt>0&&now-spoken.recalculatingAt<REROUTE_FAILURE_REPEAT_MS:false;
+    if(rerouteNotice==='updated')lastRerouteSpeech.current={failedAt:0,recalculatingAt:0};
+    else if(!repeat){
+      if(rerouteNotice==='unavailable')spoken.failedAt=now;
+      else spoken.recalculatingAt=now;
+    }
     // "Interdição à frente. Buscando desvio." already covers the closure search.
-    if(!(blockedByClosure&&rerouteNotice==='recalculating'))speakGuidance(reroutePhrase(rerouteNotice,offRoute));
+    if(!repeat&&!(blockedByClosure&&rerouteNotice==='recalculating'))speakGuidance(reroutePhrase(rerouteNotice,offRoute));
     // a new route means new maneuvers: let them be announced again
     announced.current.clear();
     // eslint-disable-next-line react-hooks/exhaustive-deps

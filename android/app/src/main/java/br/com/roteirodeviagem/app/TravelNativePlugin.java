@@ -44,7 +44,10 @@ import org.json.JSONObject;
 public class TravelNativePlugin extends Plugin {
   private final ExecutorService io=Executors.newFixedThreadPool(3);
   private final ExecutorService policeIo=Executors.newFixedThreadPool(2);
-  @Override protected void handleOnDestroy() { io.shutdown(); policeIo.shutdown(); }
+  /** Recálculo de rota durante a navegação: fila própria, para não esperar
+   * atrás de alertas, fotos e outras chamadas lentas no pool geral. */
+  private final ExecutorService routeIo=Executors.newFixedThreadPool(2);
+  @Override protected void handleOnDestroy() { io.shutdown(); policeIo.shutdown(); routeIo.shutdown(); }
   private String origin() throws Exception {
     String origin = getConfig().getString("apiOrigin", "");
     URL url = new URL(origin);
@@ -54,7 +57,8 @@ public class TravelNativePlugin extends Plugin {
   @PluginMethod public void request(PluginCall call) {
     String path = call.getString("path", ""), method = call.getString("method", "GET");
     boolean policeRoute = ("/sos/police-route".equals(path) || "/sos/nearest-police".equals(path)) && "POST".equals(method);
-    ExecutorService executor = policeRoute ? policeIo : io;
+    boolean navigationRoute = ("/routes/itinerary".equals(path) || "/routes/adjust".equals(path)) && "POST".equals(method);
+    ExecutorService executor = policeRoute ? policeIo : navigationRoute ? routeIo : io;
     try { executor.execute(() -> {
       HttpURLConnection connection = null;
       try {
@@ -66,6 +70,11 @@ public class TravelNativePlugin extends Plugin {
         if (policeRoute) {
           connection.setConnectTimeout(2000);
           connection.setReadTimeout(5000);
+        } else if (navigationRoute) {
+          // O planejamento também usa /routes/itinerary; a navegação tem seu
+          // próprio limite de 20 s no JS (withRerouteTimeout).
+          connection.setConnectTimeout(8000);
+          connection.setReadTimeout(30000);
         } else {
           connection.setConnectTimeout(checkingUpdate ? 1500 : 15000);
           connection.setReadTimeout(checkingUpdate ? 1500 : 30000);
