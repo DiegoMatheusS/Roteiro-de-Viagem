@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import type {Place} from '../src/types/admin';
 import {SAO_PAULO_EXPLORE_CATALOG as catalog} from '../src/catalogs/saoPauloExplore';
 import {EXPLORE_CATALOG as fullCatalog} from '../src/catalogs/explore';
-import {exploreDistanceKm,filterExplorePlaces,mergeExplorePlaces} from '../src/services/explorePlaces';
+import {exploreArea,exploreDistanceKm,filterExplorePlaces,mergeExplorePlaces,normalizeExploreText} from '../src/services/explorePlaces';
+import {GREATER_SP_INLAND_EXPLORE_CATALOG} from '../src/catalogs/greaterSpInlandExplore';
 import {isPolicePlace} from '../src/services/placeIconKind';
 
 const origin:[number,number]=[-23.551,-46.629];
@@ -34,7 +35,7 @@ test('browse the catalog without GPS and find distant cities by an accent-insens
   assert.equal(all.length,fullCatalog.length);
   assert.equal(filterExplorePlaces(all,'all','').length,fullCatalog.length,'no fixed twelve-result cap');
   assert.equal(filterExplorePlaces(all,'near','').length,fullCatalog.length,'GPS is required only to calculate a route');
-  assert.equal(filterExplorePlaces(all,'cities','').length,14);
+  assert.equal(filterExplorePlaces(all,'cities','').length,44);
   assert.equal(filterExplorePlaces(all,'near','campos do jordao',origin)[0]?.name,'Campos do Jordão');
   assert.equal(filterExplorePlaces(all,'all','sao roque')[0]?.name,'São Roque');
   assert.equal(filterExplorePlaces(all,'all','catedral metropolitana')[0]?.name,'Catedral da Sé');
@@ -48,7 +49,7 @@ test('nearby radius and category filters do not hide cities from their own filte
   assert.ok(nearby.length>20);
   assert.ok(nearby.every(place=>exploreDistanceKm(origin,place.coords)<=120));
   assert.ok(!nearby.some(place=>place.name==='Campos do Jordão'));
-  assert.equal(filterExplorePlaces(all,'cities','',origin).length,14);
+  assert.equal(filterExplorePlaces(all,'cities','',origin).length,44);
   const culture=filterExplorePlaces(all,'culture','');
   assert.ok(culture.some(place=>place.name==='Pinacoteca de São Paulo'));
   assert.ok(!culture.some(place=>place.name==='Parque Ibirapuera'));
@@ -174,4 +175,25 @@ test('police stations stay out of Explorar: list, count, search and the Estabele
   assert.equal(filterExplorePlaces(places,'businesses','').length,1);
   assert.equal(filterExplorePlaces(places,'all','policia').length,0);
   assert.ok(isPolicePlace(base)&&isPolicePlace(byName)&&!isPolicePlace(cafe));
+});
+
+test('Grande SP and the interior have curated places beyond the capital, without duplicates',()=>{
+  const all=mergeExplorePlaces([]);
+  const metro=filterExplorePlaces(all,'all','',undefined,'metropolitan');
+  const inland=filterExplorePlaces(all,'all','',undefined,'inland');
+  assert.ok(new Set(metro.map(place=>place.city)).size>=10,'Grande SP goes beyond the capital');
+  assert.ok(inland.length>=80);
+  for(const name of ['Embu das Artes','Vila de Paranapiacaba','Represa Billings','Santana de Parnaíba'])
+    assert.ok(metro.some(place=>place.name===name),name);
+  for(const name of ['Santuário Nacional de Aparecida','São Luiz do Paraitinga','Bosque dos Jequitibás','Serra do Japi','Cachoeira de Emas'])
+    assert.ok(inland.some(place=>place.name===name),name);
+  assert.equal(new Set(fullCatalog.map(place=>place.id)).size,fullCatalog.length,'unique ids');
+  // Scenic roads list the towns they cross as aliases; those are not duplicates.
+  const names=fullCatalog.filter(place=>place.kind!=='scenic_road').flatMap(place=>[place.name,...(place.aliases||[])].map(normalizeExploreText));
+  assert.equal(new Set(fullCatalog.map(place=>normalizeExploreText(place.name))).size,fullCatalog.length,'unique names');
+  for(const place of GREATER_SP_INLAND_EXPLORE_CATALOG){
+    assert.ok(place.curated&&place.photo?.startsWith('https://upload.wikimedia.org/'),place.name);
+    assert.ok(exploreArea(place),place.name);
+    assert.equal(names.filter(name=>name===normalizeExploreText(place.name)).length,1,place.name);
+  }
 });

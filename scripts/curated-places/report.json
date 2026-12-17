@@ -1,7 +1,7 @@
 {
   "generatedAt": "2026-12-17T14:35:21.079Z",
-  "included": 64,
-  "withPhoto": 62,
+  "included": 58,
+  "withPhoto": 58,
   "skipped": [
     {
       "title": "Parque Estadual das Fontes do Ipiranga",
@@ -147,5 +147,6 @@
       "title": "Salto de Avanhandava",
       "reason": "sem artigo ou sem coordenadas"
     }
-  ]
+  ],
+  "reviewNote": "Revisão manual: removidos Nubank Parque (já existia como Allianz Parque) e os sem foto livre (Museu da Língua Portuguesa, Mairiporã, Ibiúna, Taubaté, Hopi Hari); créditos ajustados."
 }
