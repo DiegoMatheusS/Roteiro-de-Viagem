@@ -94,8 +94,8 @@ export function useAutoReroute(options:{
     const plannedSkipKey=(options.trip.navigationSkippedStopIds||[]).join('|');
     const plannedRouteVersion=options.trip.navigationReroute?.updatedAt||'original';
     inflight.current=controller;
-    // A failing server must not be asked again every 10 s for the whole drive:
-    // 10 s, 20 s, 40 s, then once a minute until a request works.
+    // A failing server must not be asked again every 8 s for the whole drive:
+    // 8 s, 16 s, 32 s, then once a minute until a request works.
     const backOff=()=>{
       failures.current+=1;
       const wait=Math.min(REROUTE_MAX_BACKOFF_MS,REROUTE_COOLDOWN_MS*2**(failures.current-1));

@@ -44,7 +44,7 @@ test('projeção usa segmentos, não vértices isolados de uma rota longa',()=>{
   assert.equal(distanceToRouteMeters(midpoint,[]),Infinity);
   assert.equal(distanceToRouteMeters([NaN,0],path),Infinity);
 });
-test('recalcula somente após 3 posições boas e seis segundos longe da rua',()=>{
+test('recalcula somente após 3 posições boas longe da rua',()=>{
   let state=initialOffRouteState();
   const samples=[
     fix(0,[-23.4985,-46.4995]),
@@ -62,7 +62,7 @@ test('recalcula somente após 3 posições boas e seis segundos longe da rua',()
   const next=evaluateOffRoute(state,fix(10500,[-23.4985,-46.4988]),path,now+10500);
   assert.equal(next.trigger,false,'Sem bombardeamento de solicitações após um recálculo');
 });
-test('sem rede não reenvia antes de 10 s e permite nova tentativa após confirmação',()=>{
+test('sem rede não reenvia antes de 8 s e permite nova tentativa após confirmação',()=>{
  let state=initialOffRouteState();
  const positions=[0,3500,7000,10500,14000,18000,64000,67500,71000,74500].map(
    (ms,i)=>fix(ms,[-23.4984,-46.4995+i*0.00026]));
@@ -72,7 +72,7 @@ test('sem rede não reenvia antes de 10 s e permite nova tentativa após confirm
    state=out.state;
    if(out.trigger)hits.push(gps.timestamp);
  }
- assert.equal(REROUTE_COOLDOWN_MS,10000);
+ assert.equal(REROUTE_COOLDOWN_MS,8000);
  assert.equal(hits.length,3);
  for(let i=1;i<hits.length;i++)assert.ok(hits[i]-hits[i-1]>=REROUTE_COOLDOWN_MS);
 });
