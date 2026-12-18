@@ -40,7 +40,7 @@ import {registerRadarRoutes,type RadarSourceStore} from './radars';
 import {registerBackupRoutes} from './backup';
 
 const scryptAsync = promisify(scrypt);
-export function createApi(options: { db: FuelDatabase; sanitizePhoto:(buffer:Buffer)=>Promise<Buffer>; migrateLocalPhotos?:boolean; photoDirectory?: string; mapFetch?: MapFetch; weatherFetch?: MapFetch; traffic?:TrafficOptions; radarSourceStore?:RadarSourceStore; feedbackMail?:PlaceFeedbackMailOptions; backgroundTask?:(task:Promise<unknown>)=>void; requestLimitPerMinute?: number; backupSecret?: string }) {
+export function createApi(options: { db: FuelDatabase; sanitizePhoto:(buffer:Buffer)=>Promise<Buffer>; migrateLocalPhotos?:boolean; photoDirectory?: string; mapFetch?: MapFetch; weatherFetch?: MapFetch; traffic?:TrafficOptions; radarSourceStore?:RadarSourceStore; feedbackMail?:PlaceFeedbackMailOptions; backgroundTask?:(task:Promise<unknown>)=>void; requestLimitPerMinute?: number; backupSecret?: string; overpassPerHour?: number }) {
   const { db, sanitizePhoto } = options;
   const photosDir = path.resolve(options.photoDirectory || process.env.PHOTO_DIRECTORY || './data/photos');
   if(options.migrateLocalPhotos!==false){
@@ -115,7 +115,7 @@ export function createApi(options: { db: FuelDatabase; sanitizePhoto:(buffer:Buf
   registerItineraryRoutes(app, { db, mapFetch: options.mapFetch, limit, roadClosures,
     trafficKey: options.traffic?.key || (() => process.env.TOMTOM_TRAFFIC_API_KEY || '') });
   registerTouristRoutes(app, { db, mapFetch: options.mapFetch, limit, roadClosures });
-  registerRouteSupportRoutes(app, { db, mapFetch: options.mapFetch, limit });
+  registerRouteSupportRoutes(app, { db, mapFetch: options.mapFetch, limit, overpassPerHour: options.overpassPerHour });
   registerSharingRoutes(app, db, limit);
   registerTravelerStateRoutes(app, db, limit);
   registerConvoyRoutes(app, db, limit);

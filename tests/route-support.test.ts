@@ -22,13 +22,13 @@ const overpass = { elements: [
   node(7, -22.001, kmEast(40), { amenity: 'fuel', name: 'Posto Privado', access: 'private' })
 ] };
 
-async function fixture() {
+async function fixture(overpassPerHour?: number) {
   const db = openDatabase(':memory:');
   const queries: string[] = [];
   const server = createApi({ db, mapFetch: async (_url, init) => {
     queries.push(String((init?.body as URLSearchParams)?.get('data') ?? ''));
     return Response.json(overpass);
-  } }).listen(0, '127.0.0.1');
+  }, overpassPerHour }).listen(0, '127.0.0.1');
   await new Promise<void>(resolve => server.once('listening', resolve));
   const base = `http://127.0.0.1:${(server.address() as any).port}/api`;
   const support = async (discover: boolean, routePath = route) => {
@@ -102,5 +102,18 @@ test('the API rejects invalid or huge routes', async () => {
     assert.equal((await f.support(false, [[-22, -45]] as any)).status, 400);
     assert.equal((await f.support(false, [[-22, -45], [999, 0]] as any)).status, 400);
     assert.equal((await f.support(false, [[-5, -45], [-35, -45]])).status, 400, 'over 3000 km');
+  } finally { await f.close(); }
+});
+
+test('a shared hourly budget caps OpenStreetMap imports for everyone', async () => {
+  const f = await fixture(2);
+  try {
+    const first = await f.support(true);
+    assert.equal(f.queries.length, 2, 'two stretches per call');
+    assert.equal(first.body.mapUnavailable, false);
+    const second = await f.support(true);
+    assert.equal(f.queries.length, 2, 'budget used up: no new Overpass call');
+    assert.equal(second.body.mapUnavailable, true);
+    assert.equal(second.body.pending, false, 'the app stops asking instead of looping');
   } finally { await f.close(); }
 });

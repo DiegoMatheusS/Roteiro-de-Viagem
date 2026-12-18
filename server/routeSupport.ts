@@ -32,6 +32,12 @@ const CHUNK_KM = 40;
 const MAX_ROUTE_KM = 3000;
 const CHUNKS_PER_CALL = 2;
 const DISCOVERY_BUDGET_MS = 30_000;
+/** Overpass is a shared public service and anyone (guests too) can plan a trip.
+ * Besides the per-IP limits, all callers together get a fixed number of
+ * imports per hour; past it the app shows what RUAVO already knows. */
+export const OVERPASS_QUERIES_PER_HOUR = 300;
+/** Per IP: at most this many discovery calls (2 stretches each) per hour. */
+const DISCOVER_CALLS_PER_IP_HOUR = 60;
 const BUCKET_KM = 15;
 const PER_BUCKET = 3;
 const PER_GROUP = 60;
@@ -186,9 +192,19 @@ export function routeSupportGroups(db: FuelDatabase, path: Coordinates[]): Route
 }
 
 export function registerRouteSupportRoutes(app: Express, options: { db: FuelDatabase; mapFetch?: MapFetch;
-  limit: (key: string, max: number, window: number) => void }) {
+  limit: (key: string, max: number, window: number) => void; overpassPerHour?: number }) {
   const { db, limit } = options;
   const mapFetch = options.mapFetch || fetch;
+  const overpassPerHour = options.overpassPerHour ?? OVERPASS_QUERIES_PER_HOUR;
+  let budget = { start: 0, used: 0 };
+  /** Takes one Overpass query from the shared hourly budget; false when it is used up. */
+  const takeOverpassQuery = () => {
+    const now = Date.now();
+    if (now - budget.start >= 3_600_000) budget = { start: now, used: 0 };
+    if (budget.used >= overpassPerHour) return false;
+    budget.used++;
+    return true;
+  };
   const fresh = db.prepare('SELECT fetched_at FROM route_support_cells WHERE cell=?');
   const mark = db.prepare('INSERT INTO route_support_cells(cell,fetched_at) VALUES(?,?) ON CONFLICT(cell) DO UPDATE SET fetched_at=excluded.fetched_at');
   const stale = (cells: string[]) => cells.some(cell => {
@@ -200,6 +216,7 @@ export function registerRouteSupportRoutes(app: Express, options: { db: FuelData
   app.post('/api/routes/support', asyncRoute(async (req, res) => {
     const discover = req.body?.discover === true;
     limit(`route-support:${clientIp(req)}`, discover ? 20 : 60, 60_000);
+    if (discover) limit(`route-support-discover:${clientIp(req)}`, DISCOVER_CALLS_PER_IP_HOUR, 3_600_000);
     const raw = validate(() => validateCoordinates(req.body?.routePath, 2500));
     if (raw.length < 2) throw new ApiError('Envie o trajeto da viagem.');
     const path = thinPath(raw, 0.5);
@@ -221,6 +238,7 @@ export function registerRouteSupportRoutes(app: Express, options: { db: FuelData
       const deadline = Date.now() + DISCOVERY_BUDGET_MS;
       for (const item of work) {
         if (done >= CHUNKS_PER_CALL || Date.now() > deadline) break;
+        if (!takeOverpassQuery()) { mapUnavailable = true; break; }
         try {
           storeSupportElements(db, await overpass(mapFetch, item.query));
           markAll(item.cells);

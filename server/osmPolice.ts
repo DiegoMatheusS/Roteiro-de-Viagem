@@ -17,6 +17,7 @@ const CELL_DEGREES = 0.1; // ~11 km; the cell half-diagonal is below 8 km.
 const CELL_MARGIN_KM = 8;
 const FRESH_MS = 30 * 86_400_000;
 const EMPTY_FRESH_MS = 7 * 86_400_000;
+const CACHE_KEEP_MS = 180 * 86_400_000;
 const OVERPASS_TIMEOUT_MS = 20_000;
 /** SOS answers within the app's 5 s budget; a slower Overpass keeps running and fills the cache. */
 const WAIT_MS = 3_500;
@@ -69,6 +70,10 @@ async function queryOverpass(db: FuelDatabase, key: string, center: Coordinates,
       db.prepare(`INSERT INTO osm_police_cache(cell,stations_json,updated_at) VALUES(?,?,?)
         ON CONFLICT(cell) DO UPDATE SET stations_json=excluded.stations_json,updated_at=excluded.updated_at`)
         .run(key, JSON.stringify(stations), new Date().toISOString());
+      // Cells nobody asked about for months are dropped, so the table does not
+      // grow forever; a stale cell is still served while it is kept (fallback).
+      db.prepare('DELETE FROM osm_police_cache WHERE updated_at < ?')
+        .run(new Date(Date.now() - CACHE_KEEP_MS).toISOString());
     } catch { /* a full volume must not hide the stations just found */ }
     return stations;
   } catch {

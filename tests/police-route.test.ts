@@ -229,6 +229,8 @@ test('SOS falls back to cached OpenStreetMap police where the admin registered n
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ originCoords })
   });
   try {
+    db.prepare('INSERT INTO osm_police_cache(cell,stations_json,updated_at) VALUES(?,?,?)')
+      .run('-30.0,-50.0', '[]', new Date(Date.now() - 400 * 86_400_000).toISOString());
     const registered = await (await call('nearest-police', [-23.54, -46.61])).json();
     assert.deepEqual(registered.stations.map((s: { name: string }) => s.name), ['Delegacia cadastrada']);
     assert.equal(registered.stations[0].source, undefined);
@@ -247,7 +249,8 @@ test('SOS falls back to cached OpenStreetMap police where the admin registered n
     const body = await route.json();
     assert.deepEqual(body.station, { name: 'Delegacia de Polícia Civil', coords: [-10.02, -40], source: 'osm' });
     assert.equal(overpassCalls, 1, 'the region is cached after the first lookup');
-    assert.equal((db.prepare('SELECT COUNT(*) AS n FROM osm_police_cache').get() as { n: number }).n, 1);
+    assert.equal((db.prepare('SELECT COUNT(*) AS n FROM osm_police_cache').get() as { n: number }).n, 1,
+      'the cell is cached and a cell untouched for over a year was dropped');
   } finally {
     await new Promise<void>(resolve => server.close(() => resolve()));
     db.close();

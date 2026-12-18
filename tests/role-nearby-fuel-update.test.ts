@@ -57,6 +57,9 @@ test('envio de valores exige foto e usa moderação existente',()=>{
  assert.match(modal,/photoData\.append\('photo',selectedFile\)/);
  assert.match(modal,/method:'POST',body:photoData/);
  assert.match(modal,/\/prices\x60, \{ method: 'POST'/);
- assert.match(modal,/const uploaded = await fuelApi<\{ photoId: string \}>/);
- assert.match(modal,/photoId: uploaded\.photoId/);
+ assert.match(modal,/photoId = \(await fuelApi<\{ photoId: string \}>/);
+ assert.match(modal,/confirmed: true, photoId \}/);
+ // A failed price submission keeps the uploaded photo for the retry.
+ assert.match(modal,/uploadedPhoto\.current\?\.file === selectedFile \? uploadedPhoto\.current\.photoId/);
+ assert.ok(modal.indexOf('setSelectedFile(null);',modal.indexOf('/prices`'))>modal.indexOf('/prices`'),'photo is cleared only after the prices were accepted');
 });

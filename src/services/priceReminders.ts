@@ -145,3 +145,52 @@ export function createPriceReminderTracker() {
   };
   return { observe };
 }
+
+/** A toll passed while the banner could not be shown yet. `marked`: the daily
+ * cooldown was already spent on it because a notification reached the driver. */
+export type QueuedPriceReminder = { place: PriceReminder; until: number; marked: boolean };
+export type PriceReminderPlan = {
+  /** New queue value; undefined keeps the current one. */
+  queue?: QueuedPriceReminder | null;
+  /** Show this in-app banner; null hides the current one; undefined keeps it. */
+  banner?: PriceReminder | null;
+  /** Place whose daily cooldown starts now. */
+  mark?: string;
+};
+const QUEUE_MS = 30 * 60_000;
+
+/** What to do with one tracker update. In the background only a system
+ * notification reaches the driver: if none can be shown, nothing is spent and
+ * the reminder waits for the app to be visible again (in the Android app the
+ * browser Notification API does not exist, so this used to burn the cooldown). */
+export function planPriceReminder({ update, hidden, busy, bannerKind, queued, now, onCooldown, notify }: {
+  update: { parked: boolean; visited?: PriceReminder; passed?: PriceReminder };
+  hidden: boolean;
+  /** A banner or a price form is already open. */
+  busy: boolean;
+  bannerKind?: PriceReminder['kind'];
+  queued: QueuedPriceReminder | null;
+  now: number;
+  onCooldown: (id: string) => boolean;
+  notify: (reminder: PriceReminder) => boolean;
+}): PriceReminderPlan {
+  if (update.passed) {
+    const toll = update.passed;
+    if (onCooldown(toll.id)) return {};
+    if (hidden) return notify(toll)
+      ? { mark: toll.id, queue: { place: toll, until: now + QUEUE_MS, marked: true } }
+      : { queue: { place: toll, until: now + QUEUE_MS, marked: false } };
+    if (busy) return { queue: { place: toll, until: now + QUEUE_MS, marked: false } };
+    return { mark: toll.id, banner: toll };
+  }
+  // A toll banner stays up while driving away (it auto-dismisses); other
+  // reminders only make sense while stopped.
+  if (!update.parked) return bannerKind && bannerKind !== 'toll' ? { banner: null } : {};
+  const pending = queued && queued.until >= now ? queued : null;
+  const next = pending ? pending.place : update.visited;
+  if (busy || !next) return {};
+  if (pending?.marked) return hidden ? {} : { queue: null, banner: next };
+  if (onCooldown(next.id)) return pending ? { queue: null } : {};
+  if (hidden) return notify(next) ? { mark: next.id, ...(pending ? { queue: null } : {}) } : {};
+  return { mark: next.id, banner: next, ...(pending ? { queue: null } : {}) };
+}

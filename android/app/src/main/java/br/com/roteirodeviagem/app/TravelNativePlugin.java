@@ -256,6 +256,46 @@ public class TravelNativePlugin extends Plugin {
       else call.reject("Falha ao entrar com Google (código "+error.getStatusCode()+"). Confira a configuração OAuth e o SHA-1 da assinatura.");
     } catch(Exception error){call.reject("Não foi possível autenticar com Google.");}
   }
+  static final String PRICE_REMINDER_EXTRA="br.com.roteirodeviagem.app.PRICE_REMINDER_ID";
+  /** Lembrete de preço (posto, pedágio, diária) como notificação do sistema.
+   * O WebView do Android não tem a API Notification do navegador. Resolve
+   * {shown:false} se as notificações do app estiverem desligadas. */
+  @PluginMethod public void notifyPriceReminder(PluginCall call) {
+    String id=call.getString("id",""), title=call.getString("title",""), body=call.getString("body","");
+    if(id.isEmpty() || id.length()>200 || title.isEmpty() || title.length()>120 || body.length()>300) { call.reject("Lembrete inválido."); return; }
+    Context context=getContext(); JSObject result=new JSObject();
+    androidx.core.app.NotificationManagerCompat manager=androidx.core.app.NotificationManagerCompat.from(context);
+    if(!manager.areNotificationsEnabled() || Build.VERSION.SDK_INT>=33 && ContextCompat.checkSelfPermission(context,Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED) {
+      result.put("shown",false); call.resolve(result); return;
+    }
+    if(Build.VERSION.SDK_INT>=26) ((android.app.NotificationManager)context.getSystemService(Context.NOTIFICATION_SERVICE))
+      .createNotificationChannel(new android.app.NotificationChannel("price-reminders","Lembretes de preço",android.app.NotificationManager.IMPORTANCE_DEFAULT));
+    Intent open=new Intent(context,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP).putExtra(PRICE_REMINDER_EXTRA,id);
+    int code=("price-reminder:"+id).hashCode();
+    android.app.Notification notification=new androidx.core.app.NotificationCompat.Builder(context,"price-reminders")
+      .setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle(title).setContentText(body)
+      .setStyle(new androidx.core.app.NotificationCompat.BigTextStyle().bigText(body)).setAutoCancel(true)
+      .setCategory(androidx.core.app.NotificationCompat.CATEGORY_REMINDER)
+      .setContentIntent(android.app.PendingIntent.getActivity(context,code,open,android.app.PendingIntent.FLAG_IMMUTABLE|android.app.PendingIntent.FLAG_UPDATE_CURRENT)).build();
+    try { manager.notify(code,notification); result.put("shown",true); }
+    catch(SecurityException denied) { result.put("shown",false); }
+    call.resolve(result);
+  }
+  /** Toque na notificação: o app abre o formulário de preço daquele lugar. */
+  @Override protected void handleOnNewIntent(Intent intent) {
+    super.handleOnNewIntent(intent);
+    String id=intent==null?null:intent.getStringExtra(PRICE_REMINDER_EXTRA);
+    if(id==null || id.isEmpty()) return;
+    intent.removeExtra(PRICE_REMINDER_EXTRA);
+    JSObject data=new JSObject(); data.put("id",id);
+    notifyListeners("priceReminderOpened",data,true);
+  }
+  @Override public void load() {
+    super.load();
+    Intent intent=getActivity()==null?null:getActivity().getIntent();
+    String id=intent==null?null:intent.getStringExtra(PRICE_REMINDER_EXTRA);
+    if(id!=null && !id.isEmpty()) { intent.removeExtra(PRICE_REMINDER_EXTRA); JSObject data=new JSObject(); data.put("id",id); notifyListeners("priceReminderOpened",data,true); }
+  }
   @PluginMethod public void exitApp(PluginCall call) {
     getActivity().runOnUiThread(()->{call.resolve();getActivity().finish();});
   }
