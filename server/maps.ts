@@ -27,19 +27,16 @@ export function viewportPlaceRows(db:FuelDatabase,value:unknown,includeManagedFu
     .all(south,north,west,east,(south+north)/2) as any[];
 }
 
+/** O SQLite do Cloudflare Durable Object aceita no máximo 100 parâmetros por
+ * consulta (o node:sqlite aceita muito mais, por isso os testes locais passavam).
+ * Cada ponto usa até 4, então os pontos vão em lotes e os resultados são unidos. */
+export const SQL_MAX_BOUND_PARAMETERS = 100;
+
 export function nearbyPlaceRows(db: FuelDatabase, points: Coordinates[], radiusKm: number,
   { excludeFuel = false, kind, kinds, includeInactive = false }: {
     excludeFuel?: boolean; kind?: Place['kind']; kinds?: readonly Place['kind'][]; includeInactive?: boolean;
   } = {}) {
-  const params: number[] = [];
-  const boxes = points.map(point => {
-    const latDelta = radiusKm / 110, lngDelta = Math.min(180, radiusKm / (110 * Math.max(0.001, Math.cos(point[0] * Math.PI / 180))));
-    const low = point[1] - lngDelta, high = point[1] + lngDelta;
-    params.push(point[0] - latDelta, point[0] + latDelta);
-    if (lngDelta >= 180) return '(lat BETWEEN ? AND ?)';
-    params.push(low < -180 ? low + 360 : low, high > 180 ? high - 360 : high);
-    return `(lat BETWEEN ? AND ? AND ${low < -180 || high > 180 ? '(lng>=? OR lng<=?)' : 'lng BETWEEN ? AND ?'})`;
-  });
+  if (!points.length) return [];
   // Distinct tourist search must exclude fuels BEFORE SQL LIMIT, or dense cities
   // can return only fuel stations and hide imported attractions.
   const categories = kind ? [kind] : kinds ?? [];
@@ -48,9 +45,31 @@ export function nearbyPlaceRows(db: FuelDatabase, points: Coordinates[], radiusK
   const order = orderByDistance ? 'managed DESC, ABS(lat-?) + ABS(lng-?)' : 'managed DESC';
   const sortParams = orderByDistance ? [points[0][0], points[0][1]] : [];
   const activeFilter = includeInactive ? '1=1' : 'active=1';
-  return (db.prepare(`SELECT * FROM stations WHERE ${activeFilter}${filter} AND (${boxes.join(' OR ')}) ORDER BY ${order} LIMIT 1000`)
-    .all(...categories, ...params, ...sortParams) as any[])
-    .filter(place => points.some(point => distanceBetweenKm(point, [place.lat, place.lng]) <= radiusKm));
+  const pointsPerQuery = Math.max(1, Math.floor((SQL_MAX_BOUND_PARAMETERS - categories.length - sortParams.length) / 4));
+  const byId = new Map<string, any>();
+  for (let start = 0; start < points.length; start += pointsPerQuery) {
+    const params: number[] = [];
+    const boxes = points.slice(start, start + pointsPerQuery).map(point => {
+      const latDelta = radiusKm / 110, lngDelta = Math.min(180, radiusKm / (110 * Math.max(0.001, Math.cos(point[0] * Math.PI / 180))));
+      const low = point[1] - lngDelta, high = point[1] + lngDelta;
+      params.push(point[0] - latDelta, point[0] + latDelta);
+      if (lngDelta >= 180) return '(lat BETWEEN ? AND ?)';
+      params.push(low < -180 ? low + 360 : low, high > 180 ? high - 360 : high);
+      return `(lat BETWEEN ? AND ? AND ${low < -180 || high > 180 ? '(lng>=? OR lng<=?)' : 'lng BETWEEN ? AND ?'})`;
+    });
+    const rows = db.prepare(`SELECT * FROM stations WHERE ${activeFilter}${filter} AND (${boxes.join(' OR ')}) ORDER BY ${order} LIMIT 1000`)
+      .all(...categories, ...params, ...sortParams) as any[];
+    for (const row of rows) if (!byId.has(row.id)) byId.set(row.id, row);
+  }
+  let rows = [...byId.values()];
+  if (points.length > pointsPerQuery) {
+    // Mesma ordem que uma consulta única daria: cadastrados primeiro, depois distância.
+    const [lat0, lng0] = points[0];
+    rows.sort((a, b) => Number(b.managed) - Number(a.managed) ||
+      (orderByDistance ? Math.abs(a.lat - lat0) + Math.abs(a.lng - lng0) - (Math.abs(b.lat - lat0) + Math.abs(b.lng - lng0)) : 0));
+    rows = rows.slice(0, 1000);
+  }
+  return rows.filter(place => points.some(point => distanceBetweenKm(point, [place.lat, place.lng]) <= radiusKm));
 }
 
 export function nearbyManagedStations(db: FuelDatabase, points: Coordinates[], radiusKm: number) {

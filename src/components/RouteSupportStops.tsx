@@ -57,7 +57,7 @@ export function RouteSupportStops({ routePath, stops, busy, onToggle, onShowOnMa
     return () => controller.abort();
   }, [key]);
 
-  const items = useMemo(() => result?.groups[group] ?? [], [result, group]);
+  const items = useMemo(() => result?.groups?.[group] ?? [], [result, group]);
   useEffect(() => { onShowOnMap?.(items); }, [items, onShowOnMap]);
   useEffect(() => setShown(PAGE), [group]);
   const included = (item: RouteSupportItem) => stops.some(stop => stop.location.id === item.id);
@@ -70,7 +70,7 @@ export function RouteSupportStops({ routePath, stops, busy, onToggle, onShowOnMa
     </div>
     <div role="group" aria-label="Tipo de parada" className="flex gap-2 overflow-x-auto pb-1">
       {ROUTE_SUPPORT_GROUPS.map(entry => {
-        const Icon = ICONS[entry.id], count = result?.groups[entry.id].length ?? 0, selected = entry.id === group;
+        const Icon = ICONS[entry.id], count = result?.groups?.[entry.id]?.length ?? 0, selected = entry.id === group;
         return <button key={entry.id} type="button" aria-pressed={selected} onClick={() => setGroup(entry.id)}
           className={`min-h-11 shrink-0 rounded-full border px-3 text-xs font-semibold flex items-center gap-1.5 ${selected
             ? 'border-blue-600 bg-blue-600 text-white' : 'border-slate-300 bg-white text-slate-800'}`}>
