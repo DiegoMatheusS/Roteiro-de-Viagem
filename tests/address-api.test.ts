@@ -46,6 +46,25 @@ test('own API searches existing tourist data, structured imported addresses and 
     assert.equal(api.upstream(),0);
   }finally{await api.close();}
 });
+test('city search finds municipalities outside SP, with UF or full state name',async()=>{
+  const api=await setup();
+  try{
+    for(const [query,city,uf] of [['Ouro Preto','Ouro Preto','MG'],['Ouro Preto, MG','Ouro Preto','MG'],
+      ['Ouro Preto, Minas Gerais','Ouro Preto','MG'],['Belo Horizonte, MG','Belo Horizonte','MG'],
+      ['Capitólio, MG','Capitólio','MG'],['Tiradentes, MG','Tiradentes','MG'],
+      ['Curitiba, PR','Curitiba','PR'],['Rio de Janeiro, RJ','Rio de Janeiro','RJ'],
+      ['Santos, SP','Santos','SP'],['Santos','Santos','SP'],
+      // While typing in the app destination field, partial capitals suggest too.
+      ['Belo Horiz','Belo Horizonte','MG'],['Belo Horizonte','Belo Horizonte','MG'],
+      ['Curit','Curitiba','PR'],['Salvad','Salvador','BA'],['Fortal','Fortaleza','CE']] as const){
+      const found=await api.call('/locations/search?q='+encodeURIComponent(query));
+      assert.equal(found.status,200,query);
+      assert.equal(found.data.results[0]?.name,city,query);
+      assert.equal(found.data.results[0]?.addressParts?.state,uf,query);
+      assert.equal(found.data.results[0]?.category,'city',query);
+    }
+  }finally{await api.close();}
+});
 test('automatic public index follows place creation, corrected numbers, deactivation and deletion',()=>{
   const db=openDatabase(':memory:');
   try{

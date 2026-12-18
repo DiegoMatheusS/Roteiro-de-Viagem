@@ -8,6 +8,25 @@ const states: Record<number, string> = {
   43:'RS',50:'MS',51:'MT',52:'GO',53:'DF'
 };
 const stateCodes = new Set(Object.values(states).map(code => code.toLowerCase()));
+const stateNames: Record<string, string> = {
+  'rondonia':'RO','acre':'AC','amazonas':'AM','roraima':'RR','para':'PA','amapa':'AP','tocantins':'TO',
+  'maranhao':'MA','piaui':'PI','ceara':'CE','rio grande do norte':'RN','paraiba':'PB','pernambuco':'PE',
+  'alagoas':'AL','sergipe':'SE','bahia':'BA','minas gerais':'MG','espirito santo':'ES','rio de janeiro':'RJ',
+  'sao paulo':'SP','parana':'PR','santa catarina':'SC','rio grande do sul':'RS','mato grosso do sul':'MS',
+  'mato grosso':'MT','goias':'GO','distrito federal':'DF'
+};
+
+/** "Ouro Preto, MG" / "Ouro Preto, Minas Gerais" -> {name:'ouro preto', uf:'MG'}.
+ * Any state works; SP is only a tie-breaker for homonyms, never a filter. */
+export function parseMunicipalityQuery(query: string): { name: string; uf?: string } {
+  const normalized = normalizeAddressText(query);
+  for (const [stateName, uf] of Object.entries(stateNames).sort((a, b) => b[0].length - a[0].length)) {
+    if (normalized.endsWith(' ' + stateName)) return { name: normalized.slice(0, -stateName.length - 1), uf };
+  }
+  const terms = normalized.split(' ');
+  if (terms.length > 1 && stateCodes.has(terms.at(-1)!)) return { name: terms.slice(0, -1).join(' '), uf: terms.at(-1)!.toUpperCase() };
+  return { name: normalized };
+}
 const dto = ([code, name, lat, lng]: typeof MUNICIPAL_SEATS[number]): Municipality => ({
   code, name, uf: states[Math.floor(code / 100000)], coords: [lat, lng]
 });
@@ -18,9 +37,10 @@ export function municipalityByCode(code: number): Municipality | undefined {
 }
 
 export function searchMunicipalities(query: string): Municipality[] {
-  const terms = normalizeAddressText(query).split(' ');
-  const state = stateCodes.has(terms.at(-1)!) ? terms.pop() : undefined;
-  const name = terms.join(' ');
+  const parsed = parseMunicipalityQuery(query);
+  const terms = parsed.name.split(' ').filter(Boolean);
+  const state = parsed.uf?.toLowerCase();
+  const name = parsed.name;
   if (!state && name.length < 2) return [];
   const matching = MUNICIPAL_SEATS.flatMap(row => {
     if (state && states[Math.floor(row[0] / 100000)].toLowerCase() !== state) return [];
