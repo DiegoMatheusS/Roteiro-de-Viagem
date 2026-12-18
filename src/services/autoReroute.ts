@@ -554,6 +554,17 @@ function parseOsrmDirectRoute(route:OsrmDirectRoute|undefined,legCount:number):V
     distanceKm:Number(((route.distance as number)/1000).toFixed(2)),
     drivingMinutes,durationMinutes:drivingMinutes};
 }
+/** Timeout that also follows the caller's signal. Built by hand because
+ * AbortSignal.any/AbortSignal.timeout are missing in older Android WebViews,
+ * where the plano B used to fail before even asking OSRM. */
+export function timeoutSignal(ms:number,parent?:AbortSignal):{signal:AbortSignal;done:()=>void}{
+  const controller=new AbortController();
+  const abort=()=>controller.abort();
+  const timer=setTimeout(abort,ms);
+  if(parent?.aborted)controller.abort();
+  else parent?.addEventListener('abort',abort,{once:true});
+  return {signal:controller.signal,done:()=>{clearTimeout(timer);parent?.removeEventListener('abort',abort);}};
+}
 /** Same OSRM call the server makes (server/maps.ts roadRoute), from the
  * client. Points are origin, stops/pass-through points (already capped by
  * the callers) and destination, in order. */
@@ -567,11 +578,13 @@ export async function requestOsrmDirectRoute(points:Coordinates[],
   const call=async(exclude:string)=>{
     const url=`${OSRM_DIRECT_BASE_URL}/route/v1/driving/${coordinates}`+
       `?overview=full&geometries=geojson&steps=true${exclude}`;
-    const timeout=AbortSignal.timeout(OSRM_DIRECT_TIMEOUT_MS);
-    const response=await fetch(url,{signal:signal?AbortSignal.any([signal,timeout]):timeout});
-    if(!response.ok)throw new Error('Cálculo de desvio indisponível.');
-    const payload=await response.json().catch(()=>null) as
-      {code?:string;routes?:OsrmDirectRoute[]}|null;
+    const limited=timeoutSignal(OSRM_DIRECT_TIMEOUT_MS,signal);
+    let payload:{code?:string;routes?:OsrmDirectRoute[]}|null;
+    try{
+      const response=await fetch(url,{signal:limited.signal});
+      if(!response.ok)throw new Error('Cálculo de desvio indisponível.');
+      payload=await response.json().catch(()=>null) as {code?:string;routes?:OsrmDirectRoute[]}|null;
+    }finally{limited.done();}
     if(payload?.code!=='Ok')throw new Error('Não foi encontrado um trajeto rodoviário.');
     return parseOsrmDirectRoute(payload.routes?.[0],points.length-1);
   };

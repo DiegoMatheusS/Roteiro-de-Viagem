@@ -14,12 +14,21 @@ export function addressDto(row:any):LocationSelection {
 }
 function hydrateAddressParts(db:FuelDatabase,rows:any[]):void{
   const update=db.prepare(`UPDATE address_index SET street=?,house_number=?,postcode=?,parts_json=?,search_text=? WHERE id=? AND address=?`);
+  const text=db.prepare(`UPDATE address_index SET search_text=? WHERE id=? AND search_text<>?`);
   for(const row of rows){
-    if(row.parts_json!=='{}'||!row.address)continue;
+    if(row.parts_json!=='{}')continue;
+    // Sem endereço não há partes, mas o nome também precisa do texto normalizado.
+    if(!row.address){const normalized=addressSearchText(row.name||'','');text.run(normalized,row.id,normalized);continue;}
     const parts=parseAddressParts(row.address);
     row.parts_json=JSON.stringify(parts);
     update.run(parts.street||'',parts.houseNumber||'',parts.postcode||'',row.parts_json,addressSearchText(row.name,row.address,parts),row.id,row.address);
   }
+}
+/** Rows written by the SQLite triggers since the last pass still carry the raw
+ * name/address as search text; normalize them (accents, case) before a search
+ * that reads search_text directly. Cheap: only rows the triggers just touched. */
+export function hydratePendingAddresses(db:FuelDatabase){
+  hydrateAddressParts(db,db.prepare("SELECT * FROM address_index WHERE parts_json='{}' AND search_text GLOB '*[^a-z0-9 ]*' LIMIT 5000").all() as any[]);
 }
 export function upsertPublicAddress(db:FuelDatabase,place:LocationSelection,source:'catalog'|'import'){
   if(!place.id||!place.coords)throw Error('Endereço público sem identificação ou coordenadas.');

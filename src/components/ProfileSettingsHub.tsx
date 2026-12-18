@@ -23,6 +23,7 @@ import {portugueseVoices,speakGuidance,speechSupported,voiceOutputSupported} fro
 import {DEVICE_DEFAULT_VOICE,isRuavoVoice,RUAVO_VOICES} from '../services/ruavoVoiceClips';
 import {fuelApi} from '../services/fuelApi';
 import {readPriceRemindersPreference,writePriceRemindersPreference} from '../services/priceReminders';
+import {requestPriceNotificationPermission} from '../services/priceReminderNotifications';
 import {RUAVO_BRAND} from '../services/ruavoBrand';
 import {appVersionLabel} from '../services/appVersionLabel';
 import '../ruavo-settings.css';
@@ -109,7 +110,8 @@ export function ProfileSettingsHub({profile,onUpdateProfile,accountLabel,onLogin
   const togglePriceReminders=(value:boolean)=>{
     setPriceReminders(value);writePriceRemindersPreference(value);
     // Ask for system-notification permission only from this explicit toggle.
-    if(value&&typeof Notification!=='undefined'&&Notification.permission==='default')void Notification.requestPermission().catch(()=>{});
+    // No app Android isso pede a permissão de notificações do sistema (Android 13+).
+    if(value)void requestPriceNotificationPermission();
   };
   const [addressNotice,setAddressNotice]=useState('');
   const [clearingAddresses,setClearingAddresses]=useState(false);

@@ -38,6 +38,9 @@ export function FuelStationModal({ stationId, onClose, initialSection = 'prices'
   const [rows, setRows] = useState<EditablePrice[]>(emptySuggestedRows);
   const [observedAt, setObservedAt] = useState(localNow);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  /** Photo already uploaded for this file: if sending the prices fails, a retry
+   * reuses it instead of leaving an orphan photo and asking for a new one. */
+  const uploadedPhoto = useRef<{ file: File; photoId: string } | null>(null);
   const [preview, setPreview] = useState('');
   useEffect(() => {
     if (!selectedFile) { setPreview(''); return; }
@@ -106,13 +109,17 @@ export function FuelStationModal({ stationId, onClose, initialSection = 'prices'
     if(!selectedFile){setError('Tire uma foto antes de enviar.');setMode('edit');return;}
     setBusy(true); setError('');
     try {
-      const photoData=new FormData();
-      photoData.append('photo',selectedFile);
-      photoData.append('confirmedStation','true');
-      photoData.append('observedAt',new Date(observedAt).toISOString());
-      const uploaded = await fuelApi<{ photoId: string }>(`/stations/${encodeURIComponent(stationId)}/photos`,{method:'POST',body:photoData});
-      setSelectedFile(null);
-      const result = await fuelApi<{ station: FuelStation; entries: { status: string }[] }>(`/stations/${encodeURIComponent(stationId)}/prices`, { method: 'POST', body: JSON.stringify({ prices: drafts(), observedAt: new Date(observedAt).toISOString(), confirmed: true, photoId: uploaded.photoId }) });
+      let photoId = uploadedPhoto.current?.file === selectedFile ? uploadedPhoto.current.photoId : '';
+      if (!photoId) {
+        const photoData=new FormData();
+        photoData.append('photo',selectedFile);
+        photoData.append('confirmedStation','true');
+        photoData.append('observedAt',new Date(observedAt).toISOString());
+        photoId = (await fuelApi<{ photoId: string }>(`/stations/${encodeURIComponent(stationId)}/photos`,{method:'POST',body:photoData})).photoId;
+        uploadedPhoto.current = { file: selectedFile, photoId };
+      }
+      const result = await fuelApi<{ station: FuelStation; entries: { status: string }[] }>(`/stations/${encodeURIComponent(stationId)}/prices`, { method: 'POST', body: JSON.stringify({ prices: drafts(), observedAt: new Date(observedAt).toISOString(), confirmed: true, photoId }) });
+      uploadedPhoto.current = null; setSelectedFile(null);
       setStation(result.station); setMode('view');
       setMessage('Foto e preços enviados para análise. A publicação depende da aprovação do administrador.');
     } catch (error) { handleError(error); }

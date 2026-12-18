@@ -4,7 +4,8 @@ import { X } from 'lucide-react';
 import { useNearbyPlaces } from '../hooks/useNearbyPlaces';
 import { useMapAppearance } from '../hooks/useMapAppearance';
 import { isFreshGpsFix } from '../services/gpsFreshness';
-import { createPriceReminderTracker, markPriceReminderShown, priceReminderCandidates, priceReminderNotification, priceReminderOnCooldown, PRICE_REMINDER_KINDS, PRICE_REMINDERS_EVENT, readPriceRemindersPreference, type PriceReminder } from '../services/priceReminders';
+import { createPriceReminderTracker, markPriceReminderShown, priceReminderCandidates, priceReminderNotification, priceReminderOnCooldown, PRICE_REMINDER_KINDS, PRICE_REMINDERS_EVENT, planPriceReminder, readPriceRemindersPreference, type PriceReminder, type QueuedPriceReminder } from '../services/priceReminders';
+import { onPriceReminderOpened, refreshPriceNotificationPermission, showPriceReminderNotification } from '../services/priceReminderNotifications';
 import type { DeviceLocation } from '../services/locationService';
 import type { RouteToll } from '../types/tolls';
 import { FuelStationModal } from './FuelStationModal';
@@ -34,7 +35,19 @@ export function PriceReminders({ position, tolls = NO_TOLLS, vehicleType = 'car'
     window.addEventListener(PRICE_REMINDERS_EVENT, sync);
     return () => window.removeEventListener(PRICE_REMINDERS_EVENT, sync);
   }, []);
-  const passed = useRef<{ place: PriceReminder; until: number } | null>(null);
+  const passed = useRef<QueuedPriceReminder | null>(null);
+  const notified = useRef(new Map<string, PriceReminder>());
+  useEffect(() => {
+    void refreshPriceNotificationPermission();
+    const refresh = () => { if (!document.hidden) void refreshPriceNotificationPermission(); };
+    document.addEventListener('visibilitychange', refresh);
+    // Tap on the Android notification: open that place's price form.
+    const stop = onPriceReminderOpened(id => {
+      const reminder = notified.current.get(id);
+      if (reminder) { setEditor(reminder); setNotice(null); }
+    });
+    return () => { document.removeEventListener('visibilitychange', refresh); stop(); };
+  }, []);
   const live = position && isFreshGpsFix(position.timestamp) && position.accuracyMeters <= 35 ? position : null;
   // Lookup only a coarse cell, independently of the camera or map style.
   const anchor: [number, number] | null = live ? [Number(live.coords[0].toFixed(2)), Number(live.coords[1].toFixed(2))] : null;
@@ -46,49 +59,22 @@ export function PriceReminders({ position, tolls = NO_TOLLS, vehicleType = 'car'
     const now = Date.now();
     const update = tracker.observe(enabled ? live : null, candidates, now);
     if (!update) return;
-    // System notification when permission was already granted (e.g. app in
-    // background during navigation); the in-app banner is the fallback.
-    // Never prompt for permission from here. Returns true if it notified.
+    const hidden = typeof document !== 'undefined' && document.hidden;
+    // System notification (native channel in the Android app, browser API on
+    // the web) only while the app is in the background; never prompts for
+    // permission from here. Returns true if it reached the driver.
     const notify = (next: PriceReminder) => {
-      if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return false;
-      try {
-        const { title, body } = priceReminderNotification(next);
-        const notification = new Notification(title, { body, tag: `price-reminder-${next.id}` });
-        notification.onclick = () => { window.focus(); setEditor(next); setNotice(null); notification.close(); };
-        return true;
-      } catch { return false; }
+      const { title, body } = priceReminderNotification(next);
+      const shown = showPriceReminderNotification(next.id, title, body, () => { setEditor(next); setNotice(null); });
+      if (shown) notified.current.set(next.id, next);
+      if (notified.current.size > 50) notified.current.delete(notified.current.keys().next().value!);
+      return shown;
     };
-    const show = (next: PriceReminder, banner: boolean) => {
-      if (priceReminderOnCooldown(next.id, now)) return;
-      markPriceReminderShown(next.id, now);
-      const notified = notify(next);
-      if (banner || !notified) setNotice(next);
-    };
-    if (update.passed && (notice || editor)) {
-      passed.current = { place: update.passed, until: now + 30 * 60_000 };
-      return;
-    }
-    if (update.passed) {
-      // Toll: ask ~200 m after the booths, while the price is fresh. With a
-      // system notification the banner waits until the driver stops; without
-      // permission the banner is the only way to ask, so show it now.
-      const queued = update.passed;
-      if (priceReminderOnCooldown(queued.id, now)) return;
-      markPriceReminderShown(queued.id, now);
-      if (notify(queued)) passed.current = { place: queued, until: now + 30 * 60_000 };
-      else setNotice(queued);
-      return;
-    }
-    // A toll banner stays up while driving away (it auto-dismisses); other
-    // reminders only make sense while stopped.
-    if (!update.parked) { if (notice?.kind !== 'toll') setNotice(null); return; }
-    const next = passed.current && passed.current.until >= now ? passed.current.place : update.visited;
-    if (notice || editor || !next) return;
-    const wasQueued = next === passed.current?.place;
-    passed.current = null;
-    // Queued toll reminders were already marked/notified when they passed.
-    if (wasQueued) { setNotice(next); return; }
-    show(next, true);
+    const plan = planPriceReminder({ update, hidden, busy: !!(notice || editor), bannerKind: notice?.kind,
+      queued: passed.current, now, onCooldown: id => priceReminderOnCooldown(id, now), notify });
+    if (plan.mark) markPriceReminderShown(plan.mark, now);
+    if (plan.queue !== undefined) passed.current = plan.queue;
+    if (plan.banner !== undefined) setNotice(plan.banner);
   }, [live, candidates, notice, editor, tracker, enabled]);
   useEffect(() => {
     if (!notice) return;

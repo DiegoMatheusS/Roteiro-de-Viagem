@@ -415,3 +415,23 @@ test('admin registers peak and lighthouse kinds manually', async () => {
     assert.deepEqual(tourist.map((place: any) => place.kind).sort(), ['lighthouse', 'peak']);
   } finally { await f.close(); }
 });
+
+test('admin search finds half words with or without accents, including places edited after startup and deactivated ones', async () => {
+  const f = await fixture();
+  try {
+    const insert = f.db.prepare('INSERT INTO stations(id,name,lat,lng,address,source_url,map_updated_at,kind,active) VALUES(?,?,?,?,?,?,?,?,?)');
+    insert.run('ativo', 'Praia de Maresias', -23.79, -45.56, 'Maresias, São Sebastião, SP', '', '2026-12-18', 'beach', 1);
+    insert.run('inativo', 'Posto Açaí Desativado', -23.79, -45.56, 'Centro, São Sebastião, SP', '', '2026-12-18', 'fuel', 0);
+    insert.run('sem-endereco', 'Mirante São João', -23.7, -45.5, '', '', '2026-12-18', 'viewpoint', 1);
+    const ids = async (q: string) => (await f.call('/admin/places?q=' + encodeURIComponent(q), undefined, f.cookie)).body.items.map((p: any) => p.id).sort();
+    assert.deepEqual(await ids('mares'), ['ativo']);
+    assert.deepEqual(await ids('sao sebast'), ['ativo', 'inativo'], 'sem acento acha ativo e desativado');
+    assert.deepEqual(await ids('São Sebastião'), ['ativo', 'inativo'], 'com acento também');
+    assert.deepEqual(await ids('desativ'), ['inativo'], 'desativado continua encontrável pelo nome');
+    assert.deepEqual(await ids('acai'), ['inativo']);
+    assert.deepEqual(await ids('mirante joao'), ['sem-endereco'], 'local sem endereço é achado pelo nome');
+    f.db.prepare("UPDATE stations SET name='Praia de Maresias Editada' WHERE id='ativo'").run();
+    assert.deepEqual(await ids('editada maresias'), ['ativo'], 'edição depois do início do servidor');
+    assert.deepEqual(await ids('100%'), []);
+  } finally { await f.close(); }
+});

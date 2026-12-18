@@ -551,3 +551,16 @@ test('classificação de falha do servidor para o plano B',async()=>{
  assert.equal(isServerFailureWorthOsrmDirect(new TypeError('Failed to fetch')),true);
  assert.equal(isServerFailureWorthOsrmDirect(new Error('O roteador não confirmou')),false);
 });
+
+test('plano B timeout works without AbortSignal.any (older Android WebViews)', async () => {
+  const { timeoutSignal } = await import('../src/services/autoReroute');
+  const parent = new AbortController();
+  const first = timeoutSignal(10_000, parent.signal);
+  parent.abort();
+  assert.equal(first.signal.aborted, true, 'follows the caller');
+  first.done();
+  const second = timeoutSignal(5);
+  await new Promise(resolve => setTimeout(resolve, 20));
+  assert.equal(second.signal.aborted, true, 'times out on its own');
+  second.done();
+});

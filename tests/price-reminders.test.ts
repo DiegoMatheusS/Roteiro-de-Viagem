@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createPriceReminderTracker, FUEL_STOP_MS, markPriceReminderShown, priceReminderCandidates, priceReminderNotification, priceReminderOnCooldown, PRICE_STOP_MS, readPriceRemindersPreference, writePriceRemindersPreference } from '../src/services/priceReminders';
+import { createPriceReminderTracker, FUEL_STOP_MS, markPriceReminderShown, priceReminderCandidates, priceReminderNotification, priceReminderOnCooldown, PRICE_STOP_MS, planPriceReminder, readPriceRemindersPreference, writePriceRemindersPreference } from '../src/services/priceReminders';
 import type { Place } from '../src/types/admin';
 
 const stamp = Date.parse('2026-12-01T14:00:00Z');
@@ -115,4 +115,31 @@ test('toll reminder waits until about 200 m past the toll and does not fire whil
   assert.equal(done?.passed?.id, 'toll');
   // Continuing away does not repeat.
   assert.equal(tracker.observe(fix(140_000, -23.547, 15), candidates, stamp + 140_000)?.passed, undefined);
+});
+
+test('in the background a reminder that cannot be notified waits and keeps its cooldown', () => {
+  const fuel = { id: 'posto', name: 'Posto', coords: [-23.5, -46.6] as [number, number], kind: 'fuel' as const };
+  const toll = { id: 'pedagio', name: 'Pedágio', coords: [-23.4, -46.5] as [number, number], kind: 'toll' as const, toll: {} as any };
+  const base = { busy: false, queued: null, now: 1000, onCooldown: () => false };
+  // Parked at the station, app hidden, no notification possible: nothing is spent.
+  assert.deepEqual(planPriceReminder({ ...base, update: { parked: true, visited: fuel }, hidden: true, notify: () => false }), {});
+  // Same with a notification: it counts as shown, no banner while hidden.
+  assert.deepEqual(planPriceReminder({ ...base, update: { parked: true, visited: fuel }, hidden: true, notify: () => true }), { mark: 'posto' });
+  // Visible again: the banner appears and only then the cooldown starts.
+  assert.deepEqual(planPriceReminder({ ...base, update: { parked: true, visited: fuel }, hidden: false, notify: () => { throw new Error('no notification in front'); } }),
+    { mark: 'posto', banner: fuel });
+  // Toll passed in the background without notification: queued, not marked.
+  const queued = planPriceReminder({ ...base, update: { parked: false, passed: toll }, hidden: true, notify: () => false });
+  assert.deepEqual(queued, { queue: { place: toll, until: 1000 + 30 * 60_000, marked: false } });
+  // Later, stopped with the app visible: banner and cooldown.
+  assert.deepEqual(planPriceReminder({ ...base, queued: queued.queue!, update: { parked: true }, hidden: false, notify: () => false }),
+    { mark: 'pedagio', banner: toll, queue: null });
+  // A toll already notified does not spend the cooldown twice.
+  assert.deepEqual(planPriceReminder({ ...base, queued: { place: toll, until: 5000, marked: true }, update: { parked: true }, hidden: false, notify: () => false }),
+    { queue: null, banner: toll });
+  // Cooldown blocks everything.
+  assert.deepEqual(planPriceReminder({ ...base, onCooldown: () => true, update: { parked: true, visited: fuel }, hidden: false, notify: () => true }), {});
+  // Driving away hides a fuel banner but keeps a toll banner.
+  assert.deepEqual(planPriceReminder({ ...base, bannerKind: 'fuel', update: { parked: false }, hidden: false, notify: () => false }), { banner: null });
+  assert.deepEqual(planPriceReminder({ ...base, bannerKind: 'toll', update: { parked: false }, hidden: false, notify: () => false }), {});
 });

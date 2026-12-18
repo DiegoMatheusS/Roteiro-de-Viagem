@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { BedDouble, Fuel, Landmark, Phone, ShieldCheck, Utensils } from 'lucide-react';
 import type { MandatoryStop } from '../types/itinerary';
 import { sampleRoutePath } from '../types/itinerary';
-import { fuelApi } from '../services/fuelApi';
+import { FuelApiError, fuelApi } from '../services/fuelApi';
 import {
   ROUTE_SUPPORT_GROUPS, ROUTE_SUPPORT_KIND_LABELS, formatRouteSupportDistance,
   type RouteSupportGroup, type RouteSupportItem, type RouteSupportResult
@@ -10,8 +10,15 @@ import {
 
 const ICONS: Record<RouteSupportGroup, typeof Fuel> = { fuel: Fuel, food: Utensils, sleep: BedDouble, visit: Landmark, safety: ShieldCheck };
 const PAGE = 8;
-/** Each call imports up to two stretches of road; long trips need a few rounds. */
-const MAX_DISCOVERY_ROUNDS = 12;
+/** Each call imports up to two ~40 km stretches; the API accepts trips of up to
+ * 3000 km, so the longest trip needs ~38 rounds (plus the destination). */
+const MAX_DISCOVERY_ROUNDS = 40;
+/** The API limits discovery calls per minute; wait and go on instead of giving up mid-trip. */
+const RATE_LIMIT_WAIT_MS = 30_000;
+const wait = (ms: number, signal: AbortSignal) => new Promise<void>(resolve => {
+  const timer = window.setTimeout(resolve, ms);
+  signal.addEventListener('abort', () => { window.clearTimeout(timer); resolve(); }, { once: true });
+});
 
 /** "Pelo caminho": where to fuel, eat, sleep, visit and find the police along the trip. */
 export function RouteSupportStops({ routePath, stops, busy, onToggle, onShowOnMap, onFocus }: {
@@ -44,7 +51,13 @@ export function RouteSupportStops({ routePath, stops, busy, onToggle, onShowOnMa
         // Ask OpenStreetMap only for the parts of the road nobody looked up recently.
         for (let round = 0; round < MAX_DISCOVERY_ROUNDS; round++) {
           setStatus('searching');
-          current = await request(true);
+          try { current = await request(true); }
+          catch (error) {
+            if (!(error instanceof FuelApiError && error.status === 429) || controller.signal.aborted) throw error;
+            await wait(RATE_LIMIT_WAIT_MS, controller.signal);
+            if (controller.signal.aborted) return;
+            continue;
+          }
           if (controller.signal.aborted) return;
           setResult(current);
           if (!current.pending) break;

@@ -1,4 +1,4 @@
-import { Capacitor, registerPlugin } from '@capacitor/core';
+import { Capacitor, registerPlugin, type PermissionState, type PluginListenerHandle } from '@capacitor/core';
 import type { DeviceLocation } from './locationService';
 import type { AndroidChannel } from './androidUpdatePolicy';
 export const isNativeApp = () => Capacitor.isNativePlatform();
@@ -16,6 +16,10 @@ export const TravelNative = registerPlugin<{
   copyText(options:{text:string}):Promise<void>;
   exitApp():Promise<void>;
   signInGoogle(options:{clientId:string}):Promise<{credential:string}>;
+  notifyPriceReminder(options:{id:string;title:string;body:string}):Promise<{shown:boolean}>;
+  checkPermissions():Promise<{location:PermissionState;notifications:PermissionState}>;
+  requestPermissions(options:{permissions:('location'|'notifications')[]}):Promise<{location:PermissionState;notifications:PermissionState}>;
+  addListener(event:'priceReminderOpened',listener:(event:{id:string})=>void):Promise<PluginListenerHandle>;
 }>('TravelNative');
 export async function nativeRequest(path: string, options: RequestInit = {}) {
   const form: { name: string; value?: string; data?: string; mime?: string }[] = [];

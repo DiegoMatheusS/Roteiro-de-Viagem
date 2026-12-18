@@ -7,6 +7,7 @@ import { lookupMapPlace, validateCoordinates, nearbyPlaceRows, viewportPlaceRows
 import { distanceBetweenKm } from '../src/services/gpsTracking';
 import { validatePriceDraft } from '../src/services/fuelPriceRules';
 import { addressQueryTokens } from '../src/services/addressDetails';
+import { hydratePendingAddresses } from './addressIndex';
 import { PLACE_KINDS, TOURIST_PLACE_KINDS, TOURISM_PURPOSES, isTouristPlace, type Place, type PriceHistory } from '../src/types/admin';
 import { isLodgingKind, type LodgingRate } from '../src/types/lodgingRates';
 import { municipalityByCode } from './municipalities';
@@ -62,6 +63,13 @@ export function priceHistory(db: FuelDatabase, stationId: string): PriceHistory[
   return (db.prepare(`SELECT p.id,p.fuel_type,p.custom_label,p.price,p.observed_at,p.approved_at,p.status,u.display_name AS contributor,a.display_name AS reviewer
     FROM prices p JOIN users u ON u.id=p.user_id LEFT JOIN users a ON a.id=p.approved_by WHERE p.station_id=? ORDER BY p.created_at DESC,p.rowid DESC LIMIT 30`).all(stationId) as any[])
     .map(row => ({ id: row.id, fuelType: row.fuel_type, customLabel: row.custom_label || undefined, price: row.price, observedAt: row.observed_at, publishedAt: row.approved_at || undefined, status: row.status, contributor: row.contributor, reviewer: row.reviewer || undefined }));
+}
+
+const ACCENTS: Record<string, string> = { a: 'aáàâãäAÁÀÂÃÄ', e: 'eéèêëEÉÈÊË', i: 'iíìîïIÍÌÎÏ', o: 'oóòôõöOÓÒÔÕÖ', u: 'uúùûüUÚÙÛÜ', c: 'cçCÇ', n: 'nñNÑ' };
+/** GLOB pattern for a normalized search token ([a-z0-9] only) as the start of a word. */
+export function accentGlobPrefix(token: string) {
+  const chars = [...token].map(char => /[a-z]/.test(char) ? `[${ACCENTS[char] ?? char + char.toUpperCase()}]` : /[0-9]/.test(char) ? char : '?').join('');
+  return `*[ ,.(/-]${chars}*`;
 }
 
 export function registerAdminRoutes(app: Express, options: { db: FuelDatabase; mapFetch?: MapFetch; limit: (key: string, max: number, windowMs: number) => void }) {
@@ -199,11 +207,16 @@ export function registerAdminRoutes(app: Express, options: { db: FuelDatabase; m
     const purpose = purposeId(req.query.purpose);
     // Meias palavras: cada termo digitado casa como prefixo de uma palavra do
     // nome/endereço, sem acento ("mares" acha Maresias, "sao sebast" acha
-    // São Sebastião), usando o search_text normalizado do índice de endereços.
+    // São Sebastião). O índice de endereços tem o texto normalizado, mas só
+    // guarda locais ativos; para os desativados o mesmo termo casa direto no
+    // nome/endereço com GLOB, aceitando maiúsculas e letras acentuadas
+    // ("sao" -> "São", "acai" -> "Açaí").
+    hydratePendingAddresses(db);
     const tokens = addressQueryTokens(q);
     const tokenFilter = tokens.map(() =>
-      " AND EXISTS(SELECT 1 FROM address_index ai WHERE ai.id=stations.id AND (' '||ai.search_text||' ') LIKE ? ESCAPE '!')").join('');
-    const params: (string | number)[] = [...tokens.map(token => `% ${token.replace(/[!%_]/g, '!$&')}%`), kind, kind];
+      " AND (EXISTS(SELECT 1 FROM address_index ai WHERE ai.id=stations.id AND (' '||ai.search_text||' ') LIKE ?)" +
+      " OR (' '||name||' '||COALESCE(address,'')) GLOB ?)").join('');
+    const params: (string | number)[] = [...tokens.flatMap(token => [`% ${token}%`, accentGlobPrefix(token)]), kind, kind];
     let filter = touristOnly ? ` AND kind IN (${TOURIST_PLACE_KINDS.map(() => '?').join(',')})` : '';
     if (touristOnly) params.push(...TOURIST_PLACE_KINDS);
     if (purpose) { filter += ' AND tourism_purpose=?'; params.push(purpose); }
