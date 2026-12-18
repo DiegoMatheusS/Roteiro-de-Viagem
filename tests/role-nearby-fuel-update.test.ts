@@ -57,4 +57,6 @@ test('envio de valores exige foto e usa moderação existente',()=>{
  assert.match(modal,/photoData\.append\('photo',selectedFile\)/);
  assert.match(modal,/method:'POST',body:photoData/);
  assert.match(modal,/\/prices\x60, \{ method: 'POST'/);
+ assert.match(modal,/const uploaded = await fuelApi<\{ photoId: string \}>/);
+ assert.match(modal,/photoId: uploaded\.photoId/);
 });

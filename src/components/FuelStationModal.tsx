@@ -110,9 +110,9 @@ export function FuelStationModal({ stationId, onClose, initialSection = 'prices'
       photoData.append('photo',selectedFile);
       photoData.append('confirmedStation','true');
       photoData.append('observedAt',new Date(observedAt).toISOString());
-      await fuelApi(`/stations/${encodeURIComponent(stationId)}/photos`,{method:'POST',body:photoData});
+      const uploaded = await fuelApi<{ photoId: string }>(`/stations/${encodeURIComponent(stationId)}/photos`,{method:'POST',body:photoData});
       setSelectedFile(null);
-      const result = await fuelApi<{ station: FuelStation; entries: { status: string }[] }>(`/stations/${encodeURIComponent(stationId)}/prices`, { method: 'POST', body: JSON.stringify({ prices: drafts(), observedAt: new Date(observedAt).toISOString(), confirmed: true }) });
+      const result = await fuelApi<{ station: FuelStation; entries: { status: string }[] }>(`/stations/${encodeURIComponent(stationId)}/prices`, { method: 'POST', body: JSON.stringify({ prices: drafts(), observedAt: new Date(observedAt).toISOString(), confirmed: true, photoId: uploaded.photoId }) });
       setStation(result.station); setMode('view');
       setMessage('Foto e preços enviados para análise. A publicação depende da aprovação do administrador.');
     } catch (error) { handleError(error); }
