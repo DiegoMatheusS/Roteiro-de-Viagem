@@ -26,7 +26,8 @@ export const backupTables = [
   'radar_cameras', 'radar_sync', 'address_index', 'lodging_rates', 'place_suggestion_mail',
   // Tabelas criadas depois da lista original de restauração.
   'admin_recovery_codes', 'official_radar_cameras', 'official_radar_sync',
-  'osm_police_cache', 'route_support_cells',
+  'osm_police_cache', 'route_support_cells', 'vacation_routes',
+  'vacation_route_stops', 'vacation_route_ratings',
 ] as const;
 
 export const BACKUP_FORMAT = 'ruavo-sqlite-v1';

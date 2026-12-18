@@ -14,6 +14,7 @@ import { discoverStations, roadRoute, validateCoordinates, type MapFetch } from 
 import { stationDetails } from './prices';
 
 import { registerAdminRoutes } from './admin';
+import { registerVacationRouteRoutes } from './vacationRoutes';
 import { registerAdminTotpRoutes, consumeSecondFactor, needsSecondFactor } from './adminTotp';
 import { createRateLimiter, createFailureLimiter } from './rateLimit';
 import { registerItineraryRoutes } from './itinerary';
@@ -105,6 +106,7 @@ export function createApi(options: { db: FuelDatabase; sanitizePhoto:(buffer:Buf
   };
 
   registerAdminRoutes(app, { db, mapFetch: options.mapFetch, limit });
+  registerVacationRouteRoutes(app, { db, limit });
   registerAdminTotpRoutes(app, { db, limit });
   registerAddressRoutes(app,{db,limit});
   registerPlacePhotoRoutes(app, {db,mapFetch:options.mapFetch,limit});

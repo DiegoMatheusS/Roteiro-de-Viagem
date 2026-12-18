@@ -163,6 +163,37 @@ export function initializeDatabase(db:FuelDatabase){
     -- Map cells (0.05°) whose fuel, lodging, food and police were imported from OpenStreetMap
     -- for "Pelo caminho". Only the cell and the time: no route or GPS is stored.
     CREATE TABLE IF NOT EXISTS route_support_cells (cell TEXT PRIMARY KEY, fetched_at TEXT NOT NULL);
+    -- Rotas prontas "Para passear nas férias", cadastradas no admin e lidas
+    -- pelo Explorar. A parada guarda nome/coordenada próprios (cidade ou
+    -- ponto) e pode apontar para um lugar já cadastrado em stations.
+    CREATE TABLE IF NOT EXISTS vacation_routes (
+      id TEXT PRIMARY KEY, title TEXT NOT NULL, description TEXT NOT NULL DEFAULT '',
+      state TEXT NOT NULL DEFAULT '', icon TEXT NOT NULL DEFAULT 'luggage',
+      published INTEGER NOT NULL DEFAULT 1, sort_order INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS vacation_route_stops (
+      id TEXT PRIMARY KEY,
+      route_id TEXT NOT NULL REFERENCES vacation_routes(id) ON DELETE CASCADE,
+      position INTEGER NOT NULL,
+      place_id TEXT,
+      name TEXT NOT NULL, address TEXT NOT NULL DEFAULT '',
+      lat REAL NOT NULL CHECK(lat BETWEEN -90 AND 90),
+      lng REAL NOT NULL CHECK(lng BETWEEN -180 AND 180),
+      stay_minutes INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE INDEX IF NOT EXISTS vacation_route_stops_route ON vacation_route_stops(route_id,position);
+    -- Avaliação das rotas de férias: uma por usuário por rota, editável,
+    -- mesmo padrão de place_ratings. Comentário opcional moderável no admin.
+    CREATE TABLE IF NOT EXISTS vacation_route_ratings (
+      route_id TEXT NOT NULL REFERENCES vacation_routes(id) ON DELETE CASCADE,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      rating INTEGER NOT NULL CHECK(rating BETWEEN 1 AND 5),
+      comment TEXT NOT NULL DEFAULT '',
+      comment_removed INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+      PRIMARY KEY(route_id,user_id)
+    );
   `);
   // Existing approvals remain valid; previously automatic publications must be reviewed.
   db.prepare(`UPDATE prices SET approved_by=(SELECT moderator_id FROM moderation_actions WHERE target_type='prices' AND target_id=prices.id AND action='approve' ORDER BY created_at DESC LIMIT 1),
