@@ -37,6 +37,7 @@ interface Env{
   RUAVO_DATABASE_NAME?:string;
   RUAVO_RESTORE_OBJECT?:string;
   RUAVO_ANDROID_UPDATES?:string;
+  RUAVO_BACKUP_SECRET?:string;
 }
 const defaultDatabase='ruavo-production';
 const databaseId=(env:Env)=>env.RUAVO_DATABASE.idFromName(env.RUAVO_DATABASE_NAME||defaultDatabase);
@@ -123,7 +124,7 @@ export class RuavoDatabase extends DurableObject<Env>{
         backgroundTask:task=>ctx.waitUntil(task),
         feedbackMail:{apiKey:env.RESEND_API_KEY,from:env.RDV_FEEDBACK_EMAIL_FROM,to:env.RDV_FEEDBACK_EMAIL_TO,
           suggestionTo:env.RDV_PLACE_SUGGESTION_EMAIL_TO},
-        traffic:{key:()=>env.TOMTOM_TRAFFIC_API_KEY||'',redOnlyPng:edgeTrafficRedOnlyPng,
+        backupSecret:env.RUAVO_BACKUP_SECRET,traffic:{key:()=>env.TOMTOM_TRAFFIC_API_KEY||'',redOnlyPng:edgeTrafficRedOnlyPng,
           publicOrigin:req=>req.get('X-Ruavo-Api-Origin')||''},radarSourceStore:sourceStore});
       const radarSync=createRadarSync(db,{enabled:env.PARDAL_ENABLED!=='0',sourceStore});
       const officialRadarSync=createOfficialRadarSync(db,{enabled:env.OFFICIAL_RADARS_ENABLED!=='0'});

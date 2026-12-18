@@ -4,6 +4,7 @@ import {ROAD_ALERT_TYPES} from '../src/types/roadAlerts';
 import {initializeAddressIndex} from './addressIndex';
 import {initializeRadarDatabase} from './radars';
 import {initializeAdminTotp} from './adminTotp';
+import {initializeOfficialRadarDatabase} from './officialRadars';
 
 const roadAlertKinds=ROAD_ALERT_TYPES.map(type=>`'${type.id}'`).join(',');
 
@@ -172,5 +173,6 @@ export function initializeDatabase(db:FuelDatabase){
   initializeAddressIndex(db);
   initializeRadarDatabase(db);
   initializeAdminTotp(db);
+  initializeOfficialRadarDatabase(db);
   return db;
 }
