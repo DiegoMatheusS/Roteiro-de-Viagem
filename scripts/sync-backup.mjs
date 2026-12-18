@@ -18,7 +18,9 @@ const download = await fetch(new URL('/api/internal/backup', source), {
   headers, signal: AbortSignal.timeout(120000),
 });
 if (!download.ok) {
-  console.error(`Export do principal falhou: HTTP ${download.status} ${await download.text()}`);
+  const detail = await download.text();
+  const hint = download.status === 413 ? ' (banco passou do teto de 24 MB; o formato do backup precisa mudar)' : '';
+  console.error(`Export do principal falhou: HTTP ${download.status}${hint} ${detail}`);
   process.exit(1);
 }
 const body = await download.text();
@@ -28,7 +30,15 @@ if (backup.format !== 'ruavo-sqlite-v1' || !Array.isArray(backup.tables)) {
   process.exit(1);
 }
 const rows = backup.tables.reduce((sum, table) => sum + table.rows.length, 0);
-console.log(`Backup de ${backup.exportedAt}: ${rows} registros, ${(body.length / 1024).toFixed(0)} KB.`);
+const bytes = Buffer.byteLength(body);
+console.log(`Backup de ${backup.exportedAt}: ${rows} registros, ${(bytes / 1024).toFixed(0)} KB.`);
+// Teto do servidor: 24 MB (MAX_BACKUP_BYTES). Avisa a partir de 80% para dar
+// tempo de trocar o formato antes de a sincronização parar com HTTP 413.
+const limitBytes = 24 * 1024 * 1024;
+if (bytes >= limitBytes * 0.8) {
+  const message = `Backup com ${(bytes / 1048576).toFixed(1)} MB, perto do teto de 24 MB: a sincronização vai parar quando passar.`;
+  console.log(process.env.GITHUB_ACTIONS ? `::warning::${message}` : `Aviso: ${message}`);
+}
 if (dryRun) process.exit(0);
 
 const restore = await fetch(new URL('/api/internal/restore', target), {

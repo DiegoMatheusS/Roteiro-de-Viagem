@@ -9,9 +9,15 @@ a reserva assume com os dados da última sincronização.
 
 - `GET /api/internal/backup` — exporta o banco inteiro no formato
   `ruavo-sqlite-v1` (JSON, tabelas pai -> filho, blobs em base64, teto 24 MB).
+  O cache de fotos de lugares (`place_photo_cache`) vai vazio: ele se refaz
+  sozinho. As fotos enviadas pelos viajantes vão inteiras, então o tamanho
+  cresce com elas; o sync avisa no Actions a partir de 80% do teto e, se
+  passar, falha com HTTP 413 dizendo que o formato precisa mudar.
 - `POST /api/internal/restore` — substitui todo o conteúdo do banco pelo
   backup, numa transação só (ou entra tudo, ou nada muda).
 - `GET /api/internal/backup/status` — última restauração e contagem de lugares.
+- A chave é conferida antes de o servidor ler o corpo do restore, então
+  ninguém sem ela consegue fazer o servidor processar um JSON grande.
 - As três rotas exigem o cabeçalho `X-Ruavo-Backup-Key` com o segredo
   `RUAVO_BACKUP_SECRET` (mínimo 32 caracteres), configurado **igual nos dois
   backends**. Sem o segredo, respondem 503 e nada é exportado/restaurado.

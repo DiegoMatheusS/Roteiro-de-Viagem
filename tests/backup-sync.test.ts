@@ -85,3 +85,32 @@ test('rotas internas exigem o segredo e sincronizam de ponta a ponta', async () 
     assert.equal((await status.json() as any).stations, 1);
   } finally { await source.close(); await target.close(); await unconfigured.close(); }
 });
+
+test('restore sem chave é recusado antes de ler o corpo', async () => {
+  const api = await fixture(SECRET);
+  try {
+    seed(api.db);
+    // JSON quebrado: se o corpo fosse lido antes da chave, a resposta seria 400.
+    const noKey = await fetch(`${api.base}/internal/restore`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"quebrado":',
+    });
+    assert.equal(noKey.status, 401);
+    const big = await fetch(`${api.base}/internal/restore`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Ruavo-Backup-Key': 'y'.repeat(SECRET.length) },
+      body: JSON.stringify({ format: 'ruavo-sqlite-v1', tables: [], filler: 'x'.repeat(2 * 1024 * 1024) }),
+    });
+    assert.equal(big.status, 401);
+    assert.equal(api.db.prepare('SELECT count(*) AS total FROM stations').get()?.total, 1);
+  } finally { await api.close(); }
+});
+
+test('cache de fotos de lugares vai vazio no backup', () => {
+  const db = openDatabase(':memory:');
+  try {
+    seed(db);
+    db.exec('CREATE TABLE IF NOT EXISTS place_photo_cache (id TEXT PRIMARY KEY,fingerprint TEXT NOT NULL,payload TEXT NOT NULL,expires_at INTEGER NOT NULL)');
+    db.prepare("INSERT INTO place_photo_cache VALUES ('s1','f','{}',1)").run();
+    const table = exportDatabaseBackup(db).tables.find(entry => entry.name === 'place_photo_cache');
+    assert.deepEqual(table?.rows, []);
+  } finally { db.close(); }
+});
