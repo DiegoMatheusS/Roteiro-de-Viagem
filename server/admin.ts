@@ -6,6 +6,7 @@ import { ApiError, auth, administrator, asyncRoute, now, user, validate, observa
 import { lookupMapPlace, validateCoordinates, nearbyPlaceRows, viewportPlaceRows, type MapFetch } from './maps';
 import { distanceBetweenKm } from '../src/services/gpsTracking';
 import { validatePriceDraft } from '../src/services/fuelPriceRules';
+import { addressQueryTokens } from '../src/services/addressDetails';
 import { PLACE_KINDS, TOURIST_PLACE_KINDS, TOURISM_PURPOSES, isTouristPlace, type Place, type PriceHistory } from '../src/types/admin';
 import { isLodgingKind, type LodgingRate } from '../src/types/lodgingRates';
 import { municipalityByCode } from './municipalities';
@@ -196,7 +197,13 @@ export function registerAdminRoutes(app: Express, options: { db: FuelDatabase; m
     const kind = String(req.query.kind || '');
     const touristOnly = req.query.group === 'tourist';
     const purpose = purposeId(req.query.purpose);
-    const params: (string | number)[] = [`%${q}%`, `%${q}%`, kind, kind];
+    // Meias palavras: cada termo digitado casa como prefixo de uma palavra do
+    // nome/endereço, sem acento ("mares" acha Maresias, "sao sebast" acha
+    // São Sebastião), usando o search_text normalizado do índice de endereços.
+    const tokens = addressQueryTokens(q);
+    const tokenFilter = tokens.map(() =>
+      " AND EXISTS(SELECT 1 FROM address_index ai WHERE ai.id=stations.id AND (' '||ai.search_text||' ') LIKE ? ESCAPE '!')").join('');
+    const params: (string | number)[] = [...tokens.map(token => `% ${token.replace(/[!%_]/g, '!$&')}%`), kind, kind];
     let filter = touristOnly ? ` AND kind IN (${TOURIST_PLACE_KINDS.map(() => '?').join(',')})` : '';
     if (touristOnly) params.push(...TOURIST_PLACE_KINDS);
     if (purpose) { filter += ' AND tourism_purpose=?'; params.push(purpose); }
@@ -211,7 +218,7 @@ export function registerAdminRoutes(app: Express, options: { db: FuelDatabase; m
         lng - REGION_RADIUS_KM / lngScale, lng + REGION_RADIUS_KM / lngScale,
         lat, lat, latScale ** 2, lng, lng, lngScale ** 2, REGION_RADIUS_KM ** 2);
     }
-    const where = "WHERE (name LIKE ? OR address LIKE ?) AND (?='' OR kind=?)" + filter;
+    const where = "WHERE 1=1" + tokenFilter + " AND (?='' OR kind=?)" + filter;
     const result = pageResult(req, `SELECT * FROM stations ${where} ORDER BY active DESC,name,id`, `SELECT COUNT(*) AS count FROM stations ${where}`, params);
     result.items = result.items.map(placeDto) as any;
     res.json(result);

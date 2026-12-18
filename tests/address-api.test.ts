@@ -128,3 +128,19 @@ test('legacy invalid coordinates do not crash migration or become searchable add
     }finally{db.close();}
   }finally{rmSync(folder,{recursive:true,force:true});}
 });
+test('half words find city and registered place, with or without accents',async()=>{
+  const api=await setup();
+  try{
+    api.db.prepare('INSERT INTO stations(id,name,lat,lng,address,source_url,map_updated_at,kind) VALUES(?,?,?,?,?,?,?,?)')
+      .run('maresias','Praia de Maresias',-23.79,-45.56,'Maresias, São Sebastião, SP','','2026-12-18','beach');
+    const city=await api.call('/locations/search?q=catand');
+    assert.ok(city.data.results.some((place:any)=>place.name==='Catanduva'&&place.category==='city'),'catand -> Catanduva');
+    const exactCity=await api.call('/locations/search?q=Santos');
+    assert.equal(exactCity.data.results[0].name,'Santos','cidade exata continua primeiro');
+    for(const query of ['mares','ibirap','sao sebast']){
+      const found=await api.call('/locations/search?q='+encodeURIComponent(query));
+      assert.ok(found.data.results.length,query);
+    }
+    assert.ok((await api.call('/locations/search?q=mares')).data.results.some((place:any)=>place.id==='maresias'));
+  }finally{await api.close();}
+});
