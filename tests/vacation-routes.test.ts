@@ -34,17 +34,19 @@ const draft = { title: 'Rota de teste', description: 'Trajeto de férias', state
     { name: 'Ubatuba', address: 'Ubatuba, SP', lat: -23.4332, lng: -45.0834, stayMinutes: 0 },
   ] };
 
-test('seed brings the 9 SP/MG vacation routes once and admin CRUD publishes/unpublishes', async () => {
+test('seed brings the 10 SP/MG vacation routes once and admin CRUD publishes/unpublishes', async () => {
   const f = await fixture();
   try {
     seedVacationRoutes(f.db);
     seedVacationRoutes(f.db);
     const seeded = (await f.call('/vacation-routes')).body.items;
-    assert.equal(seeded.length, 9);
+    assert.equal(seeded.length, 10);
     assert.deepEqual(seeded.map((route: any) => route.title), [
       'Litoral Norte', 'Serra da Mantiqueira', 'Interior das Águas', 'Vale do Ribeira',
       'Estrada Real', 'Circuito das Águas', 'Canastra e Furnas',
-      'Serra do Cipó e Diamantina', 'Mantiqueira Mineira']);
+      'Serra do Cipó e Diamantina', 'Mantiqueira Mineira', 'São Thomé das Letras e cachoeiras']);
+    assert.deepEqual(seeded[9].stops.map((stop: any) => stop.name),
+      ['Mirante do Cruzeiro', 'Gruta do Carimbado', 'Cachoeira Véu de Noiva', 'Carrancas', 'Aiuruoca']);
     assert.deepEqual(seeded[4].stops.map((stop: any) => stop.name),
       ['Ouro Preto', 'Mariana', 'Congonhas', 'Tiradentes', 'São João del Rei']);
 
@@ -76,7 +78,7 @@ test('seed brings the 9 SP/MG vacation routes once and admin CRUD publishes/unpu
     assert.equal((await f.call(`/admin/vacation-routes/${encodeURIComponent(created.body.id)}`,
       { confirmed: true }, f.admin.cookie, 'DELETE')).status, 200);
     seedVacationRoutes(f.db);
-    assert.equal((await f.call('/vacation-routes')).body.items.length, 9);
+    assert.equal((await f.call('/vacation-routes')).body.items.length, 10);
   } finally { await f.close(); }
 });
 

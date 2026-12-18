@@ -182,7 +182,7 @@ export function registerVacationRouteRoutes(app: Express, options: {
   });
 }
 
-/** Conteúdo inicial: os 9 roteiros SP/MG combinados com o Diego. Paradas são
+/** Conteúdo inicial: os 10 roteiros SP/MG combinados com o Diego. Paradas são
  * cidades (sede do município, catálogo IBGE do servidor) e pontos conhecidos;
  * o admin edita, despublica ou apaga depois. Só semeia com a tabela vazia,
  * para não ressuscitar rota que o Diego apagou. */
@@ -229,6 +229,12 @@ const SEED_ROUTES: { title: string; description: string; state: string; icon: st
     description: 'Monte Verde, São Tomé das Letras, Aiuruoca e Itamonte na serra mineira.',
     stops: [point('Monte Verde', 'Camanducaia, MG', -22.8625, -46.0358), city('São Tomé das Letras', 'MG', -21.7218, -44.9849),
       city('Aiuruoca', 'MG', -21.9736, -44.6042), city('Itamonte', 'MG', -22.2859, -44.868)] },
+  { title: 'São Thomé das Letras e cachoeiras', state: 'MG', icon: 'sparkles',
+    description: 'A cidade mística de pedra, mirante e gruta, seguindo pras cachoeiras de Carrancas e Aiuruoca.',
+    stops: [point('Mirante do Cruzeiro', 'São Thomé das Letras, MG', -21.7225, -44.984),
+      point('Gruta do Carimbado', 'São Thomé das Letras, MG', -21.7078, -44.9818),
+      point('Cachoeira Véu de Noiva', 'Estrada São Thomé x Cruzília, km 11, São Thomé das Letras, MG', -21.753, -44.9865),
+      city('Carrancas', 'MG', -21.4878, -44.6428), city('Aiuruoca', 'MG', -21.9736, -44.6042)] },
 ];
 
 export function seedVacationRoutes(db: FuelDatabase) {
