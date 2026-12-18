@@ -9,11 +9,11 @@ jobs:
   publicar:
     runs-on: ubuntu-latest
     steps:
-      - name: Baixar APK da main (Android, run 50367279071)
+      - name: Baixar APK do PR 284 (Android, run 50371033228)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh run download 50367279071 -R "$GITHUB_REPOSITORY" -n roteiro-android-debug -D apk
+          gh run download 50371033228 -R "$GITHUB_REPOSITORY" -n roteiro-android-debug -D apk
           find apk -name app-debug.apk -exec cp {} ruavo-debug.apk \;
           ls -la ruavo-debug.apk
       - name: Publicar como pré-lançamento de teste
@@ -22,6 +22,6 @@ jobs:
         run: |
           gh release delete teste-android -R "$GITHUB_REPOSITORY" --yes --cleanup-tag || true
           gh release create teste-android ruavo-debug.apk -R "$GITHUB_REPOSITORY" \
-            --prerelease --target 9a7ebba9130264aef109e1ad0f85ec2b299b0e4e \
-            --title "APK de teste (debug) - main 9a7ebba (até o PR 282)" \
-            --notes "Build de teste (debug) da main no commit 9a7ebba, com os PRs até o 282 (recálculo mais rápido, férias no Explorar, busca fora de SP). Não é uma versão oficial."
+            --prerelease --target 93199b91d57995a9cbd0ffecce6ef9e556ff17b6 \
+            --title "APK de teste (debug) - PR 284 (férias no Explorar: rolagem e rota pronta)" \
+            --notes "Build de teste (debug) do PR 284 (commit 93199b9, main 9a7ebba + correção da rolagem e da rota pronta de férias no Explorar). Não é uma versão oficial."
