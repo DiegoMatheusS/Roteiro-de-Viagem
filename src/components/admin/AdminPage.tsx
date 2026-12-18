@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   Camera, ExternalLink, Fuel, History as HistoryIcon, Inbox, LogOut, MapPin,
-  MessageSquare, Settings, ShieldAlert, ShieldCheck, Ticket, Users,
+  Luggage, MessageSquare, Settings, ShieldAlert, ShieldCheck, Ticket, Users,
   type LucideIcon,
 } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
@@ -11,6 +11,7 @@ import { FuelQueue } from './FuelQueue';
 import { LodgingRateQueue } from './LodgingRateQueue';
 import { RoadAlertsQueue } from './RoadAlertsQueue';
 import { PlacesManager } from './PlacesManager';
+import { VacationRoutesManager } from './VacationRoutesManager';
 import { ReviewManager, UsersManager } from './CommunityManager';
 import { PasswordSettings } from './PasswordSettings';
 import { EmailSettings } from './EmailSettings';
@@ -20,14 +21,15 @@ import './admin.css';
 // Importada pelo Vite: o repositório roteiroadmin publica só a pasta assets/, sem os arquivos de public/.
 import ruavoLogo from '../../assets/ruavo-logo.png';
 
-const tabs = [ ['places', 'Cadastro'], ['requests', 'Solicitações'], ['users', 'Usuários'], ['audit', 'Histórico de ações'], ['settings', 'Configurações'] ] as const;
+const tabs = [ ['places', 'Cadastro'], ['vacation', 'Rotas de férias'], ['requests', 'Solicitações'], ['users', 'Usuários'], ['audit', 'Histórico de ações'], ['settings', 'Configurações'] ] as const;
 const requestTabs = [ ['fuel', 'Combustíveis e fotos'], ['lodgingRates', 'Diárias de hospedagem'], ['tolls', 'Tarifas de pedágio'], ['roadAlerts', 'Alertas de estrada'], ['comments', 'Comentários'], ['reports', 'Denúncias'] ] as const;
 type Tab = typeof tabs[number][0];
 type RequestTab = typeof requestTabs[number][0];
 
-const tabIcons: Record<Tab, LucideIcon> = { places: MapPin, requests: Inbox, users: Users, audit: HistoryIcon, settings: Settings };
+const tabIcons: Record<Tab, LucideIcon> = { places: MapPin, vacation: Luggage, requests: Inbox, users: Users, audit: HistoryIcon, settings: Settings };
 const tabIntro: Record<Tab, string> = {
   places: 'Locais e atrações que aparecem no mapa e nos roteiros.',
+  vacation: 'Trajetos prontos com paradas do Explorar, em “Para passear nas férias”.',
   requests: 'Confira as contribuições dos viajantes antes de publicar.',
   users: 'Contas cadastradas no RUAVO.',
   audit: 'Registro das ações feitas no painel.',
@@ -141,7 +143,7 @@ export default function AdminPage({ standalone = false }: { standalone?: boolean
           {requestTab === 'roadAlerts' && <RoadAlertsQueue onChange={refresh} />}
           {['comments', 'reports'].includes(requestTab) && <ReviewManager key={requestTab} section={requestTab as 'comments' | 'reports'} onChange={refresh} />}
         </section>}
-        {tab === 'places' && <PlacesManager onChange={refresh} />}{tab === 'users' && <UsersManager onChange={refresh} />}{tab === 'audit' && <ReviewManager section="audit" onChange={refresh} />}{tab === 'settings' && <div className="space-y-6"><FeedbackEmailStatus/><PasswordSettings onPasswordChanged={message => { setNotice(message); auth.clearSession(); }} /><TwoFactorSettings /><EmailSettings onEmailChanged={message => { setNotice(message); auth.clearSession(); }} /></div>}
+        {tab === 'places' && <PlacesManager onChange={refresh} />}{tab === 'vacation' && <VacationRoutesManager onChange={refresh} />}{tab === 'users' && <UsersManager onChange={refresh} />}{tab === 'audit' && <ReviewManager section="audit" onChange={refresh} />}{tab === 'settings' && <div className="space-y-6"><FeedbackEmailStatus/><PasswordSettings onPasswordChanged={message => { setNotice(message); auth.clearSession(); }} /><TwoFactorSettings /><EmailSettings onEmailChanged={message => { setNotice(message); auth.clearSession(); }} /></div>}
       </main>
     </div>
   </div>;

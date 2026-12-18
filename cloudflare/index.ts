@@ -14,6 +14,7 @@ import {durableSqlite} from './sqlite';
 import {edgeTrafficRedOnlyPng,sanitizeEdgePhoto,type PhotoImagesBinding} from './images';
 import {restoreFromR2} from './restore';
 import {seedCuratedDestinations} from '../server/curatedDestinations';
+import {seedVacationRoutes} from '../server/vacationRoutes';
 import {isAndroidChannel,parseAndroidUpdatePolicy} from '../src/services/androidUpdatePolicy';
 
 interface Env{
@@ -166,6 +167,7 @@ export class RuavoDatabase extends DurableObject<Env>{
       component='database-http';
       if(!this.curatedDestinationsReady){
         seedCuratedDestinations(runtime.db);
+        seedVacationRoutes(runtime.db);
         this.curatedDestinationsReady=true;
       }
       const context={waitUntil:(task:Promise<unknown>)=>this.ctx.waitUntil(task),passThroughOnException(){},props:{}};

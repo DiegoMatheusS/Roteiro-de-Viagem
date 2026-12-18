@@ -1,6 +1,6 @@
 import {useCallback,useEffect,useMemo,useRef,useState,type CSSProperties,type PointerEvent} from 'react';
 import {routeCoordinates} from '../services/routeTarget';
-import {Bookmark,ChevronRight,ChevronUp,Compass,Droplets,Flag,Landmark,LocateFixed,MapPin,Mic,Route,Search,Trees,Waves,X,Luggage} from 'lucide-react';
+import {Bookmark,ChevronRight,ChevronUp,Compass,Droplets,Flag,Landmark,LocateFixed,MapPin,Mic,Mountain,Route,Search,Star,Trees,Waves,X,Luggage} from 'lucide-react';
 import type {TripPlan,Vehicle} from '../types';
 import type {ExploreArea,ExploreFilter,ExplorePlace} from '../types/explore';
 import type {Place} from '../types/admin';
@@ -17,6 +17,9 @@ import {RouteSupportStops} from './RouteSupportStops';
 import {ExplorePlacePhoto} from './ExplorePlacePhoto';
 import {fetchRouteChoices,choiceToTrip} from '../services/routeChoices';
 import {prepareRoadPreview} from '../services/itinerary';
+import {createRoadDraft} from '../services/touristCircuit';
+import type {VacationRoute} from '../types/vacationRoutes';
+import {useAuth} from '../contexts/AuthContext';
 import {searchLocations} from '../services/locationSearch';
 import {orderStopsAlongRoute,type RouteSupportItem} from '../services/routeSupport';
 import type {LocationSelection} from '../types/itinerary';
@@ -37,7 +40,10 @@ const filterTitles:Record<ExploreFilter,string>={all:'Todos os passeios',near:'P
 function isSaoPauloArea(coords:[number,number]) {
   return coords[0]>-23.9&&coords[0]<-23.2&&coords[1]>-47.05&&coords[1]<-46.2;
 }
+const vacationIcons:Record<string,typeof Luggage>={luggage:Luggage,waves:Waves,mountain:Mountain,
+  droplets:Droplets,landmark:Landmark,trees:Trees,route:Route};
 export function ToursTab({currentVehicle,onStartTrip,onSaveTrip,savedTripIds}:ToursTabProps){
+  const auth=useAuth();
   const gps=useDeviceLocation(true,'role-explore-figma');
   const permission=useGpsPermissionAction(gps.retry);
   const origin=gps.status==='ready'?gps.position?.coords:undefined;
@@ -87,6 +93,10 @@ export function ToursTab({currentVehicle,onStartTrip,onSaveTrip,savedTripIds}:To
     if(filter==='near')setFilter('all');
     setAreaFitRequest(count=>count+1);
   };
+  const [vacationRoutes,setVacationRoutes]=useState<VacationRoute[]>([]);
+  const [previewRoute,setPreviewRoute]=useState<VacationRoute|null>(null);
+  const [ratingDraft,setRatingDraft]=useState(0);
+  const [commentDraft,setCommentDraft]=useState('');
   const [busyId,setBusyId]=useState<string|null>(null);
   const [error,setError]=useState('');
   const [preview,setPreview]=useState<TripPlan|null>(null);
@@ -166,9 +176,63 @@ export function ToursTab({currentVehicle,onStartTrip,onSaveTrip,savedTripIds}:To
       if(pending.current===controller){pending.current=null;setBusyId(null);}
     }
   };
+  // Rotas prontas de férias cadastradas no admin.
+  useEffect(()=>{
+    if(filter!=='vacation')return;
+    const controller=new AbortController();
+    void fuelApi<{items:VacationRoute[]}>('/vacation-routes',{signal:controller.signal})
+      .then(result=>{if(!controller.signal.aborted)setVacationRoutes(result.items);})
+      .catch(()=>{/* A lista de destinos continua disponível sem as rotas prontas. */});
+    return()=>controller.abort();
+  },[filter,auth.user?.id]);
+  const loadVacationRoute=async(route:VacationRoute)=>{
+    if(!origin){
+      setError('Ative o GPS para calcular uma rota real a partir da sua localização.');
+      setCollapsed(false);
+      await permission.request();return;
+    }
+    pending.current?.abort();
+    const controller=new AbortController();
+    pending.current=controller;
+    setBusyId(route.id);setError('');
+    try{
+      const last=route.stops[route.stops.length-1];
+      const draft=createRoadDraft({originName:'Sua localização atual',originCoords:origin,
+        destinationName:last.name,destinationCoords:[last.lat,last.lng],
+        vehicle:currentVehicle||GUEST_NAVIGATION_VEHICLE,circular:false,limits:{mode:'destination'}});
+      draft.title=route.title;
+      draft.manualStops=route.stops.slice(0,-1).map(stop=>({id:crypto.randomUUID(),
+        stayMinutes:stop.stayMinutes,
+        location:{id:stop.placeId??stop.id,name:stop.name,address:stop.address,coords:[stop.lat,stop.lng] as [number,number]}}));
+      const verified=await prepareRoadPreview(draft,currentVehicle||GUEST_NAVIGATION_VEHICLE,controller.signal);
+      if(controller.signal.aborted)return;
+      verified.title=route.title;
+      verified.tourismPurpose='vacation';
+      setPreviewDestination(route.id);
+      setSupportRoute(verified.routePath);setSupportPins([]);setSupportFocus(null);
+      setPreviewRoute(route);setRatingDraft(route.myRating??0);setCommentDraft(route.myComment??'');
+      setPreviewError('');
+      setPreview(verified);
+    }catch(err){
+      if(!controller.signal.aborted){setError((err as Error).message);setCollapsed(false);}
+    }finally{
+      if(pending.current===controller){pending.current=null;setBusyId(null);}
+    }
+  };
+  const submitRating=async()=>{
+    if(!previewRoute||!ratingDraft)return;
+    setBusyId(`rating:${previewRoute.id}`);setPreviewError('');
+    try{
+      const updated=await fuelApi<VacationRoute>(`/vacation-routes/${encodeURIComponent(previewRoute.id)}/rating`,
+        {method:'POST',body:JSON.stringify({rating:ratingDraft,comment:commentDraft})});
+      setPreviewRoute(updated);
+      setVacationRoutes(routes=>routes.map(route=>route.id===updated.id?updated:route));
+    }catch(err){setPreviewError((err as Error).message);}
+    finally{setBusyId(null);}
+  };
   const closePreview=()=>{
     pending.current?.abort();
-    setPreview(null);setPreviewDestination(null);setPreviewError('');setSupportRoute([]);setSupportPins([]);setSupportFocus(null);
+    setPreview(null);setPreviewDestination(null);setPreviewRoute(null);setPreviewError('');setSupportRoute([]);setSupportPins([]);setSupportFocus(null);
   };
   const toggleStop=async(place:{id:string;name:string;coords:[number,number];kind:string})=>{
     if(!preview||pending.current)return;
@@ -323,6 +387,24 @@ export function ToursTab({currentVehicle,onStartTrip,onSaveTrip,savedTripIds}:To
           </button>;
         })}
       </div>}
+      {filter==='vacation'&&vacationRoutes.length>0&&<div className="rdv-explore-city-trips" role="group" aria-label="Rotas prontas para passear nas férias">
+        <p className="rdv-explore-city-title">Rotas prontas de férias</p>
+        {vacationRoutes.map(route=>{
+          const Icon=vacationIcons[route.icon]??Luggage;
+          return <button key={route.id} type="button" disabled={busyId!==null}
+            aria-label={`Abrir rota de férias ${route.title}`}
+            onClick={()=>void loadVacationRoute(route)} className="rdv-explore-city-trip">
+            <Icon size={17} strokeWidth={1.6} aria-hidden="true"/>
+            <span><strong>{route.title}{route.state?` · ${route.state}`:''}</strong>
+              <small>{route.stops.map(stop=>stop.name).join(' → ')}</small>
+              {route.description&&<small>{route.description}</small>}
+              <small>{route.ratingCount
+                ? `★ ${route.ratingAverage?.toFixed(1)} · ${route.ratingCount} avaliação(ões)`
+                : 'Sem avaliações ainda'}</small></span>
+            {busyId===route.id?<span className="rdv-explore-city-busy">Calculando…</span>:<ChevronRight size={16} aria-hidden="true"/>}
+          </button>;
+        })}
+      </div>}
       <div className="rdv-explore-list" aria-label="Passeios encontrados">
         {visible.map(source=>{
           const place={...source,...(photos[source.id]||{})};
@@ -378,10 +460,39 @@ export function ToursTab({currentVehicle,onStartTrip,onSaveTrip,savedTripIds}:To
       onClose={closePreview} onAdjust={closePreview}
       mapEditing={busyId!==null} mapEditError={previewError}
       highlightPlaces={previewDestination?supportPins:undefined} focusedCoords={supportFocus}
-      routeDetails={previewDestination&&supportRoute.length>1&&<RouteSupportStops key={previewDestination}
+      routeDetails={<>
+        {previewRoute&&<section aria-label={`Avaliar a rota ${previewRoute.title}`}
+          style={{display:'flex',flexDirection:'column',gap:8,padding:'12px 4px'}}>
+          <strong>{previewRoute.title}</strong>
+          <span style={{fontSize:13,color:'#64748b'}}>{previewRoute.stops.map(stop=>stop.name).join(' → ')}</span>
+          <span style={{fontSize:13}}>{previewRoute.ratingCount
+            ? `★ ${previewRoute.ratingAverage?.toFixed(1)} · ${previewRoute.ratingCount} avaliação(ões)`
+            : 'Sem avaliações ainda — seja a primeira pessoa a avaliar.'}</span>
+          {auth.user?<>
+            <div role="group" aria-label="Sua avaliação em estrelas" style={{display:'flex',gap:4}}>
+              {[1,2,3,4,5].map(star=><button key={star} type="button"
+                aria-label={`${star} estrela${star>1?'s':''}`} aria-pressed={ratingDraft===star}
+                onClick={()=>setRatingDraft(star)}
+                style={{color:star<=ratingDraft?'#f59e0b':'#cbd5e1',background:'none',border:'none',cursor:'pointer',padding:2}}>
+                <Star size={24} fill={star<=ratingDraft?'currentColor':'none'}/></button>)}
+            </div>
+            <textarea aria-label="Comentário da avaliação" value={commentDraft} maxLength={500} rows={2}
+              placeholder="Comentário opcional sobre essa rota"
+              onChange={event=>setCommentDraft(event.target.value)}
+              style={{border:'1px solid #cbd5e1',borderRadius:12,padding:'8px 10px',fontSize:14}}/>
+            <button type="button" disabled={!ratingDraft||busyId!==null} onClick={()=>void submitRating()}
+              style={{alignSelf:'flex-start',border:'1px solid #265de9',color:'#265de9',background:'#f5f8ff',
+                borderRadius:12,padding:'8px 14px',fontWeight:700,fontSize:13}}>
+              {previewRoute.myRating?'Atualizar avaliação':'Enviar avaliação'}</button>
+          </>:<button type="button" onClick={auth.promptLogin}
+            style={{alignSelf:'flex-start',border:'1px solid #265de9',color:'#265de9',background:'#f5f8ff',
+              borderRadius:12,padding:'8px 14px',fontWeight:700,fontSize:13}}>
+            Entrar para avaliar</button>}
+        </section>}
+        {previewDestination&&supportRoute.length>1&&<RouteSupportStops key={previewDestination}
         routePath={supportRoute} stops={preview.manualStops??[]} busy={busyId!==null}
         onToggle={item=>void toggleStop(item)} onShowOnMap={showSupportOnMap}
-        onFocus={item=>setSupportFocus([...item.coords])}/>}
+        onFocus={item=>setSupportFocus([...item.coords])}/>}</>}
       onSave={()=>onSaveTrip(preview)}
       onStart={()=>{onStartTrip(preview);closePreview();}}/>}
   </section>;

@@ -7,9 +7,11 @@ import { bootstrapInitialAdmin } from './bootstrap-admin';
 import { resetAdminTotp } from './adminTotp';
 import {startRadarUpdates} from './radars';
 import {seedCuratedDestinations} from './curatedDestinations';
+import {seedVacationRoutes} from './vacationRoutes';
 
 const db = openDatabase();
 seedCuratedDestinations(db);
+seedVacationRoutes(db);
 const bootstrap = bootstrapInitialAdmin(db, {
   email: process.env.RDV_BOOTSTRAP_ADMIN_EMAIL,
   passwordHash: process.env.RDV_BOOTSTRAP_ADMIN_HASH,
