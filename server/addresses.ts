@@ -7,7 +7,7 @@ import {addressDto,publicAddressMatches} from './addressIndex';
 import {addressMatches,addressQueryTokens,addressSearchText,matchingPostcode,normalizePostcode,parseAddressParts,requestedPostcode} from '../src/services/addressDetails';
 import {matchingHouseNumber,rankLocationSuggestions,requestedHouseNumber} from '../src/services/locationSuggestions';
 import {isStreetAddressQuery,streetQueryForManualPin} from '../src/services/manualAddressPin';
-import {parseMunicipalityQuery,searchMunicipalities} from './municipalities';
+import {municipalityQueryNames,searchMunicipalities} from './municipalities';
 import {normalizeAddressText} from '../src/services/locationSuggestions';
 import type {LocationSelection} from '../src/types/itinerary';
 import type {AddressParts} from '../src/types/address';
@@ -40,10 +40,12 @@ export function registerAddressRoutes(app:Express,{db,limit}:{db:FuelDatabase;li
     if(!isStreetAddressQuery(q)&&!requestedPostcode(q)&&!requestedHouseNumber(q)){
       // UF ou nome do estado de qualquer estado ("Ouro Preto, MG",
       // "Ouro Preto, Minas Gerais"); SP é só desempate de homônimo.
-      const normalized=parseMunicipalityQuery(q).name;
+      // A cidade pode terminar com nome de estado ("Ji-Paraná", "Além
+      // Paraíba"): vale a melhor das duas leituras.
+      const names=municipalityQueryNames(q);
       // Meia palavra também acha a cidade ("catand" -> Catanduva, "Belo
       // Horiz" -> Belo Horizonte): exata primeiro, depois prefixo do nome.
-      const cityRank=(name:string)=>name===normalized?0:name.startsWith(normalized)?1:2;
+      const cityRank=(name:string)=>Math.min(...names.map(normalized=>name===normalized?0:name.startsWith(normalized)?1:2));
       const cities=searchMunicipalities(q)
         .sort((a,b)=>cityRank(normalizeAddressText(a.name))-cityRank(normalizeAddressText(b.name))
           ||(a.uf==='SP'?0:1)-(b.uf==='SP'?0:1)||a.name.localeCompare(b.name,'pt-BR'))

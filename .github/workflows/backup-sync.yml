@@ -1,0 +1,37 @@
+name: Sincronizar banco com a reserva
+on:
+  schedule:
+    - cron: '17 */6 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: backup-sync
+  cancel-in-progress: false
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      RUAVO_BACKUP_SOURCE_URL: ${{ secrets.RUAVO_BACKUP_SOURCE_URL }}
+      RUAVO_BACKUP_TARGET_URL: ${{ secrets.RUAVO_BACKUP_TARGET_URL }}
+      RUAVO_BACKUP_SECRET: ${{ secrets.RUAVO_BACKUP_SECRET }}
+    steps:
+      - name: Conferir secrets
+        id: config
+        run: |
+          if [ -z "$RUAVO_BACKUP_SOURCE_URL" ] || [ -z "$RUAVO_BACKUP_TARGET_URL" ] || [ -z "$RUAVO_BACKUP_SECRET" ]; then
+            echo "Secrets do backup não configurados; nada a sincronizar."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v4
+        if: steps.config.outputs.ready == 'true'
+      - uses: actions/setup-node@v4
+        if: steps.config.outputs.ready == 'true'
+        with:
+          node-version: 24
+      - name: Copiar banco do principal para a reserva
+        if: steps.config.outputs.ready == 'true'
+        run: node scripts/sync-backup.mjs

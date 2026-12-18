@@ -4,7 +4,7 @@ import type {DeviceLocation} from '../src/services/locationService';
 import {
   evaluateOffRoute,initialOffRouteState,eligibleAutomaticReroute,eligibleWaypointReroute,
   canAutoReroute,pendingRouteWaypoints,requestWaypointReroute,projectOnRoute,
-  offRouteToleranceMeters
+  offRouteToleranceMeters,offRouteFarToleranceMeters
 } from '../src/services/autoReroute';
 import {choiceToTrip,type VerifiedRouteChoice} from '../src/services/routeChoices';
 
@@ -218,4 +218,28 @@ test('recálculo da rota turística pede /routes/adjust pela posição atual e p
     }),{status:200,headers:{'Content-Type':'application/json'}});
     await assert.rejects(requestWaypointReroute(trip,origin,[ll(300,0)],4.2));
   }finally{globalThis.fetch=original;}
+});
+
+test('outra pista da avenida a 65 m com GPS de prédio (precisão 20 m) não recalcula',()=>{
+  // Driving the other carriageway / GPS reflected between buildings: 65 m
+  // off the line for a whole minute, but the fix is not precise enough.
+  const samples:Sample[]=[];
+  for(let s=0;s<60;s++)samples.push({x:s*8,y:65,heading:90});
+  assert.equal(drive(eastRoute,samples,{noiseM:10,accuracy:20}),null);
+});
+
+test('reflexo curto de GPS a 50 m (3 s) não recalcula',()=>{
+  // Precise-looking fixes jump 50 m sideways for three seconds, then return.
+  const samples:Sample[]=[];
+  for(let s=0;s<40;s++)samples.push({x:s*8,y:s>=10&&s<13?50:0,heading:90});
+  assert.equal(drive(eastRoute,samples,{noiseM:3,accuracy:8}),null);
+});
+
+test('faixa longe (75 m+) continua confirmando em 2 s',()=>{
+  assert.equal(offRouteFarToleranceMeters(10),75);
+  assert.equal(offRouteFarToleranceMeters(40),120);
+  const samples:Sample[]=[];
+  for(let s=0;s<20;s++)samples.push({x:s*8,y:90,heading:90});
+  const hit=drive(eastRoute,samples,{noiseM:4,accuracy:20});
+  assert.ok(hit!==null&&hit<=3,`detectou em ${hit}`);
 });

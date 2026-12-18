@@ -461,32 +461,28 @@ export function ToursTab({currentVehicle,onStartTrip,onSaveTrip,savedTripIds}:To
       mapEditing={busyId!==null} mapEditError={previewError}
       highlightPlaces={previewDestination?supportPins:undefined} focusedCoords={supportFocus}
       routeDetails={<>
-        {previewRoute&&<section aria-label={`Avaliar a rota ${previewRoute.title}`}
-          style={{display:'flex',flexDirection:'column',gap:8,padding:'12px 4px'}}>
+        {previewRoute&&<section aria-label={`Avaliar a rota ${previewRoute.title}`} className="rdv-vacation-rating">
           <strong>{previewRoute.title}</strong>
-          <span style={{fontSize:13,color:'#64748b'}}>{previewRoute.stops.map(stop=>stop.name).join(' → ')}</span>
-          <span style={{fontSize:13}}>{previewRoute.ratingCount
+          <span className="rdv-vacation-rating-stops">{previewRoute.stops.map(stop=>stop.name).join(' → ')}</span>
+          <span className="rdv-vacation-rating-summary">{previewRoute.ratingCount
             ? `★ ${previewRoute.ratingAverage?.toFixed(1)} · ${previewRoute.ratingCount} avaliação(ões)`
             : 'Sem avaliações ainda — seja a primeira pessoa a avaliar.'}</span>
           {auth.user?<>
-            <div role="group" aria-label="Sua avaliação em estrelas" style={{display:'flex',gap:4}}>
+            <div role="group" aria-label="Sua avaliação em estrelas" className="rdv-vacation-rating-stars">
               {[1,2,3,4,5].map(star=><button key={star} type="button"
                 aria-label={`${star} estrela${star>1?'s':''}`} aria-pressed={ratingDraft===star}
                 onClick={()=>setRatingDraft(star)}
-                style={{color:star<=ratingDraft?'#f59e0b':'#cbd5e1',background:'none',border:'none',cursor:'pointer',padding:2}}>
+                className={star<=ratingDraft?'rdv-vacation-star is-on':'rdv-vacation-star'}>
                 <Star size={24} fill={star<=ratingDraft?'currentColor':'none'}/></button>)}
             </div>
             <textarea aria-label="Comentário da avaliação" value={commentDraft} maxLength={500} rows={2}
               placeholder="Comentário opcional sobre essa rota"
               onChange={event=>setCommentDraft(event.target.value)}
-              style={{border:'1px solid #cbd5e1',borderRadius:12,padding:'8px 10px',fontSize:14}}/>
+              className="rdv-vacation-rating-comment"/>
             <button type="button" disabled={!ratingDraft||busyId!==null} onClick={()=>void submitRating()}
-              style={{alignSelf:'flex-start',border:'1px solid #265de9',color:'#265de9',background:'#f5f8ff',
-                borderRadius:12,padding:'8px 14px',fontWeight:700,fontSize:13}}>
+              className="rdv-vacation-rating-button">
               {previewRoute.myRating?'Atualizar avaliação':'Enviar avaliação'}</button>
-          </>:<button type="button" onClick={auth.promptLogin}
-            style={{alignSelf:'flex-start',border:'1px solid #265de9',color:'#265de9',background:'#f5f8ff',
-              borderRadius:12,padding:'8px 14px',fontWeight:700,fontSize:13}}>
+          </>:<button type="button" onClick={auth.promptLogin} className="rdv-vacation-rating-button">
             Entrar para avaliar</button>}
         </section>}
         {previewDestination&&supportRoute.length>1&&<RouteSupportStops key={previewDestination}

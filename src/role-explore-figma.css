@@ -256,3 +256,15 @@
   .rdv-explore-filters {gap:5px;}
   .rdv-explore-filters button {padding-inline:11px;}
 }
+
+/* Avaliação da rota pronta de férias (prévia da rota). Cores aqui, e não
+ * inline, para o modo escuro automático das folhas role-*.css valer. */
+.rdv-vacation-rating {display:flex;flex-direction:column;gap:8px;padding:12px 4px;color:#1e293b;}
+.rdv-vacation-rating-stops {font-size:13px;color:#64748b;}
+.rdv-vacation-rating-summary {font-size:13px;}
+.rdv-vacation-rating-stars {display:flex;gap:4px;}
+.rdv-vacation-star {color:#cbd5e1;background:none;border:none;cursor:pointer;padding:2px;}
+.rdv-vacation-star.is-on {color:#f59e0b;}
+.rdv-vacation-rating-comment {border:1px solid #cbd5e1;border-radius:12px;padding:8px 10px;font-size:14px;background:#ffffff;color:#1e293b;}
+.rdv-vacation-rating-button {align-self:flex-start;border:1px solid #265de9;color:#265de9;background:#f5f8ff;border-radius:12px;padding:8px 14px;font-weight:700;font-size:13px;}
+.rdv-vacation-rating-button:disabled {opacity:.55;}

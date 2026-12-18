@@ -17,13 +17,15 @@ export const OFF_ROUTE_MIN_FIXES=3;
 export const OFF_ROUTE_CONFIRM_MS=2000;
 /** A turn into another street (course clearly across the route) is confirmed
  * by two consecutive accurate fixes instead of waiting to drift far away.
- * Native GPS can deliver 2 Hz, so half a second of agreement is enough. */
+ * The Android GPS delivers one fix per second, so in practice this is two
+ * fixes one second apart; 500 ms only lets a faster source confirm sooner. */
 export const OFF_ROUTE_FAST_CONFIRM_MS=500;
 /** Minimum distance from the line for the fast rule with a precise fix. */
 export const OFF_ROUTE_FAST_MIN_METERS=18;
 /** Minimum spacing between two road requests. Short enough that a second
- * wrong turn right after a recalculation is still caught in a city, while
- * staying at the route-adjust API limit (8 per minute). */
+ * wrong turn right after a recalculation is still caught in a city, and
+ * well under the route-adjust API limit (15 per minute per IP, shared with
+ * the map handle and with other phones behind the same carrier IP). */
 export const REROUTE_COOLDOWN_MS=8000;
 /** Longest wait between requests after repeated failures. */
 export const REROUTE_MAX_BACKOFF_MS=60000;
@@ -237,6 +239,20 @@ export function distanceToRouteMeters(point:Coordinates,path:readonly Coordinate
 export function offRouteToleranceMeters(accuracyMeters:number):number{
   return Math.min(100,Math.max(40,accuracyMeters*2+20));
 }
+/** Clearly away from the route (the old corridor): confirmed in ~2 s. Between
+ * offRouteToleranceMeters and this, the car may be one block over, on the
+ * other carriageway of a divided avenue (Marginais, local x expressa) or just
+ * seeing GPS reflections between tall buildings, so that band needs a precise
+ * fix held longer (OFF_ROUTE_NEAR_*) before asking for a new route. */
+export function offRouteFarToleranceMeters(accuracyMeters:number):number{
+  return Math.min(140,Math.max(75,accuracyMeters*2+40));
+}
+/** Near band (40-75 m): only with fixes this precise... */
+export const OFF_ROUTE_NEAR_MAX_ACCURACY=15;
+/** ...held for this long, over this many fixes, with this much real motion. */
+export const OFF_ROUTE_NEAR_CONFIRM_MS=4000;
+export const OFF_ROUTE_NEAR_MIN_FIXES=5;
+export const OFF_ROUTE_NEAR_MIN_DISPLACEMENT_M=25;
 export function isGpsOutsideRouteCorridor(fix:DeviceLocation|null,
   path:readonly Coordinates[],now=Date.now()):boolean{
   if(!fix||!coordsValid(fix.coords)||!isFreshGpsFix(fix.timestamp,now)||
@@ -302,9 +318,13 @@ const displacementCourse=(from:Coordinates|null,fix:DeviceLocation,seconds:numbe
  *    exits count too), half a second apart. The course is the GPS bearing
  *    or, without one, the fix-to-fix motion. A curve of the route itself
  *    keeps the car on the line, so it does not fire this.
- *  - sustained (no course, poor accuracy, parallel streets): 40-100 m
- *    away (scaled by accuracy) for three fixes over two seconds with
- *    real displacement, so parked GPS jitter never fires it. */
+ *  - sustained (no course, poor accuracy, parallel streets): 75-140 m
+ *    away (scaled by accuracy) for three fixes over two seconds with real
+ *    displacement, so parked GPS jitter never fires it. Closer than that
+ *    (40-75 m, a parallel street one block over) it needs a precise fix
+ *    (<= 15 m) for five fixes over four seconds and 25 m of motion: still
+ *    within ~6 s, but GPS bouncing off buildings or the other carriageway
+ *    of an avenue does not trigger a recalculation by itself. */
 export function evaluateOffRoute(
   state:OffRouteState,fix:DeviceLocation,path:readonly Coordinates[],now=Date.now()
 ):{state:OffRouteState;trigger:boolean;distanceMeters:number|null}{
@@ -348,8 +368,12 @@ export function evaluateOffRoute(
   const count=outside?(state.outsideSince===null?0:state.outsideCount)+1:0;
   const first=outside?(state.firstOutside??fix.coords):null;
   const displaced=first?distanceBetweenKm(first,fix.coords)*1000:0;
-  const slowConfirmed=outside&&count>=OFF_ROUTE_MIN_FIXES&&fix.timestamp-since!>=OFF_ROUTE_CONFIRM_MS &&
-    displaced>=15 && (fix.speedMetersPerSecond===null || fix.speedMetersPerSecond>=1);
+  const moving=fix.speedMetersPerSecond===null || fix.speedMetersPerSecond>=1;
+  const far=distance>offRouteFarToleranceMeters(fix.accuracyMeters);
+  const slowConfirmed=outside&&moving&&(far
+    ? count>=OFF_ROUTE_MIN_FIXES&&fix.timestamp-since!>=OFF_ROUTE_CONFIRM_MS&&displaced>=15
+    : fix.accuracyMeters<=OFF_ROUTE_NEAR_MAX_ACCURACY&&count>=OFF_ROUTE_NEAR_MIN_FIXES&&
+      fix.timestamp-since!>=OFF_ROUTE_NEAR_CONFIRM_MS&&displaced>=OFF_ROUTE_NEAR_MIN_DISPLACEMENT_M);
   const confirmed=fastConfirmed||slowConfirmed;
   const fire=confirmed&&now-state.lastAttemptAt>=REROUTE_COOLDOWN_MS;
   if(fire)return {state:{...base,...resetOutside,lastAttemptAt:now},trigger:true,distanceMeters:distance};

@@ -75,7 +75,9 @@ export function registerTouristRoutes(app: Express, options: { db: FuelDatabase;
   // Move a preview's blue control point and recompute its geometry on actual
   // road network edges. Never return an invented straight-line route.
   app.post('/api/routes/adjust', asyncRoute(async(req,res)=>{
-    limit(`route-adjust:${clientIp(req)}`,8,60000);
+    // 15/min: the automatic recalculation (one every 8 s at most) shares this
+    // with the map handle, and phones behind one carrier IP share it too.
+    limit(`route-adjust:${clientIp(req)}`,15,60000);
     const waypoints=validate(()=>validateCoordinates(req.body.waypoints,8));
     if(waypoints.length<3)throw new ApiError('Escolha origem, ponto de ajuste e destino.');
     const avoid=parseRouteAvoid(req.body.avoid);

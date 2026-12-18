@@ -14,26 +14,31 @@ const text = (value: unknown, max: number, required = false) => {
   return value.trim();
 };
 
-interface StopDraft { placeId?: string; name: string; address: string; lat: number; lng: number; stayMinutes: number }
+interface StopDraft { id?: string; placeId?: string; name: string; address: string; lat: number; lng: number; stayMinutes: number }
 
 function parseStops(db: FuelDatabase, value: unknown): StopDraft[] {
   if (!Array.isArray(value) || value.length < 2 || value.length > 12)
     throw new ApiError('Monte a rota com 2 a 12 paradas, na ordem da viagem.');
   return value.map((raw: any) => {
+    // Código da parada já salva: mantido na edição para não quebrar viagens
+    // salvas/compartilhadas que apontam para ele (saveStops confere a rota).
+    const id = typeof raw?.id === 'string' && raw.id.startsWith('vacation-stop:') && raw.id.length <= 80 ? raw.id : undefined;
     const stayMinutes = raw?.stayMinutes === undefined ? 0 : raw.stayMinutes;
-    if (!Number.isInteger(stayMinutes) || stayMinutes < 0 || stayMinutes > 10080)
-      throw new ApiError('Informe o tempo de parada em minutos (0 a 10080).');
+    // Mesmo teto do cálculo da viagem (/routes/itinerary aceita até 1440):
+    // acima disso a rota pronta seria salva e depois daria erro no app.
+    if (!Number.isInteger(stayMinutes) || stayMinutes < 0 || stayMinutes > 1440)
+      throw new ApiError('Informe o tempo de parada em minutos (0 a 1440).');
     if (raw?.placeId) {
       const place = db.prepare('SELECT id,name,address,lat,lng FROM stations WHERE id=? AND active=1').get(String(raw.placeId)) as any;
       if (!place) throw new ApiError('Um lugar escolhido para a rota não está mais cadastrado. Escolha outro.', 404);
-      return { placeId: place.id, name: text(raw.name || place.name, 150, true),
+      return { id, placeId: place.id, name: text(raw.name || place.name, 150, true),
         address: text(raw.address ?? place.address ?? '', 250), lat: place.lat, lng: place.lng, stayMinutes };
     }
     const lat = raw?.lat, lng = raw?.lng;
     if (typeof lat !== 'number' || typeof lng !== 'number' || !Number.isFinite(lat) || !Number.isFinite(lng) ||
       Math.abs(lat) > 90 || Math.abs(lng) > 180)
       throw new ApiError('Cada parada precisa de um lugar cadastrado ou de coordenada válida.');
-    return { name: text(raw?.name, 150, true), address: text(raw?.address || '', 250), lat, lng, stayMinutes };
+    return { id, name: text(raw?.name, 150, true), address: text(raw?.address || '', 250), lat, lng, stayMinutes };
   });
 }
 
@@ -68,11 +73,16 @@ function routeDto(db: FuelDatabase, row: any, viewer?: string): VacationRoute {
 }
 
 function saveStops(db: FuelDatabase, routeId: string, stops: StopDraft[]) {
+  // Só reaproveita código que já era desta rota, uma vez cada.
+  const owned = new Set((db.prepare('SELECT id FROM vacation_route_stops WHERE route_id=?').all(routeId) as { id: string }[])
+    .map(row => row.id));
   db.prepare('DELETE FROM vacation_route_stops WHERE route_id=?').run(routeId);
   const insert = db.prepare(`INSERT INTO vacation_route_stops(id,route_id,position,place_id,name,address,lat,lng,stay_minutes)
     VALUES(?,?,?,?,?,?,?,?,?)`);
-  stops.forEach((stop, index) => insert.run(`vacation-stop:${randomUUID()}`, routeId, index,
-    stop.placeId || null, stop.name, stop.address, stop.lat, stop.lng, stop.stayMinutes));
+  stops.forEach((stop, index) => {
+    const id = stop.id && owned.delete(stop.id) ? stop.id : `vacation-stop:${randomUUID()}`;
+    insert.run(id, routeId, index, stop.placeId || null, stop.name, stop.address, stop.lat, stop.lng, stop.stayMinutes);
+  });
 }
 
 export function registerVacationRouteRoutes(app: Express, options: {

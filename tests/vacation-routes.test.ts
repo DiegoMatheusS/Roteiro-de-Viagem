@@ -4,9 +4,19 @@ import { openDatabase } from '../server/db';
 import { createApi } from '../server/app';
 import { seedVacationRoutes } from '../server/vacationRoutes';
 
-async function fixture() {
+const emptyMap: typeof fetch = async () => new Response('{"elements":[]}');
+// OSRM falso: reta entre os pontos pedidos, para o itinerário calcular.
+const osrm: typeof fetch = async (url: any) => {
+  if (!String(url).includes('/driving/')) return emptyMap(url);
+  const coordinates = String(url).split('/driving/')[1].split('?')[0].split(';').map((p: string) => p.split(',').map(Number));
+  const legs = coordinates.slice(1).map(() => ({ distance: 1000, duration: 60 }));
+  return new Response(JSON.stringify({ code: 'Ok', routes: [{ distance: legs.length * 1000, duration: legs.length * 60, legs,
+    geometry: { type: 'LineString', coordinates } }] }));
+};
+
+async function fixture(mapFetch: typeof fetch = emptyMap) {
   const db = openDatabase(':memory:');
-  const server = createApi({ db, mapFetch: async () => new Response('{"elements":[]}') }).listen(0, '127.0.0.1');
+  const server = createApi({ db, mapFetch }).listen(0, '127.0.0.1');
   await new Promise<void>(resolve => server.once('listening', resolve));
   const base = `http://127.0.0.1:${(server.address() as any).port}/api`;
   const call = async (route: string, body?: unknown, cookie = '', method = body ? 'POST' : 'GET') => {
@@ -143,5 +153,40 @@ test('rating is one per user, editable, averaged on the route and moderated in a
     assert.equal(card.ratingAverage, 3.5);
     assert.equal(card.myRating, 3);
     assert.equal(card.myComment, 'Bom, mas cheio.');
+  } finally { await f.close(); }
+});
+
+test('editing a route keeps stop ids, so saved trips still find them (even unpublished)', async () => {
+  const f = await fixture(osrm);
+  try {
+    const created = await f.call('/admin/vacation-routes', draft, f.admin.cookie);
+    assert.equal(created.status, 201, JSON.stringify(created.body));
+    const [first, second] = created.body.stops;
+    // Admin reorders, renames and adds a stop, sending the saved ids back.
+    const edited = await f.call(`/admin/vacation-routes/${encodeURIComponent(created.body.id)}`, { ...draft, published: false,
+      stops: [{ ...draft.stops[1], id: second.id }, { ...draft.stops[0], id: first.id, name: 'São Sebastião (centro)' },
+        { name: 'Ilhabela', address: 'Ilhabela, SP', lat: -23.7785, lng: -45.3552 },
+        // An id from another route (or invented) is never taken over.
+        { name: 'Caraguá', address: 'Caraguatatuba, SP', lat: -23.62, lng: -45.41, id: 'vacation-stop:de-outra-rota' }] },
+      f.admin.cookie, 'PATCH');
+    assert.equal(edited.status, 200, JSON.stringify(edited.body));
+    assert.deepEqual(edited.body.stops.slice(0, 2).map((stop: any) => stop.id), [second.id, first.id]);
+    assert.notEqual(edited.body.stops[3].id, 'vacation-stop:de-outra-rota');
+    assert.ok(edited.body.stops[2].id.startsWith('vacation-stop:'));
+
+    // A trip saved before the edit (and the route now unpublished) still calculates.
+    const itinerary = await f.call('/routes/itinerary', { originCoords: [-23.55, -46.63], destinationCoords: [-23.43, -45.08],
+      manualStops: [{ id: 'parada-1', locationId: first.id, stayMinutes: 30 }], limits: { mode: 'destination' } });
+    assert.equal(itinerary.status, 200, JSON.stringify(itinerary.body));
+    assert.ok(JSON.stringify(itinerary.body).includes('São Sebastião (centro)'), JSON.stringify(itinerary.body).slice(0, 300));
+  } finally { await f.close(); }
+});
+
+test('stay time is limited to what the trip calculation accepts (24 h)', async () => {
+  const f = await fixture();
+  try {
+    const tooLong = await f.call('/admin/vacation-routes', { ...draft,
+      stops: [{ ...draft.stops[0], stayMinutes: 1441 }, draft.stops[1]] }, f.admin.cookie);
+    assert.equal(tooLong.status, 400);
   } finally { await f.close(); }
 });

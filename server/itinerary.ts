@@ -21,11 +21,12 @@ export function registerItineraryRoutes(app: Express, options: { db: FuelDatabas
     const place = db.prepare('SELECT * FROM stations WHERE id=?').get(id) as any;
     if (place && !place.active) throw new ApiError('Um estabelecimento escolhido foi retirado do mapa. Edite essa parada.');
     // Parada de rota de férias sem lugar cadastrado (cidade/ponto do admin)
-    // também é destino válido do itinerário.
+    // também é destino válido do itinerário. Vale mesmo com a rota
+    // despublicada: a parada é só cidade/coordenada, e viagem já salva ou
+    // compartilhada com ela continua abrindo.
     const vacationStop = id.startsWith('vacation-stop:')
-      ? db.prepare(`SELECT s.id,s.name,s.address,s.lat,s.lng,'' AS source_url,'city' AS category
-          FROM vacation_route_stops s JOIN vacation_routes r ON r.id=s.route_id
-          WHERE s.id=? AND r.published=1`).get(id) : undefined;
+      ? db.prepare(`SELECT id,name,address,lat,lng,'' AS source_url,'city' AS category
+          FROM vacation_route_stops WHERE id=?`).get(id) : undefined;
     const row = place || vacationStop || db.prepare('SELECT * FROM locations WHERE id=?').get(id) || db.prepare('SELECT * FROM address_index WHERE id=?').get(id);
     if (!row) throw new ApiError('Localização não encontrada. Pesquise e selecione novamente.');
     return locationDto(row);

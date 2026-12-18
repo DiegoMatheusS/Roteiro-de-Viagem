@@ -56,7 +56,11 @@ test('city search finds municipalities outside SP, with UF or full state name',a
       ['Santos, SP','Santos','SP'],['Santos','Santos','SP'],
       // While typing in the app destination field, partial capitals suggest too.
       ['Belo Horiz','Belo Horizonte','MG'],['Belo Horizonte','Belo Horizonte','MG'],
-      ['Curit','Curitiba','PR'],['Salvad','Salvador','BA'],['Fortal','Fortaleza','CE']] as const){
+      ['Curit','Curitiba','PR'],['Salvad','Salvador','BA'],['Fortal','Fortaleza','CE'],
+      // Cities whose own name ends in a state's name.
+      ['Ji-Paraná','Ji-Paraná','RO'],['Ji-Paraná, RO','Ji-Paraná','RO'],['Além Paraíba','Além Paraíba','MG'],
+      ['Conceição do Pará','Conceição do Pará','MG'],['Alto Paraná','Alto Paraná','PR'],
+      ['Santa Rita do Pardo','Santa Rita do Pardo','MS']] as const){
       const found=await api.call('/locations/search?q='+encodeURIComponent(query));
       assert.equal(found.status,200,query);
       assert.equal(found.data.results[0]?.name,city,query);

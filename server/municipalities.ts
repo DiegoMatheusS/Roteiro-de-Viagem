@@ -36,18 +36,40 @@ export function municipalityByCode(code: number): Municipality | undefined {
   return row && dto(row);
 }
 
-export function searchMunicipalities(query: string): Municipality[] {
+/** The ways a typed query can name a city: with the state suffix split off
+ * ("Ouro Preto, MG") and, when a suffix was split, the whole text too, since
+ * many cities end in a state's name ("Ji-Paraná", "Além Paraíba",
+ * "Conceição do Pará"). */
+export function municipalityQueryNames(query: string): string[] {
   const parsed = parseMunicipalityQuery(query);
-  const terms = parsed.name.split(' ').filter(Boolean);
-  const state = parsed.uf?.toLowerCase();
-  const name = parsed.name;
+  const whole = normalizeAddressText(query);
+  return parsed.uf && whole !== parsed.name ? [parsed.name, whole] : [parsed.name];
+}
+
+function searchParsed(name: string, state?: string) {
+  const terms = name.split(' ').filter(Boolean);
   if (!state && name.length < 2) return [];
-  const matching = MUNICIPAL_SEATS.flatMap(row => {
+  return MUNICIPAL_SEATS.flatMap(row => {
     if (state && states[Math.floor(row[0] / 100000)].toLowerCase() !== state) return [];
     const normalized = normalizeAddressText(row[1]);
     if (!terms.every(term => normalized.split(' ').some(part => part.startsWith(term)))) return [];
     return [{ row, rank: normalized === name ? 0 : normalized.startsWith(name) ? 1 : 2 }];
   });
+}
+
+export function searchMunicipalities(query: string): Municipality[] {
+  const parsed = parseMunicipalityQuery(query);
+  const matching = searchParsed(parsed.name, parsed.uf?.toLowerCase());
+  // The state suffix may be part of the city's own name: also try the whole
+  // text, and let an exact whole-name match rank with the exact ones.
+  if (parsed.uf) {
+    const whole = normalizeAddressText(query);
+    for (const item of searchParsed(whole)) {
+      const existing = matching.find(entry => entry.row[0] === item.row[0]);
+      if (existing) existing.rank = Math.min(existing.rank, item.rank);
+      else matching.push(item);
+    }
+  }
   return matching.sort((a, b) => a.rank - b.rank || a.row[1].localeCompare(b.row[1], 'pt-BR'))
     .slice(0, 12).map(item => dto(item.row));
 }

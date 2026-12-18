@@ -6,7 +6,7 @@ import { VACATION_ROUTE_ICONS, type VacationRoute, type VacationRouteRating } fr
 import { badgeClass, dangerButtonClass, inputClass, primaryButtonClass, secondaryButtonClass } from './shared';
 
 interface StopDraft {
-  placeId?: string; name: string; address: string; lat: string; lng: string; stayMinutes: string;
+  id?: string; placeId?: string; name: string; address: string; lat: string; lng: string; stayMinutes: string;
 }
 interface RouteDraft {
   id?: string; title: string; description: string; state: string; icon: string;
@@ -17,7 +17,7 @@ const emptyDraft = (): RouteDraft => ({ title: '', description: '', state: '', i
 const toDraft = (route: VacationRoute): RouteDraft => ({ id: route.id, title: route.title,
   description: route.description, state: route.state, icon: route.icon, published: route.published,
   sortOrder: String(route.sortOrder),
-  stops: route.stops.map(stop => ({ placeId: stop.placeId, name: stop.name, address: stop.address,
+  stops: route.stops.map(stop => ({ id: stop.id, placeId: stop.placeId, name: stop.name, address: stop.address,
     lat: String(stop.lat), lng: String(stop.lng), stayMinutes: String(stop.stayMinutes) })) });
 
 /** Cadastro das rotas prontas "Para passear nas férias" do Explorar. */
@@ -46,7 +46,8 @@ export function VacationRoutesManager({ onChange }: { onChange?: () => void }) {
     if (!draft) return;
     const body = { title: draft.title, description: draft.description, state: draft.state,
       icon: draft.icon, published: draft.published, sortOrder: Number(draft.sortOrder) || 0,
-      stops: draft.stops.map(stop => ({ ...(stop.placeId ? { placeId: stop.placeId } : {}),
+      // O código da parada vai junto para o servidor mantê-lo na edição.
+      stops: draft.stops.map(stop => ({ ...(stop.id ? { id: stop.id } : {}), ...(stop.placeId ? { placeId: stop.placeId } : {}),
         name: stop.name, address: stop.address, lat: Number(stop.lat), lng: Number(stop.lng),
         stayMinutes: Number(stop.stayMinutes) || 0 })) };
     void act(async () => {
@@ -140,7 +141,7 @@ export function VacationRoutesManager({ onChange }: { onChange?: () => void }) {
             <small className="text-slate-500">{stop.placeId ? 'Lugar cadastrado' : `${stop.lat}, ${stop.lng}`}
               {stop.address ? ` · ${stop.address}` : ''}</small></span>
           <label className="text-xs font-semibold text-slate-500">Parada (min)
-            <input className={`${inputClass} w-24`} type="number" min={0} max={10080} value={stop.stayMinutes}
+            <input className={`${inputClass} w-24`} type="number" min={0} max={1440} value={stop.stayMinutes}
               onChange={event => setDraft({ ...draft, stops: draft.stops.map((item, i) =>
                 i === index ? { ...item, stayMinutes: event.target.value } : item) })} /></label>
           <button type="button" className={secondaryButtonClass} aria-label={`Subir parada ${stop.name}`}

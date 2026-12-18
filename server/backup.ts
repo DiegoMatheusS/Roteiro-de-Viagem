@@ -1,4 +1,4 @@
-import express, { type Express, type Request, type Response } from 'express';
+import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import { timingSafeEqual } from 'node:crypto';
 import type { SQLInputValue } from 'node:sqlite';
 import { runTransaction, type FuelDatabase } from './database';
@@ -34,6 +34,11 @@ export const BACKUP_FORMAT = 'ruavo-sqlite-v1';
 export const MAX_BACKUP_BYTES = 24 * 1024 * 1024;
 
 const generatedTables = new Set<string>(['address_index']);
+// Cache puro (refeito sozinho ao abrir o lugar): vai vazio no backup para
+// não gastar o teto de 24 MB com dado descartável.
+const cacheOnlyTables = new Set<string>(['place_photo_cache']);
+/** A partir desta fração do teto, o sync avisa que o formato precisa mudar. */
+export const BACKUP_WARNING_RATIO = 0.8;
 const quote = (identifier: string) => '"' + identifier.replaceAll('"', '""') + '"';
 
 export interface DatabaseBackup {
@@ -49,7 +54,7 @@ export function exportDatabaseBackup(db: FuelDatabase): DatabaseBackup {
   const tables = backupTables.map(name => {
     const columns = tableColumns(db, name);
     // Tabelas criadas só no registro das rotas podem não existir ainda.
-    if (!columns.length) return { name, columns, rows: [] };
+    if (!columns.length || cacheOnlyTables.has(name)) return { name, columns, rows: [] };
     const rows = (db.prepare(`SELECT ${columns.map(quote).join(',')} FROM ${quote(name)}`).all() as Record<string, unknown>[])
       .map(row => columns.map(column => {
         const value = row[column];
@@ -143,47 +148,49 @@ export function registerBackupRoutes(
   db: FuelDatabase,
   options: { secret?: string; limit: (key: string, max: number, windowMs: number) => void },
 ) {
-  const authorized = (req: Request, res: Response): boolean => {
+  // Confere segredo e limite ANTES de ler o corpo: sem a chave, ninguém faz
+  // o servidor ler e montar um JSON de 32 MB (o principal é um Durable
+  // Object só; corpos grandes em série o derrubariam).
+  const authorized = (req: Request, res: Response, next: NextFunction) => {
     res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
     const secret = options.secret ?? process.env.RUAVO_BACKUP_SECRET ?? '';
     if (secret.length < 32) {
       res.status(503).json({ error: 'Backup não configurado neste servidor.' });
-      return false;
+      return;
     }
     try {
       options.limit(`backup:${clientIp(req)}`, 30, 3600000);
     } catch {
       res.status(429).json({ error: 'Muitas tentativas. Aguarde alguns minutos e tente novamente.' });
-      return false;
+      return;
     }
     const provided = Buffer.from(req.get('X-Ruavo-Backup-Key') || '');
     const expected = Buffer.from(secret);
     if (provided.length !== expected.length || !timingSafeEqual(provided, expected)) {
       res.status(401).json({ error: 'Chave de backup inválida.' });
-      return false;
+      return;
     }
-    return true;
+    next();
   };
 
-  app.get('/api/internal/backup', (req, res) => {
-    if (!authorized(req, res)) return;
+  app.get('/api/internal/backup', authorized, (req, res) => {
     const backup = exportDatabaseBackup(db);
     const body = JSON.stringify(backup);
     if (Buffer.byteLength(body) > MAX_BACKUP_BYTES) {
       res.status(413).json({ error: 'Backup acima do limite de 24 MB; sincronização precisa de outro formato.' });
       return;
     }
+    res.setHeader('X-Ruavo-Backup-Bytes', String(Buffer.byteLength(body)));
     res.type('application/json').send(body);
   });
 
-  app.get('/api/internal/backup/status', (req, res) => {
-    if (!authorized(req, res)) return;
+  app.get('/api/internal/backup/status', authorized, (req, res) => {
     res.json(backupStatus(db));
   });
 
   // Parser próprio: o limite global de JSON (1,5 MB) não comporta o backup.
-  app.post('/api/internal/restore', express.json({ limit: '32mb' }), (req, res) => {
-    if (!authorized(req, res)) return;
+  app.post('/api/internal/restore', authorized, express.json({ limit: '32mb' }), (req, res) => {
     try {
       const result = restoreDatabaseBackup(db, req.body);
       res.json({ ok: true, ...result });
