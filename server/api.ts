@@ -36,9 +36,10 @@ import {registerPlaceFeedbackRoutes} from './placeFeedback';
 import {registerPlacePhotoRoutes} from './placePhotos';
 import {registerAddressRoutes} from './addresses';
 import {registerRadarRoutes,type RadarSourceStore} from './radars';
+import {registerBackupRoutes} from './backup';
 
 const scryptAsync = promisify(scrypt);
-export function createApi(options: { db: FuelDatabase; sanitizePhoto:(buffer:Buffer)=>Promise<Buffer>; migrateLocalPhotos?:boolean; photoDirectory?: string; mapFetch?: MapFetch; weatherFetch?: MapFetch; traffic?:TrafficOptions; radarSourceStore?:RadarSourceStore; feedbackMail?:PlaceFeedbackMailOptions; backgroundTask?:(task:Promise<unknown>)=>void; requestLimitPerMinute?: number }) {
+export function createApi(options: { db: FuelDatabase; sanitizePhoto:(buffer:Buffer)=>Promise<Buffer>; migrateLocalPhotos?:boolean; photoDirectory?: string; mapFetch?: MapFetch; weatherFetch?: MapFetch; traffic?:TrafficOptions; radarSourceStore?:RadarSourceStore; feedbackMail?:PlaceFeedbackMailOptions; backgroundTask?:(task:Promise<unknown>)=>void; requestLimitPerMinute?: number; backupSecret?: string }) {
   const { db, sanitizePhoto } = options;
   const photosDir = path.resolve(options.photoDirectory || process.env.PHOTO_DIRECTORY || './data/photos');
   if(options.migrateLocalPhotos!==false){
@@ -59,8 +60,10 @@ export function createApi(options: { db: FuelDatabase; sanitizePhoto:(buffer:Buf
   const app = express();
   app.disable('x-powered-by');
   if (process.env.TRUST_PROXY_HOPS === '1') app.set('trust proxy', 1);
-  app.use(express.json({ limit: '1.5mb' }));
   const limit = createRateLimiter();
+  // Backup/sincronização antes do parser global: o restore usa limite próprio.
+  registerBackupRoutes(app, db, { secret: options.backupSecret, limit });
+  app.use(express.json({ limit: '1.5mb' }));
   // Wrong passwords per account, across all IPs: stops distributed guessing at a bounded lockout cost.
   const accountLoginFailures = createFailureLimiter(30, 60 * 60000);
   app.use('/api', (req, res, next) => {
