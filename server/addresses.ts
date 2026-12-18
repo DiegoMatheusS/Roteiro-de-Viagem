@@ -39,9 +39,13 @@ export function registerAddressRoutes(app:Express,{db,limit}:{db:FuelDatabase;li
     // pode trazer "Alameda Santos, São Paulo" no topo).
     if(!isStreetAddressQuery(q)&&!requestedPostcode(q)&&!requestedHouseNumber(q)){
       const normalized=normalizeAddressText(q).replace(/\s+(sp|sao paulo)$/,'');
+      // Meia palavra também acha a cidade ("catand" -> Catanduva): exata
+      // primeiro, depois prefixo do nome, SP antes de homônimos de fora.
+      const cityRank=(name:string)=>name===normalized?0:name.startsWith(normalized)?1:2;
       const cities=searchMunicipalities(q)
-        .filter(city=>normalizeAddressText(city.name)===normalized)
-        .sort((a,b)=>(a.uf==='SP'?0:1)-(b.uf==='SP'?0:1))
+        .sort((a,b)=>cityRank(normalizeAddressText(a.name))-cityRank(normalizeAddressText(b.name))
+          ||(a.uf==='SP'?0:1)-(b.uf==='SP'?0:1)||a.name.localeCompare(b.name,'pt-BR'))
+        .slice(0,5)
         .map(city=>({id:`ibge:${city.code}`,name:city.name,address:`${city.name}, ${city.uf}`,
           coords:city.coords,category:'city',addressParts:{city:city.name,state:city.uf}}));
       if(cities.length)matches=[...cities,...matches.filter(place=>!cities.some(city=>city.name===place.name&&place.category==='city'))];

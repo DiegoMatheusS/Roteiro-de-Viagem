@@ -55,3 +55,13 @@ test('city-name search puts the city ahead of a namesake street elsewhere',()=>{
   assert.equal(rankLocationSuggestions('Santos',[street,inCity])[0].id,'praia');
   assert.equal(rankLocationSuggestions('Alameda Santos',[inCity,street])[0].id,'alameda');
 });
+
+test('half words find places, exact word ranks ahead of prefix',()=>{
+  const maresias={...place('maresias','Praia de Maresias','Maresias, São Sebastião, SP',[-23.79,-45.56]),
+    addressParts:{city:'São Sebastião',state:'SP'}};
+  const maré=place('mare','Pousada Maré Alta','Ilhabela, SP',[-23.77,-45.35]);
+  assert.equal(rankLocationSuggestions('mares',[maré,maresias])[0].id,'maresias');
+  assert.equal(rankLocationSuggestions('sao sebast',[maré,maresias])[0].id,'maresias','sem acento e meia palavra');
+  const ibirapuera=place('ibi','Parque Ibirapuera','São Paulo, SP',[-23.58,-46.65]);
+  assert.equal(rankLocationSuggestions('ibirap',[maré,ibirapuera])[0].id,'ibi');
+});
