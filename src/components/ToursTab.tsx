@@ -373,39 +373,41 @@ export function ToursTab({currentVehicle,onStartTrip,onSaveTrip,savedTripIds}:To
       {gps.status!=='ready'&&<div className="rdv-explore-gps-hint">
         <button type="button" onClick={()=>void permission.request()}>Ativar GPS</button>
       </div>}
-      {cityResults.length>0&&<div className="rdv-explore-city-trips" role="group" aria-label="Viajar para uma cidade">
-        <p className="rdv-explore-city-title">Viajar para</p>
-        {cityResults.map(city=>{
-          const id=`city:${city.id??`${city.coords![0].toFixed(4)},${city.coords![1].toFixed(4)}`}`;
-          return <button key={id} type="button" disabled={busyId!==null}
-            aria-label={`Planejar viagem de férias para ${city.name}`}
-            onClick={()=>void loadRoute({id,name:city.name,coords:city.coords!,tourismPurpose:'vacation'})}
-            className="rdv-explore-city-trip">
-            <Luggage size={17} strokeWidth={1.6} aria-hidden="true"/>
-            <span><strong>{city.name}</strong>{city.address&&city.address!==city.name&&<small>{city.address}</small>}</span>
-            {busyId===id?<span className="rdv-explore-city-busy">Calculando…</span>:<ChevronRight size={16} aria-hidden="true"/>}
-          </button>;
-        })}
-      </div>}
-      {filter==='vacation'&&vacationRoutes.length>0&&<div className="rdv-explore-city-trips" role="group" aria-label="Rotas prontas para passear nas férias">
-        <p className="rdv-explore-city-title">Rotas prontas de férias</p>
-        {vacationRoutes.map(route=>{
-          const Icon=vacationIcons[route.icon]??Luggage;
-          return <button key={route.id} type="button" disabled={busyId!==null}
-            aria-label={`Abrir rota de férias ${route.title}`}
-            onClick={()=>void loadVacationRoute(route)} className="rdv-explore-city-trip">
-            <Icon size={17} strokeWidth={1.6} aria-hidden="true"/>
-            <span><strong>{route.title}{route.state?` · ${route.state}`:''}</strong>
-              <small>{route.stops.map(stop=>stop.name).join(' → ')}</small>
-              {route.description&&<small>{route.description}</small>}
-              <small>{route.ratingCount
-                ? `★ ${route.ratingAverage?.toFixed(1)} · ${route.ratingCount} avaliação(ões)`
-                : 'Sem avaliações ainda'}</small></span>
-            {busyId===route.id?<span className="rdv-explore-city-busy">Calculando…</span>:<ChevronRight size={16} aria-hidden="true"/>}
-          </button>;
-        })}
-      </div>}
       <div className="rdv-explore-list" aria-label="Passeios encontrados">
+        {/* Rotas e cidades ficam dentro da área que rola: fora dela, as 10 rotas
+            prontas de férias ocupavam o painel todo e nada rolava no celular. */}
+        {cityResults.length>0&&<div className="rdv-explore-city-trips" role="group" aria-label="Viajar para uma cidade">
+          <p className="rdv-explore-city-title">Viajar para</p>
+          {cityResults.map(city=>{
+            const id=`city:${city.id??`${city.coords![0].toFixed(4)},${city.coords![1].toFixed(4)}`}`;
+            return <button key={id} type="button" disabled={busyId!==null}
+              aria-label={`Planejar viagem de férias para ${city.name}`}
+              onClick={()=>void loadRoute({id,name:city.name,coords:city.coords!,tourismPurpose:'vacation'})}
+              className="rdv-explore-city-trip">
+              <Luggage size={17} strokeWidth={1.6} aria-hidden="true"/>
+              <span><strong>{city.name}</strong>{city.address&&city.address!==city.name&&<small>{city.address}</small>}</span>
+              {busyId===id?<span className="rdv-explore-city-busy">Calculando…</span>:<ChevronRight size={16} aria-hidden="true"/>}
+            </button>;
+          })}
+        </div>}
+        {filter==='vacation'&&vacationRoutes.length>0&&<div className="rdv-explore-city-trips" role="group" aria-label="Rotas prontas para passear nas férias">
+          <p className="rdv-explore-city-title">Rotas prontas de férias</p>
+          {vacationRoutes.map(route=>{
+            const Icon=vacationIcons[route.icon]??Luggage;
+            return <button key={route.id} type="button" disabled={busyId!==null}
+              aria-label={`Abrir rota de férias ${route.title}`}
+              onClick={()=>void loadVacationRoute(route)} className="rdv-explore-city-trip">
+              <Icon size={17} strokeWidth={1.6} aria-hidden="true"/>
+              <span><strong>{route.title}{route.state?` · ${route.state}`:''}</strong>
+                <small>{route.stops.map(stop=>stop.name).join(' → ')}</small>
+                {route.description&&<small>{route.description}</small>}
+                <small>{route.ratingCount
+                  ? `★ ${route.ratingAverage?.toFixed(1)} · ${route.ratingCount} avaliação(ões)`
+                  : 'Sem avaliações ainda'}</small></span>
+              {busyId===route.id?<span className="rdv-explore-city-busy">Calculando…</span>:<ChevronRight size={16} aria-hidden="true"/>}
+            </button>;
+          })}
+        </div>}
         {visible.map(source=>{
           const place={...source,...(photos[source.id]||{})};
           const distance=touristOrigin?exploreDistanceKm(touristOrigin,place.coords):null;
