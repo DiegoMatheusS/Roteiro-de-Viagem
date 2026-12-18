@@ -22,6 +22,7 @@ import type {SpeedTolerance,VoiceRate} from '../services/drivingPreferences';
 import {portugueseVoices,speakGuidance,speechSupported,voiceOutputSupported} from '../services/voiceGuidanceSpeech';
 import {DEVICE_DEFAULT_VOICE,isRuavoVoice,RUAVO_VOICES} from '../services/ruavoVoiceClips';
 import {fuelApi} from '../services/fuelApi';
+import {readPriceRemindersPreference,writePriceRemindersPreference} from '../services/priceReminders';
 import {RUAVO_BRAND} from '../services/ruavoBrand';
 import {appVersionLabel} from '../services/appVersionLabel';
 import '../ruavo-settings.css';
@@ -104,6 +105,12 @@ export function ProfileSettingsHub({profile,onUpdateProfile,accountLabel,onLogin
   const {mode:appearanceMode,setMode:setAppearanceMode}=useMapAppearance();
   const {mode:iconDensity,setMode:setIconDensity}=useMapIconDensity();
   const {enabled:voiceEnabled,setEnabled:setVoiceEnabled}=useVoicePreference();
+  const [priceReminders,setPriceReminders]=useState(readPriceRemindersPreference);
+  const togglePriceReminders=(value:boolean)=>{
+    setPriceReminders(value);writePriceRemindersPreference(value);
+    // Ask for system-notification permission only from this explicit toggle.
+    if(value&&typeof Notification!=='undefined'&&Notification.permission==='default')void Notification.requestPermission().catch(()=>{});
+  };
   const [addressNotice,setAddressNotice]=useState('');
   const [clearingAddresses,setClearingAddresses]=useState(false);
   const auth=useAuth();
@@ -177,6 +184,12 @@ export function ProfileSettingsHub({profile,onUpdateProfile,accountLabel,onLogin
         <span className="rdv-settings-text"><strong>Orientações por voz</strong><small>{voiceEnabled?'Ligadas nas conversões':'Desligadas'}</small></span>
         <input type="checkbox" role="switch" className="rdv-settings-switch" aria-label="Ativar orientações por voz"
           checked={voiceEnabled} onChange={event=>setVoiceEnabled(event.target.checked)}/>
+      </label>
+      <label className="rdv-settings-row">
+        <span className="rdv-settings-icon" style={{background:tint('#E11D48',.13),color:'#E11D48'}}><BellRing size={20} strokeWidth={2} aria-hidden="true"/></span>
+        <span className="rdv-settings-text"><strong>Lembrete de preço</strong><small>{priceReminders?'Parado no posto ou após o pedágio, pedimos o preço':'Desligado'}</small></span>
+        <input type="checkbox" role="switch" className="rdv-settings-switch" aria-label="Ativar lembrete de preço"
+          checked={priceReminders} onChange={event=>togglePriceReminders(event.target.checked)}/>
       </label>
       <Row icon={AudioLines} color="#0E7490" title="Voz e som" detail={`${RUAVO_VOICES.find(voice=>voice.id===driving.voiceURI)?.label??'Voz do celular'} · fala ${rateOptions.find(o=>o.id===driving.voiceRate)?.label.toLowerCase()}`} onClick={()=>open('voz')}/>
       <Row icon={Route} color="#14B8A6" title="Preferências de rota" detail={avoidSummary} onClick={()=>open('rota')}/>

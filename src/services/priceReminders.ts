@@ -6,10 +6,58 @@ import type { DeviceLocation } from './locationService';
 
 export const PRICE_REMINDER_KINDS = ['fuel', 'hotel', 'inn', 'toll'] as const;
 export const PRICE_STOP_MS = 60_000;
+/** Fuel asks only after a few minutes stopped at the station, not on a quick pass. */
+export const FUEL_STOP_MS = 180_000;
+export const FUEL_RADIUS_KM = 0.15;
+export const PRICE_REMINDER_COOLDOWN_MS = 24 * 60 * 60_000;
+export const PRICE_REMINDERS_PREFERENCE_KEY = 'role:price-reminders:v1';
+export const PRICE_REMINDERS_SHOWN_KEY = 'role:price-reminders-shown:v1';
+export const PRICE_REMINDERS_EVENT = 'role:price-reminders-change';
+
+type StorageLike = Pick<Storage, 'getItem' | 'setItem'>;
+const defaultStorage = (): StorageLike | null => {
+  try { return typeof window !== 'undefined' ? window.localStorage : null; } catch { return null; }
+};
+
+/** On by default; the driver can turn price reminders off in settings. */
+export function readPriceRemindersPreference(storage: StorageLike | null = defaultStorage()): boolean {
+  try { return storage?.getItem(PRICE_REMINDERS_PREFERENCE_KEY) !== 'false'; } catch { return true; }
+}
+export function writePriceRemindersPreference(enabled: boolean, storage: StorageLike | null = defaultStorage()): void {
+  try { storage?.setItem(PRICE_REMINDERS_PREFERENCE_KEY, String(enabled)); } catch { /* session-only */ }
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event(PRICE_REMINDERS_EVENT));
+}
+
+/** Persistent per-place cooldown: at most one reminder per place per day, across app restarts. */
+export function priceReminderOnCooldown(id: string, now = Date.now(), storage: StorageLike | null = defaultStorage()): boolean {
+  try {
+    const shown = JSON.parse(storage?.getItem(PRICE_REMINDERS_SHOWN_KEY) ?? '{}') as Record<string, number>;
+    return (shown[id] ?? 0) > now - PRICE_REMINDER_COOLDOWN_MS;
+  } catch { return false; }
+}
+export function markPriceReminderShown(id: string, now = Date.now(), storage: StorageLike | null = defaultStorage()): void {
+  try {
+    const shown = JSON.parse(storage?.getItem(PRICE_REMINDERS_SHOWN_KEY) ?? '{}') as Record<string, number>;
+    for (const key of Object.keys(shown)) if (shown[key] <= now - PRICE_REMINDER_COOLDOWN_MS) delete shown[key];
+    shown[id] = now;
+    storage?.setItem(PRICE_REMINDERS_SHOWN_KEY, JSON.stringify(shown));
+  } catch { /* cooldown just will not persist */ }
+}
+
+export function priceReminderNotification(reminder: PriceReminder): { title: string; body: string } {
+  if (reminder.kind === 'fuel') return {
+    title: 'Parado no posto? ⛽',
+    body: `Ajuda a gente com o preço do combustível em ${reminder.name}. Toque para informar.`
+  };
+  if (reminder.kind === 'lodging') return { title: 'Parado por aqui?', body: `Informe o valor da diária em ${reminder.name}.` };
+  return { title: 'Passou pelo pedágio?', body: `Informe a tarifa em ${reminder.name}.` };
+}
 const MAX_FIX_GAP_MS = 15_000;
 const MAX_PARKED_SPEED = 1.4;
 const TOLL_APPROACH_KM = 0.45;
 const TOLL_EXIT_KM = 0.12;
+/** Notify only ~200 m after the toll, once clear of the booths. */
+export const TOLL_NOTIFY_AFTER_KM = 0.2;
 const TOLL_NEAR_KM = 0.07;
 type Coordinates = DeviceLocation['coords'];
 type PricePlace = { id: string; name: string; coords: Coordinates };
@@ -59,7 +107,7 @@ export function createPriceReminderTracker() {
       const distance = distanceBetweenKm(fix.coords, candidate.coords);
       if (candidate.kind === 'toll') {
         if (distance <= TOLL_APPROACH_KM && distance < tollDistance) { toll = candidate; tollDistance = distance; }
-      } else if (distance < stopDistance && distance <= (candidate.kind === 'fuel' ? 0.075 : 0.09)) {
+      } else if (distance < stopDistance && distance <= (candidate.kind === 'fuel' ? FUEL_RADIUS_KM : 0.09)) {
         nearby = candidate; stopDistance = distance;
       }
     }
@@ -75,10 +123,13 @@ export function createPriceReminderTracker() {
       if (approach) {
         // A fast gantry crossing can fall between two consecutive GPS fixes.
         if (tollDistance <= TOLL_NEAR_KM || previousDistance + tollDistance - step <= 0.025) approach.seenNear = true;
-        if (tollDistance >= TOLL_EXIT_KM && approach.seenNear &&
+        if (tollDistance >= TOLL_NOTIFY_AFTER_KM && approach.seenNear &&
           distanceBetweenKm(approach.before, fix.coords) >= 0.88 * (distanceBetweenKm(approach.before, toll.coords) + tollDistance)) passed = toll;
       }
-      if (tollDistance >= TOLL_EXIT_KM) approach = { id: toll.id, before: fix.coords, seenNear: false };
+      // Rearm only after notifying (or leaving the approach radius), so the
+      // 200 m point is not missed and an immediate return does not retrigger;
+      // the persistent per-place cooldown covers the rest of the day.
+      if (passed || tollDistance > TOLL_APPROACH_KM) approach = { id: toll.id, before: fix.coords, seenNear: false };
     }
 
     if ((fix.speedMetersPerSecond ?? 0) > MAX_PARKED_SPEED) stop = null;
@@ -89,7 +140,7 @@ export function createPriceReminderTracker() {
     }
     // At a standstill the OS can omit speed. Use a continuous cluster of fixes.
     const parked = !!stop && fix.timestamp - stop.anchor.timestamp >= (fix.speedMetersPerSecond == null ? 8_000 : 3_000);
-    const visited = nearby && stop && fix.timestamp - stop.since >= PRICE_STOP_MS ? nearby : undefined;
+    const visited = nearby && stop && fix.timestamp - stop.since >= (nearby.kind === 'fuel' ? FUEL_STOP_MS : PRICE_STOP_MS) ? nearby : undefined;
     return { parked, visited, passed };
   };
   return { observe };
