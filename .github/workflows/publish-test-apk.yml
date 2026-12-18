@@ -9,11 +9,11 @@ jobs:
   publicar:
     runs-on: ubuntu-latest
     steps:
-      - name: Baixar APK do PR 272 (Android, run 50078621114)
+      - name: Baixar APK da main (Android, run 50314294426)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh run download 50078621114 -R "$GITHUB_REPOSITORY" -n roteiro-android-debug -D apk
+          gh run download 50314294426 -R "$GITHUB_REPOSITORY" -n roteiro-android-debug -D apk
           find apk -name app-debug.apk -exec cp {} ruavo-debug.apk \;
           ls -la ruavo-debug.apk
       - name: Publicar como pré-lançamento de teste
@@ -22,6 +22,6 @@ jobs:
         run: |
           gh release delete teste-android -R "$GITHUB_REPOSITORY" --yes --cleanup-tag || true
           gh release create teste-android ruavo-debug.apk -R "$GITHUB_REPOSITORY" \
-            --prerelease --target 58f4787d1bcb94315b247f4f1d9097a2899b43ef \
-            --title "APK de teste (debug) - PR 272 (Pelo caminho nas férias) 58f4787" \
-            --notes "Build de teste (debug) do PR 272 (Pelo caminho: postos, comida, hotéis, pousadas, atrações e polícia na viagem de férias; busca de qualquer cidade), commit 58f4787, sobre o main com os PRs até o 269. Não é uma versão oficial."
+            --prerelease --target 9713a29157400c1991627a9260b53396949f10c6 \
+            --title "APK de teste (debug) - main 9713a29 (até o PR 279)" \
+            --notes "Build de teste (debug) da main no commit 9713a29, com os PRs até o 279 (busca por meias palavras). Não é uma versão oficial."
