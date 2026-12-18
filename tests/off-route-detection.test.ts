@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import type {DeviceLocation} from '../src/services/locationService';
 import {
   evaluateOffRoute,initialOffRouteState,eligibleAutomaticReroute,eligibleWaypointReroute,
-  canAutoReroute,pendingRouteWaypoints,requestWaypointReroute,projectOnRoute
+  canAutoReroute,pendingRouteWaypoints,requestWaypointReroute,projectOnRoute,
+  offRouteToleranceMeters
 } from '../src/services/autoReroute';
 import {choiceToTrip,type VerifiedRouteChoice} from '../src/services/routeChoices';
 
@@ -75,10 +76,33 @@ test('curva de 90° do próprio trajeto com GPS ruidoso não recalcula',()=>{
   }
 });
 
-test('rua paralela a 50 m (mesmo sentido) não dispara recálculo falso',()=>{
+test('tolerância escala com a precisão do GPS',()=>{
+  assert.equal(offRouteToleranceMeters(5),40);
+  assert.equal(offRouteToleranceMeters(10),40);
+  assert.equal(offRouteToleranceMeters(15),50);
+  assert.equal(offRouteToleranceMeters(25),70);
+  assert.equal(offRouteToleranceMeters(40),100);
+});
+
+test('rua paralela a 50 m (mesmo sentido) recalcula em poucos segundos',()=>{
+  // One block over with a precise fix is genuinely off route: the old
+  // 75 m corridor never fired here, however long the driver stayed.
   const samples:Sample[]=[];
   for(let s=0;s<60;s++)samples.push({x:s*8,y:50,heading:90});
-  assert.equal(drive(eastRoute,samples,{noiseM:8,accuracy:12}),null);
+  const hit=drive(eastRoute,samples,{noiseM:8,accuracy:12});
+  assert.ok(hit!==null&&hit<=6,`detectou em ${hit===null?'nunca':hit+'s'} (máx. 6 s)`);
+});
+
+test('saída diagonal (45°) da rota recalcula em até 6 s',()=>{
+  // Turns north-east at x=240 (t=30 s): course only 45° across the route.
+  const samples:Sample[]=[];
+  for(let s=0;s<70;s++){
+    const d=s*8;
+    samples.push(d<=240?{x:d,y:0,heading:90}
+      :{x:240+(d-240)*Math.SQRT1_2,y:(d-240)*Math.SQRT1_2,heading:45});
+  }
+  const hit=drive(eastRoute,samples);
+  assert.ok(hit!==null&&hit-30<=6,`detectou ${hit===null?'nunca':hit-30+'s'} após a virada (máx. 6 s)`);
 });
 
 test('GPS impreciso (35 m) não usa o atalho por rumo',()=>{

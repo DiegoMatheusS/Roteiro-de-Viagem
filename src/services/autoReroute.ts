@@ -11,16 +11,20 @@ import { sampleRoutePath } from '../types/itinerary';
 type Coordinates=[number,number];
 
 export const OFF_ROUTE_MIN_FIXES=3;
-export const OFF_ROUTE_CONFIRM_MS=3000;
+/** Sustained-offset confirmation: three fixes spanning two seconds. With
+ * the tolerance below, a wrong turn is confirmed within ~6 s of leaving
+ * the line, so the request itself is what the driver waits for. */
+export const OFF_ROUTE_CONFIRM_MS=2000;
 /** A turn into another street (course clearly across the route) is confirmed
- * by two consecutive accurate fixes (1 Hz GPS) instead of waiting for 75 m+. */
-export const OFF_ROUTE_FAST_CONFIRM_MS=1000;
+ * by two consecutive accurate fixes instead of waiting to drift far away.
+ * Native GPS can deliver 2 Hz, so half a second of agreement is enough. */
+export const OFF_ROUTE_FAST_CONFIRM_MS=500;
 /** Minimum distance from the line for the fast rule with a precise fix. */
-export const OFF_ROUTE_FAST_MIN_METERS=25;
+export const OFF_ROUTE_FAST_MIN_METERS=18;
 /** Minimum spacing between two road requests. Short enough that a second
- * wrong turn right after a recalculation is still caught in a city, and
- * below the route-adjust API limit (8 per minute). */
-export const REROUTE_COOLDOWN_MS=10000;
+ * wrong turn right after a recalculation is still caught in a city, while
+ * staying at the route-adjust API limit (8 per minute). */
+export const REROUTE_COOLDOWN_MS=8000;
 /** Longest wait between requests after repeated failures. */
 export const REROUTE_MAX_BACKOFF_MS=60000;
 
@@ -225,8 +229,13 @@ export function distanceToRouteMeters(point:Coordinates,path:readonly Coordinate
   return closest;
 }
 
+/** How far from the line counts as off route, scaled by GPS accuracy:
+ * 40 m with a precise fix (a parallel street one block away already
+ * counts), up to 100 m when accuracy is at the 40 m reliability limit.
+ * The old 75-140 m corridor meant a parallel street 50 m away never
+ * triggered a recalculation at all. */
 export function offRouteToleranceMeters(accuracyMeters:number):number{
-  return Math.min(140,Math.max(75,accuracyMeters*2+40));
+  return Math.min(100,Math.max(40,accuracyMeters*2+20));
 }
 export function isGpsOutsideRouteCorridor(fix:DeviceLocation|null,
   path:readonly Coordinates[],now=Date.now()):boolean{
@@ -286,13 +295,16 @@ const displacementCourse=(from:Coordinates|null,fix:DeviceLocation,seconds:numbe
   return (Math.atan2(dx,dy)*180/Math.PI+360)%360;
 };
 
-/** Two ways to confirm the driver left the route:
- *  - fast: two consecutive accurate fixes 25 m+ off the line (more with a
- *    worse accuracy) whose course crosses the route (>= 50°), 1 s apart.
- *    The course is the GPS bearing or, without one, the fix-to-fix motion. A curve of the route itself keeps the car on the
- *    line, and a parallel street keeps the same course, so neither fires it.
- *  - slow (no course, poor accuracy, parallel streets): 75-140 m away for
- *    three fixes over three seconds with real displacement. */
+/** Two ways to confirm the driver left the route, both within ~6 s of
+ * the turn at city speed:
+ *  - fast: two consecutive accurate fixes 18 m+ off the line (more with a
+ *    worse accuracy) whose course crosses the route (>= 40°, so diagonal
+ *    exits count too), half a second apart. The course is the GPS bearing
+ *    or, without one, the fix-to-fix motion. A curve of the route itself
+ *    keeps the car on the line, so it does not fire this.
+ *  - sustained (no course, poor accuracy, parallel streets): 40-100 m
+ *    away (scaled by accuracy) for three fixes over two seconds with
+ *    real displacement, so parked GPS jitter never fires it. */
 export function evaluateOffRoute(
   state:OffRouteState,fix:DeviceLocation,path:readonly Coordinates[],now=Date.now()
 ):{state:OffRouteState;trigger:boolean;distanceMeters:number|null}{
@@ -319,8 +331,8 @@ export function evaluateOffRoute(
   const steadyMotion=motion!==null&&state.motionCourse!=null&&angleBetween(motion,state.motionCourse)<=35?motion:null;
   const course=gpsCourse(fix)??steadyMotion;
   const crossing=fix.accuracyMeters<=25&&course!==null&&
-    distance>Math.max(OFF_ROUTE_FAST_MIN_METERS,fix.accuracyMeters+15)&&
-    angleBetween(course,projection.bearingDegrees)>=50&&
+    distance>Math.max(OFF_ROUTE_FAST_MIN_METERS,fix.accuracyMeters+12)&&
+    angleBetween(course,projection.bearingDegrees)>=40&&
     angleBetween(course,projection.bearingDegrees)<=150;
   const outside=distance>offRouteToleranceMeters(fix.accuracyMeters);
   if(!outside&&!crossing){
@@ -337,7 +349,7 @@ export function evaluateOffRoute(
   const first=outside?(state.firstOutside??fix.coords):null;
   const displaced=first?distanceBetweenKm(first,fix.coords)*1000:0;
   const slowConfirmed=outside&&count>=OFF_ROUTE_MIN_FIXES&&fix.timestamp-since!>=OFF_ROUTE_CONFIRM_MS &&
-    displaced>=25 && (fix.speedMetersPerSecond===null || fix.speedMetersPerSecond>=1.4);
+    displaced>=15 && (fix.speedMetersPerSecond===null || fix.speedMetersPerSecond>=1);
   const confirmed=fastConfirmed||slowConfirmed;
   const fire=confirmed&&now-state.lastAttemptAt>=REROUTE_COOLDOWN_MS;
   if(fire)return {state:{...base,...resetOutside,lastAttemptAt:now},trigger:true,distanceMeters:distance};
