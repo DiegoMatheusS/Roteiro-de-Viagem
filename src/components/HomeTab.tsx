@@ -810,9 +810,9 @@ export const HomeTab: React.FC<HomeTabProps> = ({
           {plannerMode === 'destino' && (
             <form onSubmit={handleDestinationSubmit} className="space-y-4 animate-in fade-in">
               <section aria-label="Origem, paradas e destino" className="space-y-4">
-                <LocationSearch label="Origem" value={{ name: origin, coords: originCoords }} bias={originCoords} onChange={value => { setOrigin(value.name); setOriginCoords(value.coords); }} />
-                <ManualStopsEditor value={manualStops} onChange={setManualStops} bias={originCoords} hideAddButton />
-                <LocationSearch label="Destino" value={{ name: destination, coords: destinationCoords }} bias={originCoords} placeholder="Escolha o destino" onChange={value => { setDestination(value.name); setDestinationCoords(value.coords); }} />
+                <LocationSearch label="Origem" autoSuggest value={{ name: origin, coords: originCoords }} bias={originCoords} onChange={value => { setOrigin(value.name); setOriginCoords(value.coords); }} />
+                <ManualStopsEditor value={manualStops} onChange={setManualStops} bias={originCoords} hideAddButton autoSuggest />
+                <LocationSearch label="Destino" autoSuggest value={{ name: destination, coords: destinationCoords }} bias={originCoords} placeholder="Escolha o destino" onChange={value => { setDestination(value.name); setDestinationCoords(value.coords); }} />
                 <div className="flex justify-between gap-3"><button type="button" disabled={manualStops.length >= 12} onClick={() => setManualStops(value => [...value, { id: crypto.randomUUID(), location: { name: '' }, stayMinutes: 0 }])} className="text-sm font-bold text-emerald-700">+ Adicionar parada</button><button type="button" onClick={handleSwap} title="Inverter origem e destino" className="text-xs text-slate-500"><ArrowUpDown className="w-4 h-4" /></button></div>
               </section>
               {/* Botão Traçar Rota com Destino */}

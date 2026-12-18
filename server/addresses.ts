@@ -7,7 +7,7 @@ import {addressDto,publicAddressMatches} from './addressIndex';
 import {addressMatches,addressQueryTokens,addressSearchText,matchingPostcode,normalizePostcode,parseAddressParts,requestedPostcode} from '../src/services/addressDetails';
 import {matchingHouseNumber,rankLocationSuggestions,requestedHouseNumber} from '../src/services/locationSuggestions';
 import {isStreetAddressQuery,streetQueryForManualPin} from '../src/services/manualAddressPin';
-import {searchMunicipalities} from './municipalities';
+import {parseMunicipalityQuery,searchMunicipalities} from './municipalities';
 import {normalizeAddressText} from '../src/services/locationSuggestions';
 import type {LocationSelection} from '../src/types/itinerary';
 import type {AddressParts} from '../src/types/address';
@@ -38,9 +38,11 @@ export function registerAddressRoutes(app:Express,{db,limit}:{db:FuelDatabase;li
     // outros estados), em vez de rua homônima de outra cidade ("Santos" não
     // pode trazer "Alameda Santos, São Paulo" no topo).
     if(!isStreetAddressQuery(q)&&!requestedPostcode(q)&&!requestedHouseNumber(q)){
-      const normalized=normalizeAddressText(q).replace(/\s+(sp|sao paulo)$/,'');
-      // Meia palavra também acha a cidade ("catand" -> Catanduva): exata
-      // primeiro, depois prefixo do nome, SP antes de homônimos de fora.
+      // UF ou nome do estado de qualquer estado ("Ouro Preto, MG",
+      // "Ouro Preto, Minas Gerais"); SP é só desempate de homônimo.
+      const normalized=parseMunicipalityQuery(q).name;
+      // Meia palavra também acha a cidade ("catand" -> Catanduva, "Belo
+      // Horiz" -> Belo Horizonte): exata primeiro, depois prefixo do nome.
       const cityRank=(name:string)=>name===normalized?0:name.startsWith(normalized)?1:2;
       const cities=searchMunicipalities(q)
         .sort((a,b)=>cityRank(normalizeAddressText(a.name))-cityRank(normalizeAddressText(b.name))
