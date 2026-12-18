@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createPriceReminderTracker, priceReminderCandidates, PRICE_STOP_MS } from '../src/services/priceReminders';
+import { createPriceReminderTracker, FUEL_STOP_MS, markPriceReminderShown, priceReminderCandidates, priceReminderNotification, priceReminderOnCooldown, PRICE_STOP_MS, readPriceRemindersPreference, writePriceRemindersPreference } from '../src/services/priceReminders';
 import type { Place } from '../src/types/admin';
 
 const stamp = Date.parse('2026-12-01T14:00:00Z');
@@ -12,15 +12,16 @@ const fix = (after: number, latitude = -23.55, speed: number | null = 0, accurac
   timestamp: stamp + after, coords: [latitude, -46.63] as [number, number], speedMetersPerSecond: speed, accuracyMeters: accuracy
 });
 
-test('station and hotel reminders require a minute of stationary fixes near the same place', () => {
+test('station reminders require a few minutes stopped; lodging requires a minute', () => {
   for (const kind of ['fuel', 'hotel', 'inn'] as const) {
+    const stopMs = kind === 'fuel' ? FUEL_STOP_MS : PRICE_STOP_MS;
     const candidates = priceReminderCandidates([site(kind)], []);
     const tracker = createPriceReminderTracker();
-    for (let after = 0; after < PRICE_STOP_MS; after += 4000) {
+    for (let after = 0; after < stopMs; after += 4000) {
       const sample = fix(after, undefined, null);
       assert.equal(tracker.observe(sample, candidates, sample.timestamp)?.visited, undefined);
     }
-    const sample = fix(PRICE_STOP_MS, undefined, null);
+    const sample = fix(stopMs, undefined, null);
     const update = tracker.observe(sample, candidates, sample.timestamp);
     assert.equal(update?.parked, true);
     assert.equal(update?.visited?.id, kind);
@@ -41,7 +42,7 @@ test('movement, unsupported accuracy and GPS gaps interrupt a visit', () => {
 test('a toll reminder requires the approach and departure on opposite sides', () => {
   const candidates = priceReminderCandidates([site('toll')], []);
   const crossing = createPriceReminderTracker();
-  const sequence = [fix(0, -23.552, 20), fix(5000, -23.5501, 20), fix(10_000, -23.5483, 20)];
+  const sequence = [fix(0, -23.552, 20), fix(5000, -23.5501, 20), fix(10_000, -23.5478, 20)];
   assert.equal(crossing.observe(sequence[0], candidates, sequence[0].timestamp)?.passed, undefined);
   assert.equal(crossing.observe(sequence[1], candidates, sequence[1].timestamp)?.passed, undefined);
   const result = crossing.observe(sequence[2], candidates, sequence[2].timestamp);
@@ -57,7 +58,61 @@ test('short gaps between fixes can still verify a gantry crossing', () => {
   const candidates = priceReminderCandidates([site('toll')], []);
   const tracker = createPriceReminderTracker();
   const before = fix(0, -23.5512, 32);
-  const after = fix(8000, -23.5488, 32);
+  const after = fix(8000, -23.548, 32);
   tracker.observe(before, candidates, before.timestamp);
   assert.equal(tracker.observe(after, candidates, after.timestamp)?.passed?.id, 'toll');
+});
+
+test('fuel reminder fires within 150 m of the station, not beyond', () => {
+  const candidates = priceReminderCandidates([site('fuel')], []);
+  const near = createPriceReminderTracker(); // ~111 m north of the station
+  let visited;
+  for (let after = 0; after <= FUEL_STOP_MS; after += 4000) {
+    const sample = fix(after, -23.549, null);
+    visited = near.observe(sample, candidates, sample.timestamp)?.visited ?? visited;
+  }
+  assert.equal(visited?.id, 'fuel');
+  const far = createPriceReminderTracker(); // ~222 m north
+  for (let after = 0; after <= FUEL_STOP_MS; after += 4000) {
+    const sample = fix(after, -23.548, null);
+    assert.equal(far.observe(sample, candidates, sample.timestamp)?.visited, undefined);
+  }
+});
+
+test('preference defaults on, can be turned off, and cooldown persists per place for a day', () => {
+  const data = new Map<string, string>();
+  const storage = { getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => { data.set(k, v); } };
+  assert.equal(readPriceRemindersPreference(storage), true);
+  writePriceRemindersPreference(false, storage);
+  assert.equal(readPriceRemindersPreference(storage), false);
+  assert.equal(priceReminderOnCooldown('posto-1', stamp, storage), false);
+  markPriceReminderShown('posto-1', stamp, storage);
+  assert.equal(priceReminderOnCooldown('posto-1', stamp + 60_000, storage), true);
+  assert.equal(priceReminderOnCooldown('posto-2', stamp + 60_000, storage), false);
+  assert.equal(priceReminderOnCooldown('posto-1', stamp + 25 * 60 * 60_000, storage), false);
+});
+
+test('fuel notification text asks for the fuel price in Portuguese', () => {
+  const [reminder] = priceReminderCandidates([{ ...site('fuel'), name: 'Posto Central' }], []);
+  const { title, body } = priceReminderNotification(reminder);
+  assert.match(title, /posto/i);
+  assert.match(body, /preço do combustível em Posto Central/);
+});
+
+test('toll reminder waits until about 200 m past the toll and does not fire while stopped there', () => {
+  const candidates = priceReminderCandidates([site('toll')], []);
+  const tracker = createPriceReminderTracker();
+  // Approach, stop at the booth for a while: no reminder yet.
+  assert.equal(tracker.observe(fix(0, -23.552, 20), candidates, stamp)?.passed, undefined);
+  for (let after = 5000; after <= 120_000; after += 5000) {
+    const sample = fix(after, -23.55005, 0);
+    assert.equal(tracker.observe(sample, candidates, sample.timestamp)?.passed, undefined);
+  }
+  // Leaving: ~100 m past is still too early.
+  assert.equal(tracker.observe(fix(125_000, -23.5491, 15), candidates, stamp + 125_000)?.passed, undefined);
+  // ~220 m past: notify once.
+  const done = tracker.observe(fix(132_000, -23.548, 15), candidates, stamp + 132_000);
+  assert.equal(done?.passed?.id, 'toll');
+  // Continuing away does not repeat.
+  assert.equal(tracker.observe(fix(140_000, -23.547, 15), candidates, stamp + 140_000)?.passed, undefined);
 });
