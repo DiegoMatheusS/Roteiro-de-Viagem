@@ -246,12 +246,19 @@ export function osrmExclude(avoid?: RouteAvoid) {
 }
 
 export async function roadRoute(points: Coordinates[], mapFetch: MapFetch = fetch, withGeometry = false, {
-  withSteps = withGeometry, acceptAlternative, avoid
-}: { withSteps?: boolean; acceptAlternative?: (geometry: Coordinates[]) => boolean | Promise<boolean>; avoid?: RouteAvoid } = {}): Promise<
+  withSteps = withGeometry, acceptAlternative, avoid, hedgeMs, originBearing
+}: { withSteps?: boolean; acceptAlternative?: (geometry: Coordinates[]) => boolean | Promise<boolean>; avoid?: RouteAvoid;
+  /** Wait before also asking the next OSRM provider (navigation asks sooner). */
+  hedgeMs?: number;
+  /** Course of the car at the origin (0-359°): the route starts in the
+   * direction the car is driving instead of behind it (contramão, U-turn). */
+  originBearing?: number } = {}): Promise<
   ReturnType<typeof parseRoadRoute> & { avoidIgnored?: true }> {
   if (points.length < 2) throw new Error('Escolha origem e destino para comparar postos.');
   const exclude = osrmExclude(avoid);
-  const path = `${roadRoutingPath('route', points)}?overview=${withGeometry ? 'full&geometries=geojson' : 'false'}&steps=${withSteps}${exclude}`;
+  const bearing = originBearing !== undefined && Number.isFinite(originBearing)
+    ? `&bearings=${Math.round(((originBearing % 360) + 360) % 360)},60${';'.repeat(points.length - 1)}` : '';
+  const path = `${roadRoutingPath('route', points)}?overview=${withGeometry ? 'full&geometries=geojson' : 'false'}&steps=${withSteps}${exclude}${bearing}`;
   const key = `${primaryRoutingUrl()}${path}`;
   const cached = routeCache.get(key);
   if (!acceptAlternative && cached && Date.now() - cached.time < 15 * 60000) {
@@ -262,15 +269,19 @@ export async function roadRoute(points: Coordinates[], mapFetch: MapFetch = fetc
   }
   // When the router cannot honour the preference (unsupported by the provider,
   // or no road avoids it), use the normal route rather than leaving the driver without one.
-  const withoutAvoid = async () => ({ ...await roadRoute(points, mapFetch, withGeometry, { withSteps, acceptAlternative }), avoidIgnored: true as const });
+  const withoutAvoid = async () => ({ ...await roadRoute(points, mapFetch, withGeometry, { withSteps, acceptAlternative, hedgeMs }), avoidIgnored: true as const });
+  // A start direction the router cannot match (no road that way nearby) must
+  // not cost the route: ask again without it, keeping the preferences.
+  const retry = () => bearing ? roadRoute(points, mapFetch, withGeometry, { withSteps, acceptAlternative, avoid, hedgeMs })
+    : exclude ? withoutAvoid() : null;
   let response: Response;
   try {
     response = await fetchRouting(acceptAlternative ? `${path}&alternatives=true` : path, mapFetch,
-      { signal: AbortSignal.timeout(15000) });
-  } catch (error) { if (exclude) return withoutAvoid(); throw error; }
-  if (!response.ok) { if (exclude) return withoutAvoid(); throw new Error('Cálculo de desvio indisponível.'); }
+      { signal: AbortSignal.timeout(15000) }, hedgeMs === undefined ? {} : { hedgeMs });
+  } catch (error) { const again = retry(); if (again) return again; throw error; }
+  if (!response.ok) { const again = retry(); if (again) return again; throw new Error('Cálculo de desvio indisponível.'); }
   const payload = await response.json() as any;
-  if (payload.code !== 'Ok') { if (exclude) return withoutAvoid(); throw new Error('Não foi encontrado um trajeto rodoviário.'); }
+  if (payload.code !== 'Ok') { const again = retry(); if (again) return again; throw new Error('Não foi encontrado um trajeto rodoviário.'); }
   if (acceptAlternative) {
     for (const candidate of (payload.routes || []).slice(0, 4)) {
       try {
