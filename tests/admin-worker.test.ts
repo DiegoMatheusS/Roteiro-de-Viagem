@@ -64,3 +64,20 @@ test('admin Worker refuses to proxy without the server-side secret', async () =>
     WEB_PROXY_SECRET: proxySecret,
   })).status,503,'o endereço do backend é obrigatório também no site administrativo');
 });
+
+test('admin Worker names the missing setting so the admin can fix it; the public site stays generic', async () => {
+  const assets = { fetch: async () => new Response('ok') };
+  const post = (origin: string) => new Request(origin + '/api/admin/login', {
+    method: 'POST', headers: { Origin: origin, 'content-type': 'application/json' }, body: '{}',
+  });
+  const noSecret = await adminWorker.fetch(post(adminOrigin), { RDV_BACKEND_ORIGIN: backendOrigin, ASSETS: assets });
+  assert.equal(noSecret.status, 503);
+  assert.match((await noSecret.json()).error, /WEB_PROXY_SECRET/);
+  const noBackend = await adminWorker.fetch(post(adminOrigin), { WEB_PROXY_SECRET: proxySecret, ASSETS: assets });
+  assert.equal(noBackend.status, 503);
+  const body = await noBackend.json();
+  assert.match(body.error, /RDV_BACKEND_ORIGIN/);
+  assert.doesNotMatch(JSON.stringify(body), new RegExp(proxySecret));
+  const publicResponse = await publicWorker.fetch(new Request(travelerOrigin + '/api/places'), { ASSETS: assets });
+  assert.doesNotMatch(JSON.stringify(await publicResponse.json()), /WEB_PROXY_SECRET|RDV_BACKEND_ORIGIN/);
+});

@@ -23,12 +23,12 @@ export default {
     if (url.pathname !== '/api' && !url.pathname.startsWith('/api/')) return protect(await env.ASSETS.fetch(request));
     if (!['GET', 'HEAD', 'OPTIONS', 'POST', 'PUT', 'PATCH', 'DELETE'].includes(request.method)) return error('Método não permitido.', 405);
     if (!['GET', 'HEAD', 'OPTIONS'].includes(request.method) && request.headers.get('Origin') !== url.origin) return error('Origem da solicitação não permitida.', 403);
-    if (typeof env.WEB_PROXY_SECRET !== 'string' || env.WEB_PROXY_SECRET.length < 32) return error('O serviço ainda não está configurado.', 503);
+    if (typeof env.WEB_PROXY_SECRET !== 'string' || env.WEB_PROXY_SECRET.length < 32) return error('Servidor mal configurado: falta a variável WEB_PROXY_SECRET (mínimo de 32 caracteres) no Cloudflare Pages. Avise o administrador do site.', 503);
     let backend;
     try {
       backend = new URL(env.RDV_BACKEND_ORIGIN || '');
       if (backend.protocol !== 'https:' || backend.username || backend.password || backend.pathname !== '/' || backend.search || backend.hash || backend.origin === url.origin) throw new Error();
-    } catch { return error('O serviço ainda não está configurado.', 503); }
+    } catch { return error('Servidor mal configurado: falta a variável RDV_BACKEND_ORIGIN (ou ela está inválida) no Cloudflare Pages. Avise o administrador do site.', 503); }
     backend.pathname = url.pathname;
     backend.search = url.search;
     const forwarded = new Request(backend, request);

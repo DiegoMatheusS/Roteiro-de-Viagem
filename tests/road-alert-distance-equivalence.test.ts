@@ -102,9 +102,13 @@ test('rota longa com vários alertas não custa uma varredura por alerta',()=>{
   const at=25_000;
   const alerts:RoadAlert[]=Array.from({length:8},(_,i)=>({id:'n'+i,lat:route[at+i*30][0],lng:route[at+i*30][1],
     expiresAt:new Date(now+3_600_000).toISOString(),kind:'accident'}) as unknown as RoadAlert);
-  const started=performance.now();
-  for(let i=0;i<30;i++)upcomingRoadAlert(alerts,route,route[at],200,400,now);
-  const perCall=(performance.now()-started)/30;
+  // Best of several batches: a GC pause or a busy CI runner must not fail the test.
+  let perCall=Infinity;
+  for(let batch=0;batch<5;batch++){
+    const started=performance.now();
+    for(let i=0;i<10;i++)upcomingRoadAlert(alerts,route,route[at],200,400,now);
+    perCall=Math.min(perCall,(performance.now()-started)/10);
+  }
   assert.deepEqual(upcomingRoadAlert(alerts,route,route[at],200,400,now),referenceUpcoming(alerts,route,route[at],200,400,now));
   // Previously ~30 ms per call for this case on a desktop CPU. Loose bound for slow CI.
   assert.ok(perCall<25,`levou ${perCall.toFixed(2)} ms por chamada`);
