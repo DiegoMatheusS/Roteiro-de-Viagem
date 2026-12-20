@@ -18,6 +18,9 @@ export const DEFAULT_ROUTING_URLS = [
 ] as const;
 
 const HEDGE_MS = 1_500;
+/** Recalculation while driving: the driver is waiting at the wheel, so the
+ * second provider is asked after 0.7 s instead of 1.5 s. */
+export const NAVIGATION_HEDGE_MS = 700;
 const FAILURES_BEFORE_PAUSE = 2;
 const PAUSE_MS = 2 * 60_000;
 const health = new Map<string, { failures: number; pauseUntil: number }>();

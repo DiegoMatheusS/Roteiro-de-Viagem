@@ -243,3 +243,49 @@ test('faixa longe (75 m+) continua confirmando em 2 s',()=>{
   const hit=drive(eastRoute,samples,{noiseM:4,accuracy:20});
   assert.ok(hit!==null&&hit<=3,`detectou em ${hit}`);
 });
+
+test('contramão no próprio trajeto recalcula em poucos segundos',()=>{
+  // Route east; the car is on it but driving west (U-turn / sentido oposto).
+  const samples:Sample[]=[];
+  for(let s=0;s<40;s++){
+    const d=s*8;
+    samples.push(d<=200?{x:d,y:0,heading:90}:{x:400-d,y:0,heading:270});
+  }
+  // Turns around at t=25 s (x=200).
+  const hit=drive(eastRoute,samples,{noiseM:4});
+  assert.ok(hit!==null,'precisa detectar a contramão');
+  assert.ok(hit!-25<=4,`detectou ${hit!-25}s após virar (máx. 4 s)`);
+});
+test('contramão sem rumo do GPS (só deslocamento) também recalcula',()=>{
+  let state=initialOffRouteState();let hit:number|null=null;
+  for(let s=0;s<40&&hit===null;s++){
+    const d=s*8;const x=d<=200?d:400-d;
+    const fix:DeviceLocation={coords:ll(x,0),accuracyMeters:8,speedMetersPerSecond:8,
+      headingDegrees:null,timestamp:T0+s*1000};
+    const out=evaluateOffRoute(state,fix,eastRoute,fix.timestamp);state=out.state;
+    if(out.trigger)hit=s;
+  }
+  assert.ok(hit!==null&&hit-25<=5,`detectou ${hit===null?'nunca':hit-25+'s'} após virar`);
+});
+test('rota de ida e volta pela mesma rua: a volta não é contramão',()=>{
+  const route:P[]=[ll(0,0),ll(300,0),ll(0,1)];
+  for(let run=0;run<10;run++){
+    const samples:Sample[]=[];
+    for(let s=0;s<70;s++){
+      const d=s*8;
+      samples.push(d<=300?{x:d,y:0,heading:90}:{x:600-d,y:0,heading:270});
+    }
+    assert.equal(drive(route,samples,{noiseM:4}),null,`execução ${run}`);
+  }
+});
+test('manobra devagar (ré, estacionando) não conta como contramão',()=>{
+  const samples:Sample[]=[];
+  for(let s=0;s<30;s++)samples.push({x:200-s*1.5,y:0,heading:270});
+  assert.equal(drive(eastRoute,samples,{noiseM:2,speed:1.5}),null);
+});
+test('GPS virando o rumo por um instante no trajeto não recalcula',()=>{
+  // Heading flips 180° for one second only (reflection), car keeps going east.
+  const samples:Sample[]=[];
+  for(let s=0;s<60;s++)samples.push({x:s*8,y:0,heading:s%15===7?270:90});
+  for(let run=0;run<10;run++)assert.equal(drive(eastRoute,samples,{noiseM:5}),null,`execução ${run}`);
+});

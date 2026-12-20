@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { FuelDatabase } from './db';
 import { osrmExclude, roadRoute, type Coordinates, type MapFetch, type RouteAvoid } from './maps';
-import { primaryRoutingUrl } from './routing';
+import { NAVIGATION_HEDGE_MS, primaryRoutingUrl } from './routing';
 
 // Routes may include a person's home or precise GPS origin.
 // Cache only in the owner's account; never expose to the public geocoding index.
@@ -22,6 +22,20 @@ function isRoad(value: unknown, geometryRequired: boolean): value is Road {
     (!geometryRequired || Array.isArray(road.geometry) && road.geometry.length >= 2 &&
       road.geometry.every(point => Array.isArray(point) && point.length === 2 &&
         point.every(n => typeof n === 'number' && Number.isFinite(n))));
+}
+
+/** Recalculation during navigation. The origin is the live GPS position, so
+ * the per-account cache never hits: skipping it saves a read and four writes
+ * in the database on every request. A stale cached route would be refused by
+ * the app anyway. The second OSRM provider is asked sooner. */
+export function navigationRoadRoute(points: Coordinates[], fetcher: MapFetch = fetch, avoid?: RouteAvoid,
+  originBearing?: number) {
+  return roadRoute(points, fetcher, true, { avoid, hedgeMs: NAVIGATION_HEDGE_MS, originBearing });
+}
+
+/** Optional car course sent with a navigation recalculation. */
+export function parseOriginBearing(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 && value < 360 ? value : undefined;
 }
 
 export async function privateRoadRoute(

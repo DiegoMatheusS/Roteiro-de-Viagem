@@ -59,13 +59,18 @@ export interface OffRouteState {
   progressMeters?:number|null;
   /** Course of the previous fix-to-fix displacement (no GPS bearing). */
   motionCourse?:number|null;
+  /** Fixes driving against the route direction (contramão / U-turn). */
+  wrongWaySince?:number|null;
+  wrongWayCount?:number;
+  wrongWayStartAlong?:number|null;
 }
 export const initialOffRouteState=():OffRouteState=>({
   lastTimestamp:0,previousCoords:null,outsideSince:null,outsideCount:0,
   firstOutside:null,lastAttemptAt:0,crossingSince:null,crossingCount:0,progressMeters:null,
-  motionCourse:null
+  motionCourse:null,wrongWaySince:null,wrongWayCount:0,wrongWayStartAlong:null
 });
-const resetOutside={outsideSince:null,outsideCount:0,firstOutside:null,crossingSince:null,crossingCount:0};
+const resetWrongWay={wrongWaySince:null,wrongWayCount:0,wrongWayStartAlong:null};
+const resetOutside={outsideSince:null,outsideCount:0,firstOutside:null,crossingSince:null,crossingCount:0,...resetWrongWay};
 const coordsValid=(coords:unknown):coords is Coordinates=>
   Array.isArray(coords)&&coords.length===2&&coords.every(Number.isFinite)&&
   Math.abs(coords[0])<=90&&Math.abs(coords[1])<=180;
@@ -311,6 +316,39 @@ const displacementCourse=(from:Coordinates|null,fix:DeviceLocation,seconds:numbe
   return (Math.atan2(dx,dy)*180/Math.PI+360)%360;
 };
 
+/** Course to start a recalculated route with: GPS bearing while moving, else
+ * the last steady fix-to-fix course, else none (the router chooses). */
+export function carCourse(fix:DeviceLocation,motionCourse:number|null):number|null{
+  return gpsCourse(fix)??motionCourse;
+}
+
+/** Driving against the route on the same road (contramão, U-turn, wrong
+ * carriageway in the opposite direction): the car stays on the line, so the
+ * distance rules never fire until the road splits away. Confirmed by three
+ * fixes over two seconds, moving at 3 m/s+, course 150°+ against the route,
+ * while the progress along the route goes 15 m backwards. */
+export const WRONG_WAY_MIN_FIXES=3;
+export const WRONG_WAY_CONFIRM_MS=2000;
+export const WRONG_WAY_MIN_BACKTRACK_M=15;
+const WRONG_WAY_MIN_ANGLE=150;
+/** Out-and-back routes pass the same road in both directions: a nearby
+ * passage that agrees with the course means the driver is not against it. */
+function nearbyPassageAgrees(point:Coordinates,path:readonly Coordinates[],course:number,radius:number):boolean{
+  const latScale=111195,lonScale=latScale*Math.max(0.1,Math.cos(point[0]*Math.PI/180));
+  for(let i=1;i<path.length;i++){
+    const a=path[i-1],b=path[i];
+    if(!coordsValid(a)||!coordsValid(b))continue;
+    const ax=(a[1]-point[1])*lonScale,ay=(a[0]-point[0])*latScale;
+    const dx=(b[1]-a[1])*lonScale,dy=(b[0]-a[0])*latScale;
+    const lengthSq=dx*dx+dy*dy;
+    if(lengthSq<=0)continue;
+    const t=Math.max(0,Math.min(1,-(ax*dx+ay*dy)/lengthSq));
+    if(Math.hypot(ax+t*dx,ay+t*dy)>radius)continue;
+    if(angleBetween(course,(Math.atan2(dx,dy)*180/Math.PI+360)%360)<=60)return true;
+  }
+  return false;
+}
+
 /** Two ways to confirm the driver left the route, both within ~6 s of
  * the turn at city speed:
  *  - fast: two consecutive accurate fixes 18 m+ off the line (more with a
@@ -324,7 +362,8 @@ const displacementCourse=(from:Coordinates|null,fix:DeviceLocation,seconds:numbe
  *    (40-75 m, a parallel street one block over) it needs a precise fix
  *    (<= 15 m) for five fixes over four seconds and 25 m of motion: still
  *    within ~6 s, but GPS bouncing off buildings or the other carriageway
- *    of an avenue does not trigger a recalculation by itself. */
+ *    of an avenue does not trigger a recalculation by itself.
+ *  - wrong way: on the line but driving against it (see WRONG_WAY_*). */
 export function evaluateOffRoute(
   state:OffRouteState,fix:DeviceLocation,path:readonly Coordinates[],now=Date.now()
 ):{state:OffRouteState;trigger:boolean;distanceMeters:number|null}{
@@ -355,6 +394,23 @@ export function evaluateOffRoute(
     angleBetween(course,projection.bearingDegrees)>=40&&
     angleBetween(course,projection.bearingDegrees)<=150;
   const outside=distance>offRouteToleranceMeters(fix.accuracyMeters);
+  const fastEnough=typeof fix.speedMetersPerSecond!=='number'||fix.speedMetersPerSecond>=3;
+  const againstRoute=!outside&&!crossing&&fix.accuracyMeters<=25&&course!==null&&fastEnough&&
+    angleBetween(course,projection.bearingDegrees)>=WRONG_WAY_MIN_ANGLE&&
+    !nearbyPassageAgrees(fix.coords,path,course,Math.max(30,fix.accuracyMeters+15));
+  if(againstRoute){
+    const wrongWaySince=state.wrongWaySince??fix.timestamp;
+    const wrongWayCount=(state.wrongWaySince==null?0:state.wrongWayCount||0)+1;
+    const wrongWayStartAlong=state.wrongWayStartAlong??projection.alongMeters;
+    const confirmedWrongWay=wrongWayCount>=WRONG_WAY_MIN_FIXES&&
+      fix.timestamp-wrongWaySince>=WRONG_WAY_CONFIRM_MS&&
+      wrongWayStartAlong-projection.alongMeters>=WRONG_WAY_MIN_BACKTRACK_M;
+    if(confirmedWrongWay&&now-state.lastAttemptAt>=REROUTE_COOLDOWN_MS)
+      return {state:{...base,...resetOutside,lastAttemptAt:now},trigger:true,distanceMeters:distance};
+    // Progress is not moved backwards: the driver has not done that part again.
+    return {state:{...base,outsideSince:null,outsideCount:0,firstOutside:null,crossingSince:null,crossingCount:0,
+        wrongWaySince,wrongWayCount,wrongWayStartAlong},trigger:false,distanceMeters:distance};
+  }
   if(!outside&&!crossing){
     const onRoad=distance<=Math.max(30,fix.accuracyMeters+15);
     return {state:{...base,...resetOutside,
@@ -569,15 +625,17 @@ export function timeoutSignal(ms:number,parent?:AbortSignal):{signal:AbortSignal
  * client. Points are origin, stops/pass-through points (already capped by
  * the callers) and destination, in order. */
 export async function requestOsrmDirectRoute(points:Coordinates[],
-  signal?:AbortSignal):Promise<VerifiedItineraryResponse>{
+  signal?:AbortSignal,originBearing?:number):Promise<VerifiedItineraryResponse>{
   if(points.length<2||!points.every(coordsValid))
     throw new Error('Não foi encontrado um trajeto rodoviário.');
   const avoid=routeAvoidRequest();
   const classes=[avoid?.tolls&&'toll',avoid?.motorways&&'motorway'].filter(Boolean);
   const coordinates=points.map(p=>`${p[1]},${p[0]}`).join(';');
-  const call=async(exclude:string)=>{
+  const bearing=validBearing(originBearing);
+  const call=async(exclude:string,withBearing=bearing!==undefined):Promise<VerifiedItineraryResponse>=>{
     const url=`${OSRM_DIRECT_BASE_URL}/route/v1/driving/${coordinates}`+
-      `?overview=full&geometries=geojson&steps=true${exclude}`;
+      `?overview=full&geometries=geojson&steps=true${exclude}`+
+      (withBearing?`&bearings=${Math.round(bearing!)},60${';'.repeat(points.length-1)}`:'');
     const limited=timeoutSignal(OSRM_DIRECT_TIMEOUT_MS,signal);
     let payload:{code?:string;routes?:OsrmDirectRoute[]}|null;
     try{
@@ -585,6 +643,8 @@ export async function requestOsrmDirectRoute(points:Coordinates[],
       if(!response.ok)throw new Error('Cálculo de desvio indisponível.');
       payload=await response.json().catch(()=>null) as {code?:string;routes?:OsrmDirectRoute[]}|null;
     }finally{limited.done();}
+    // No road in the car's direction near the origin: ask without it.
+    if(payload?.code!=='Ok'&&withBearing&&!signal?.aborted)return call(exclude,false);
     if(payload?.code!=='Ok')throw new Error('Não foi encontrado um trajeto rodoviário.');
     return parseOsrmDirectRoute(payload.routes?.[0],points.length-1);
   };
@@ -595,11 +655,59 @@ export async function requestOsrmDirectRoute(points:Coordinates[],
   catch(error){if(signal?.aborted)throw error;return call('');}
 }
 
+const validBearing=(value:unknown):number|undefined=>
+  typeof value==='number'&&Number.isFinite(value)?((value%360)+360)%360:undefined;
+/** Options of a recalculation while driving. */
+export interface RerouteRequestOptions{
+  /** Course of the car (GPS bearing or fix-to-fix motion): the new route
+   * starts in the direction the car is moving, never behind it. */
+  originBearing?:number|null;
+  /** Wait for our API before also asking the public OSRM directly. */
+  directHedgeMs?:number;
+}
+/** Our API usually answers in 1-2 s. When it takes longer (cold Worker,
+ * slow OSRM provider, weak mobile data on the first request) the driver
+ * should not wait for it: after this delay the public OSRM is asked in
+ * parallel and the first valid route wins. Both go through the same checks. */
+export const REROUTE_DIRECT_HEDGE_MS=2500;
+/** Runs the server request and, if it has not answered after hedgeMs, the
+ * direct OSRM request. Resolves with the first valid route. A server
+ * validation answer (closed road, impossible route) still wins, because the
+ * direct OSRM call does not know about those. */
+export function hedgeServerWithDirect<T>(server:Promise<T>,direct:(signal:AbortSignal)=>Promise<T>,
+  tracker:{directTried:boolean},signal?:AbortSignal,hedgeMs=REROUTE_DIRECT_HEDGE_MS):Promise<T>{
+  return new Promise<T>((resolve,reject)=>{
+    const controller=new AbortController();
+    const onAbort=()=>controller.abort();
+    if(signal?.aborted)controller.abort();else signal?.addEventListener('abort',onAbort,{once:true});
+    let done=false,serverFailed=false,serverError:unknown=null;
+    let directState:'idle'|'running'|'failed'='idle';
+    const finish=(action:()=>void)=>{
+      if(done)return;done=true;clearTimeout(timer);
+      signal?.removeEventListener('abort',onAbort);action();
+    };
+    const startDirect=()=>{
+      if(done||directState!=='idle'||signal?.aborted)return;
+      directState='running';tracker.directTried=true;
+      direct(controller.signal).then(value=>finish(()=>resolve(value)),()=>{
+        directState='failed';
+        if(serverFailed)finish(()=>reject(serverError));
+      });
+    };
+    const timer=setTimeout(startDirect,Math.max(0,hedgeMs));
+    server.then(value=>finish(()=>{controller.abort();resolve(value);}),error=>{
+      serverFailed=true;serverError=error;
+      if(directState==='running'&&isServerFailureWorthOsrmDirect(error))return;
+      finish(()=>{controller.abort();reject(error);});
+    });
+  });
+}
+
 /** Calls the already-existing itinerary API first; the public OSRM direct
  * call is only the plano B when our server fails. No straight lines when
  * routing is unreachable. */
 export async function requestAutomaticReroute(trip:TripPlan,origin:Coordinates,
-  trackedAtKm:number,signal?:AbortSignal):Promise<ReroutedNavigation>{
+  trackedAtKm:number,signal?:AbortSignal,options:RerouteRequestOptions={}):Promise<ReroutedNavigation>{
   if(!eligibleAutomaticReroute(trip)||!coordsValid(origin))
     throw new Error('As paradas não puderam ser verificadas; a rota original será preservada.');
   const remaining=remainingRerouteStops(trip);
@@ -616,30 +724,39 @@ export async function requestAutomaticReroute(trip:TripPlan,origin:Coordinates,
   if(trip.routingSource==='offline-graph')return local();
   if(typeof navigator!=='undefined'&&navigator.onLine===false&&
     typeof indexedDB!=='undefined')return local();
+  const originBearing=validBearing(options.originBearing);
+  // Plano B / hedge: public OSRM directly, same points (origin, remaining
+  // stops, destination) and same validation.
+  const direct=async(directSignal?:AbortSignal)=>{
+    const route=await requestOsrmDirectRoute(expectedWaypoints,directSignal,originBearing);
+    return {...verifiedReroute({...route,waypoints:expectedWaypoints},origin,
+      trip.destinationCoords,trackedAtKm,new Date(),expectedWaypoints,tripSnapping(trip)),
+      remainingStopIds:remaining.map(stop=>stop.id)};
+  };
+  const tracker={directTried:false};
   try{
-    const response=await fuelApi<VerifiedItineraryResponse>('/routes/itinerary',{
-      method:'POST',signal,body:JSON.stringify({
-        originCoords:origin,destinationCoords:trip.destinationCoords,roundTrip:false,
-        manualStops:remaining.map(stop=>({
-          id:stop.id,locationId:stop.location.id,stayMinutes:stop.stayMinutes
-        })),
-        acceptedSuggestions:[],limits:{mode:'destination'},avoid:routeAvoidRequest()
-      })
-    });
-    return {...verifiedReroute(response,origin,trip.destinationCoords,trackedAtKm,
-      new Date(),expectedWaypoints,tripSnapping(trip)),remainingStopIds:remaining.map(stop=>stop.id)};
+    const server=(async()=>{
+      const response=await fuelApi<VerifiedItineraryResponse>('/routes/itinerary',{
+        method:'POST',signal,body:JSON.stringify({
+          originCoords:origin,destinationCoords:trip.destinationCoords,roundTrip:false,
+          manualStops:remaining.map(stop=>({
+            id:stop.id,locationId:stop.location.id,stayMinutes:stop.stayMinutes
+          })),
+          acceptedSuggestions:[],limits:{mode:'destination'},avoid:routeAvoidRequest(),
+          navigation:true,...(originBearing!==undefined?{originBearing}:{})
+        })
+      });
+      return {...verifiedReroute(response,origin,trip.destinationCoords,trackedAtKm,
+        new Date(),expectedWaypoints,tripSnapping(trip)),remainingStopIds:remaining.map(stop=>stop.id)};
+    })();
+    return await hedgeServerWithDirect(server,direct,tracker,signal,
+      options.directHedgeMs??REROUTE_DIRECT_HEDGE_MS);
   }catch(error){
     if(signal?.aborted)throw error;
     if (error instanceof FuelApiError && error.code === ROAD_CLOSED_CODE) throw error;
-    // Plano B: our server down/limited -> public OSRM directly, same
-    // points (origin, remaining stops, destination) and same validation.
-    if(isServerFailureWorthOsrmDirect(error)){
-      try{
-        const direct=await requestOsrmDirectRoute(expectedWaypoints,signal);
-        return {...verifiedReroute({...direct,waypoints:expectedWaypoints},origin,
-          trip.destinationCoords,trackedAtKm,new Date(),expectedWaypoints,tripSnapping(trip)),
-          remainingStopIds:remaining.map(stop=>stop.id)};
-      }catch(directError){if(signal?.aborted)throw directError;}
+    if(!tracker.directTried&&isServerFailureWorthOsrmDirect(error)){
+      try{return await direct(signal);}
+      catch(directError){if(signal?.aborted)throw directError;}
     }
     // A *real* imported local street network may still rescue navigation.
     // Never draw a guessed straight line if no source can route.
@@ -653,7 +770,8 @@ interface AdjustedRouteResponse extends VerifiedItineraryResponse{routingSource?
  * Uses the existing route-adjust API (the one the map handle uses) and, with
  * no network, an installed offline street network. Never a straight line. */
 export async function requestWaypointReroute(trip:TripPlan,origin:Coordinates,
-  waypoints:Coordinates[],trackedAtKm:number,signal?:AbortSignal):Promise<ReroutedNavigation>{
+  waypoints:Coordinates[],trackedAtKm:number,signal?:AbortSignal,
+  options:RerouteRequestOptions={}):Promise<ReroutedNavigation>{
   if(!eligibleWaypointReroute(trip)||!coordsValid(origin)||!waypoints.every(coordsValid))
     throw new Error('Esta rota não pode ser recalculada automaticamente.');
   // The route-adjust API takes eight points with origin and destination. Any
@@ -668,41 +786,51 @@ export async function requestWaypointReroute(trip:TripPlan,origin:Coordinates,
   if(trip.routingSource==='offline-graph')return local();
   if(typeof navigator!=='undefined'&&navigator.onLine===false&&
     typeof indexedDB!=='undefined')return local();
-  try{
-    if(routed.length===0){
-      const response=await fuelApi<VerifiedItineraryResponse>('/routes/itinerary',{
-        method:'POST',signal,body:JSON.stringify({
-          originCoords:origin,destinationCoords:trip.destinationCoords,roundTrip:false,
-          manualStops:[],acceptedSuggestions:[],limits:{mode:'destination'},avoid:routeAvoidRequest()
-        })
-      });
-      return keep(verifiedReroute(response,origin,trip.destinationCoords,trackedAtKm,new Date(),points,tripSnapping(trip)));
-    }
-    const response=await fuelApi<AdjustedRouteResponse>('/routes/adjust',{
-      method:'POST',signal,body:JSON.stringify({waypoints:points,avoid:routeAvoidRequest()})
-    });
-    if(response?.routingSource!=='OSRM')throw new Error('O roteador não confirmou um novo percurso rodoviário válido.');
+  const originBearing=validBearing(options.originBearing);
+  const navigation={navigation:true,...(originBearing!==undefined?{originBearing}:{})};
+  // Plano B / hedge: public OSRM directly through the same pass-through
+  // points still ahead (scenic points included, capped at
+  // MAX_REROUTE_WAYPOINTS as in the normal flow), same validation.
+  const direct=async(directSignal?:AbortSignal)=>{
+    const route=await requestOsrmDirectRoute(points,directSignal,originBearing);
     const snapping=tripSnapping(trip);
-    const next=verifiedReroute(response,origin,trip.destinationCoords,trackedAtKm,new Date(),undefined,snapping);
+    const next=verifiedReroute(route,origin,trip.destinationCoords,trackedAtKm,
+      new Date(),undefined,snapping);
     if(routed.some(point=>!passesThroughPoint(point,next.routePath,snapping)))
       throw new Error('O novo percurso não passa pelos pontos do roteiro.');
     return keep(next);
+  };
+  const tracker={directTried:false};
+  try{
+    const server=(async()=>{
+      if(routed.length===0){
+        const response=await fuelApi<VerifiedItineraryResponse>('/routes/itinerary',{
+          method:'POST',signal,body:JSON.stringify({
+            originCoords:origin,destinationCoords:trip.destinationCoords,roundTrip:false,
+            manualStops:[],acceptedSuggestions:[],limits:{mode:'destination'},avoid:routeAvoidRequest(),
+            ...navigation
+          })
+        });
+        return keep(verifiedReroute(response,origin,trip.destinationCoords,trackedAtKm,new Date(),points,tripSnapping(trip)));
+      }
+      const response=await fuelApi<AdjustedRouteResponse>('/routes/adjust',{
+        method:'POST',signal,body:JSON.stringify({waypoints:points,avoid:routeAvoidRequest(),...navigation})
+      });
+      if(response?.routingSource!=='OSRM')throw new Error('O roteador não confirmou um novo percurso rodoviário válido.');
+      const snapping=tripSnapping(trip);
+      const next=verifiedReroute(response,origin,trip.destinationCoords,trackedAtKm,new Date(),undefined,snapping);
+      if(routed.some(point=>!passesThroughPoint(point,next.routePath,snapping)))
+        throw new Error('O novo percurso não passa pelos pontos do roteiro.');
+      return keep(next);
+    })();
+    return await hedgeServerWithDirect(server,direct,tracker,signal,
+      options.directHedgeMs??REROUTE_DIRECT_HEDGE_MS);
   }catch(error){
     if(signal?.aborted)throw error;
     if (error instanceof FuelApiError && error.code === ROAD_CLOSED_CODE) throw error;
-    // Plano B: our server down/limited -> public OSRM directly through the
-    // same pass-through points still ahead (scenic points included, capped
-    // at MAX_REROUTE_WAYPOINTS as in the normal flow).
-    if(isServerFailureWorthOsrmDirect(error)){
-      try{
-        const direct=await requestOsrmDirectRoute(points,signal);
-        const snapping=tripSnapping(trip);
-        const next=verifiedReroute(direct,origin,trip.destinationCoords,trackedAtKm,
-          new Date(),undefined,snapping);
-        if(routed.some(point=>!passesThroughPoint(point,next.routePath,snapping)))
-          throw new Error('O novo percurso não passa pelos pontos do roteiro.');
-        return keep(next);
-      }catch(directError){if(signal?.aborted)throw directError;}
+    if(!tracker.directTried&&isServerFailureWorthOsrmDirect(error)){
+      try{return await direct(signal);}
+      catch(directError){if(signal?.aborted)throw directError;}
     }
     try{return await local();}
     catch{throw error;}

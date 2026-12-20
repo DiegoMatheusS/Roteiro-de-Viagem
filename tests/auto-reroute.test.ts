@@ -564,3 +564,63 @@ test('plano B timeout works without AbortSignal.any (older Android WebViews)', a
   assert.equal(second.signal.aborted, true, 'times out on its own');
   second.done();
 });
+
+test('recálculo rápido: servidor lento, OSRM direto entra em paralelo e vence',async()=>{
+ const originalFetch=globalThis.fetch;
+ const origin:Point=[-23.5004,-46.5004];
+ const urls:string[]=[];let serverBody:any=null;
+ globalThis.fetch=async(input,init)=>{
+  const url=String(input);urls.push(url);
+  if(url==='/api/routes/itinerary'){
+   serverBody=JSON.parse(String(init?.body));
+   // Servidor travado (Worker frio / OSRM lento): só responde ao cancelar.
+   return new Promise<Response>((_,reject)=>init?.signal?.addEventListener('abort',()=>reject(new Error('cancelado'))));
+  }
+  assert.match(url,/bearings=270,60;$/,'rota começa no sentido do carro');
+  return new Response(JSON.stringify(osrmPayload([origin,path[1]])),
+   {status:200,headers:{'Content-Type':'application/json'}});
+ };
+ const controller=new AbortController();
+ try{
+  const started=Date.now();
+  const updated=await requestAutomaticReroute(direct,origin,3,controller.signal,{originBearing:270,directHedgeMs:30});
+  assert.ok(Date.now()-started<1000,'não espera o servidor');
+  assert.equal(updated.distanceKm,1.98);
+  assert.equal(serverBody.navigation,true);
+  assert.equal(serverBody.originBearing,270);
+  assert.equal(urls.filter(u=>u.includes('project-osrm')).length,1);
+ }finally{controller.abort();globalThis.fetch=originalFetch;}
+});
+test('recálculo rápido: servidor responde antes do prazo e o OSRM direto nem é chamado',async()=>{
+ const originalFetch=globalThis.fetch;
+ const origin:Point=[-23.5004,-46.5004];
+ let osrmCalls=0;
+ globalThis.fetch=async(input)=>{
+  if(String(input).includes('project-osrm')){osrmCalls++;}
+  return new Response(JSON.stringify({routePath:[origin,path[1]],
+   routeSteps:[{coords:origin,distanceFromStartKm:0,type:'depart'}],
+   distanceKm:1.2,drivingMinutes:3,durationMinutes:3,waypoints:[origin,path[1]]}),
+   {status:200,headers:{'Content-Type':'application/json'}});
+ };
+ try{
+  const updated=await requestAutomaticReroute(direct,origin,3,undefined,{directHedgeMs:200});
+  assert.equal(updated.distanceKm,1.2);
+  await new Promise(resolve=>setTimeout(resolve,300));
+  assert.equal(osrmCalls,0);
+ }finally{globalThis.fetch=originalFetch;}
+});
+test('recálculo rápido: rua interditada no servidor vence o OSRM direto já em andamento',async()=>{
+ const originalFetch=globalThis.fetch;
+ const origin:Point=[-23.5004,-46.5004];
+ globalThis.fetch=async(input)=>{
+  if(String(input).includes('project-osrm'))
+   return new Promise<Response>(resolve=>setTimeout(()=>resolve(new Response(
+     JSON.stringify(osrmPayload([origin,path[1]])),{status:200})),150));
+  await new Promise(resolve=>setTimeout(resolve,60));
+  return new Response(JSON.stringify({error:'Rua interditada no trajeto.',code:'ROAD_CLOSED'}),
+   {status:422,headers:{'Content-Type':'application/json'}});
+ };
+ try{
+  await assert.rejects(requestAutomaticReroute(direct,origin,3,undefined,{directHedgeMs:10}),/interditada/);
+ }finally{globalThis.fetch=originalFetch;}
+});

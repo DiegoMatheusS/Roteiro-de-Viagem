@@ -6,7 +6,7 @@ import {
   eligibleAutomaticReroute,evaluateOffRoute,initialOffRouteState,
   requestAutomaticReroute,confirmStopArrival,initialStopArrivalState,
   routeNeedsRefreshAfterStop,isReliableStopRefreshFix,canApplyRerouteFromLatestGps,REROUTE_COOLDOWN_MS,REROUTE_MAX_BACKOFF_MS,withRerouteTimeout,
-  eligibleWaypointReroute,pendingRouteWaypoints,requestWaypointReroute,
+  eligibleWaypointReroute,pendingRouteWaypoints,requestWaypointReroute,carCourse,
   type ReroutedNavigation
 } from '../services/autoReroute';
 
@@ -103,11 +103,13 @@ export function useAutoReroute(options:{
         Date.now()+wait-REROUTE_COOLDOWN_MS)};
     };
     clearNotice();setNotice('recalculating');
+    // The new route starts the way the car is driving (contramão, U-turn).
+    const requestOptions={originBearing:carCourse(fix,state.current.motionCourse??null)};
     const request=withRerouteTimeout(itinerary
-      ?requestAutomaticReroute(options.trip,fix.coords,options.trackedDistanceKm,controller.signal)
+      ?requestAutomaticReroute(options.trip,fix.coords,options.trackedDistanceKm,controller.signal,requestOptions)
       :requestWaypointReroute(options.trip,fix.coords,
         pendingRouteWaypoints(options.trip,route,state.current.progressMeters??null,fix.coords),
-        options.trackedDistanceKm,controller.signal));
+        options.trackedDistanceKm,controller.signal,requestOptions));
     void request
       .then(next=>{
         if(controller.signal.aborted || !current.current.enabled ||

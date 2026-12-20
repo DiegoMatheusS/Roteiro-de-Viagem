@@ -3,7 +3,7 @@ import type { FuelDatabase } from './db';
 import { clientIp, ApiError, asyncRoute, validate, now, auth, user } from './http';
 import { validateCoordinates, nearbyPlaceRows, roadRoute, roadRoutingPath, osrmExclude, parseRouteAvoid, type MapFetch, type Coordinates } from './maps';
 import { fetchRouting } from './routing';
-import { privateRoadRoute } from './routeCache';
+import { navigationRoadRoute, parseOriginBearing, privateRoadRoute } from './routeCache';
 import { avoidClosedRoads, closedRoadError, type RoadClosureService } from './roadClosures';
 import { findBlockingRoadClosure } from '../src/services/roadClosures';
 import { distanceBetweenKm } from '../src/services/gpsTracking';
@@ -236,7 +236,12 @@ export function registerItineraryRoutes(app: Express, options: { db: FuelDatabas
     if (req.body.roundTrip === true && distanceBetweenKm(origin, destination) > 0.01) waypoints.push(origin);
     let road;
     const avoid = parseRouteAvoid(req.body.avoid);
-    try { road = await privateRoadRoute(db, user(res)?.id, waypoints, mapFetch, true, avoid); }
+    // Recalculation while driving: fastest answer, no cache, no suggestions.
+    const navigation = req.body.navigation === true;
+    try {
+      road = navigation ? await navigationRoadRoute(waypoints, mapFetch, avoid, parseOriginBearing(req.body.originBearing))
+        : await privateRoadRoute(db, user(res)?.id, waypoints, mapFetch, true, avoid);
+    }
     catch (error) { throw new ApiError((error as Error).message, 503); }
     road = await avoidClosedRoads(road, waypoints, mapFetch, roadClosures, avoid);
     if (!road.legsSeconds) throw new ApiError('O provedor não retornou a duração rodoviária.', 503);
@@ -247,9 +252,9 @@ export function registerItineraryRoutes(app: Express, options: { db: FuelDatabas
     if (road.stale) warnings.push('Rota recuperada do histórico da sua conta porque o serviço de mapas está indisponível. O percurso pode estar desatualizado; confirme as condições antes de seguir.');
     if (exceedsLimit) warnings.push(`O percurso com as paradas escolhidas exige ${road.distanceKm.toFixed(1)} km e ${durationMinutes} minutos, acima do limite definido. Nenhuma parada obrigatória foi removida.`);
     if (!exceedsLimit && limits.mode === 'km' && road.distanceKm < limits.target * 0.9) warnings.push(`O percurso escolhido usa ${road.distanceKm.toFixed(1)} dos ${limits.target} km desejados. Você pode aceitar sugestões ou adicionar paradas para ampliar o passeio.`);
-    const nearPath = sampleRoutePath(road.geometry!, 50);
+    const nearPath = navigation ? [] : sampleRoutePath(road.geometry!, 50);
     const included = new Set(ordered.map(stop => stop.location.id));
-    const suggestions: SuggestedStop[] = nearbyPlaceRows(db, nearPath, 3)
+    const suggestions: SuggestedStop[] = navigation ? [] : nearbyPlaceRows(db, nearPath, 3)
       .filter(place => place.kind !== 'police' && !included.has(place.id)).slice(0, 8).map(place => {
         let closest = 0;
         const base = [origin, ...manualStops.map(stop => stop.location.coords!), destination];
