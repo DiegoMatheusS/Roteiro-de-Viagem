@@ -73,7 +73,12 @@ try{
     const icon=await pin.boundingBox();assert.ok(icon);
     const tailDistance=Math.hypot(tail.x-icon.x-icon.width/2,tail.y-icon.y-icon.height/2);
     assert.ok(tailDistance<36,`balloon tail stays on the selected icon edge (${tailDistance}px)`);
-    const tone=await balloon.evaluate(el=>({color:getComputedStyle(el).color,background:getComputedStyle(el.closest('.maplibregl-popup-content,.leaflet-popup-content-wrapper')!).backgroundColor}));
+    // O balão pode ser redesenhado entre localizar e medir: lê os dois elementos ainda ligados à página, no mesmo instante.
+    const tone=await (await page.waitForFunction(()=>{
+      const el=document.querySelector('[aria-label="Detalhes de Posto do balão"]');
+      const surface=el?.closest('.maplibregl-popup-content,.leaflet-popup-content-wrapper');
+      return el&&surface?{color:getComputedStyle(el).color,background:getComputedStyle(surface).backgroundColor}:null;
+    })).jsonValue() as {color:string;background:string};
     assert.notEqual(tone.color,tone.background,'balloon foreground differs from its surface');
     await page.screenshot({path:`test-results/place-balloon-${raster?'raster':'native'}-${theme}.png`});
     assert.equal(await balloon.getByRole('button',{name:'Ver detalhes',exact:true}).count(),1,
