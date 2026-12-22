@@ -9,11 +9,16 @@ jobs:
   publicar:
     runs-on: ubuntu-latest
     steps:
-      - name: Baixar APK da main ca0154d (Android, run 50373544503)
+      - name: Baixar APK da main 4559a47 (Android, run 51174180664)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh run download 50373544503 -R "$GITHUB_REPOSITORY" -n roteiro-android-debug -D apk
+          for i in $(seq 1 60); do
+            state=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/51174180664" --jq '.status + " " + (.conclusion // "")')
+            case "$state" in "completed success") break;; completed*) echo "$state"; exit 1;; esac
+            sleep 10
+          done
+          gh run download 51174180664 -R "$GITHUB_REPOSITORY" -n roteiro-android-debug -D apk
           find apk -name app-debug.apk -exec cp {} ruavo-debug.apk \;
           ls -la ruavo-debug.apk
       - name: Publicar como pré-lançamento de teste
@@ -22,6 +27,6 @@ jobs:
         run: |
           gh release delete teste-android -R "$GITHUB_REPOSITORY" --yes --cleanup-tag || true
           gh release create teste-android ruavo-debug.apk -R "$GITHUB_REPOSITORY" \
-            --prerelease --target ca0154dd6b97bfed5e71ebe0b35e45100bd82cfa \
-            --title "APK de teste (debug) - main ca0154d (PRs até 285)" \
-            --notes "Build de teste (debug) da main ca0154d, com os PRs 283, 284 e 285 (correções das revisões e rota pronta de férias no Explorar). Não é uma versão oficial."
+            --prerelease --target 4559a479a3f472cd3e572b7e2c34211996b2f36d \
+            --title "APK de teste (debug) - main 4559a47 (PRs até 288)" \
+            --notes "Build de teste (debug) da main 4559a47, com os PRs até 288 (recálculo de rota mais rápido e botão do Google sempre ativo no login). Não é uma versão oficial."
