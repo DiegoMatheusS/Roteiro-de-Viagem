@@ -27,6 +27,8 @@ function loadGoogleScript(): Promise<void> {
   return scriptPromise;
 }
 
+const NOT_CONFIGURED_MESSAGE = 'O login com Google está indisponível no momento. Entre com e-mail e senha.';
+
 export function GoogleSignInButton({ onCredential, onError, disabled = false }: {
   onCredential: (credential: string) => void; onError: (message: string) => void; disabled?: boolean;
 }) {
@@ -40,17 +42,23 @@ export function GoogleSignInButton({ onCredential, onError, disabled = false }: 
   onCredentialRef.current = onCredential;
   onErrorRef.current = onError;
 
+  const mountedRef = useRef(true);
+  const loadNativeClientId = async (): Promise<string|null> => {
+    const config = await fuelApi<{googleClientId?:string|null}>('/public-config');
+    const clientId = config.googleClientId || null;
+    if (mountedRef.current) {
+      setNativeClientId(clientId);
+      setConfigMessage(clientId ? '' : NOT_CONFIGURED_MESSAGE);
+    }
+    return clientId;
+  };
+
   useEffect(() => {
+    mountedRef.current = true;
     if (isNativeApp()) {
-      let cancelled=false;
-      void fuelApi<{googleClientId?:string|null}>('/public-config')
-        .then(config=>{
-          if(cancelled)return;
-          if(config.googleClientId)setNativeClientId(config.googleClientId);
-          else setConfigMessage('Login Google indisponível: configurar GOOGLE_CLIENT_ID no servidor.');
-        })
-        .catch(()=>{if(!cancelled)setConfigMessage('Não foi possível consultar o login Google. Tente novamente.');});
-      return ()=>{cancelled=true;};
+      // Preload only; a failure here is not final, because tapping the button asks again.
+      void loadNativeClientId().catch(() => {});
+      return () => { mountedRef.current = false; };
     }
     let cancelled = false;
     void (async () => {
@@ -76,13 +84,25 @@ export function GoogleSignInButton({ onCredential, onError, disabled = false }: 
     return () => { cancelled = true; };
   }, []);
 
+  const signInNative = async () => {
+    setNativeBusy(true);
+    setConfigMessage('');
+    try {
+      let clientId = nativeClientId;
+      if (!clientId) {
+        try { clientId = await loadNativeClientId(); }
+        catch { if (mountedRef.current) setConfigMessage('Sem conexão com o servidor. Toque de novo para tentar.'); return; }
+      }
+      if (!clientId || !mountedRef.current) return;
+      const { credential } = await TravelNative.signInGoogle({ clientId });
+      onCredentialRef.current(credential);
+    } catch (error) { onErrorRef.current((error as Error).message); }
+    finally { if (mountedRef.current) setNativeBusy(false); }
+  };
+
   if (isNativeApp()) return <div className="flex flex-col items-center gap-2 w-full">
-    <button type="button" aria-label="Continuar com Google" disabled={disabled || nativeBusy || !nativeClientId}
-      onClick={()=>{if(!nativeClientId)return;setNativeBusy(true);
-        void TravelNative.signInGoogle({clientId:nativeClientId}).then(({credential})=>onCredentialRef.current(credential))
-          .catch(error=>onErrorRef.current((error as Error).message))
-          .finally(()=>setNativeBusy(false));
-      }}
+    <button type="button" aria-label="Continuar com Google" disabled={disabled || nativeBusy}
+      onClick={()=>void signInNative()}
       className="flex items-center justify-center gap-3 w-full min-h-12 bg-white border border-slate-200 rounded-2xl text-[15px] font-semibold text-slate-800 shadow-sm active:scale-[.98] transition-transform disabled:opacity-60">
       <span aria-hidden="true" className="font-bold text-blue-600 text-[19px]">G</span>
       {nativeBusy?'Entrando com Google...':'Continuar com Google'}
