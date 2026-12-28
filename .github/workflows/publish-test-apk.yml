@@ -9,16 +9,16 @@ jobs:
   publicar:
     runs-on: ubuntu-latest
     steps:
-      - name: Baixar APK da main 4559a47 (Android, run 51174180664)
+      - name: Baixar APK do PR 289 76adcde (Android, run 52380527750)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           for i in $(seq 1 60); do
-            state=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/51174180664" --jq '.status + " " + (.conclusion // "")')
+            state=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/52380527750" --jq '.status + " " + (.conclusion // "")')
             case "$state" in "completed success") break;; completed*) echo "$state"; exit 1;; esac
             sleep 10
           done
-          gh run download 51174180664 -R "$GITHUB_REPOSITORY" -n roteiro-android-debug -D apk
+          gh run download 52380527750 -R "$GITHUB_REPOSITORY" -n roteiro-android-debug -D apk
           find apk -name app-debug.apk -exec cp {} ruavo-debug.apk \;
           ls -la ruavo-debug.apk
       - name: Publicar como pré-lançamento de teste
@@ -27,6 +27,6 @@ jobs:
         run: |
           gh release delete teste-android -R "$GITHUB_REPOSITORY" --yes --cleanup-tag || true
           gh release create teste-android ruavo-debug.apk -R "$GITHUB_REPOSITORY" \
-            --prerelease --target 4559a479a3f472cd3e572b7e2c34211996b2f36d \
-            --title "APK de teste (debug) - main 4559a47 (PRs até 288)" \
-            --notes "Build de teste (debug) da main 4559a47, com os PRs até 288 (recálculo de rota mais rápido e botão do Google sempre ativo no login). Não é uma versão oficial."
+            --prerelease --target 76adcde48e92d5960795b56c21fa2ffad4f77c88 \
+            --title "APK de teste (debug) - PR 289 76adcde (main até 288 + Sair da conta no menu)" \
+            --notes "Build de teste (debug) do PR 289 (76adcde): main com os PRs até 288 e Sair da conta no menu dos 3 pontinhos. Não é uma versão oficial."
