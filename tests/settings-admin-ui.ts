@@ -117,6 +117,35 @@ try{
     await page.close();
   }
   {
+    // "Sair da conta" lives in the three-dots menu, not in the profile editing screen.
+    const traveler={id:'u1',displayName:'Viajante',role:'user'};
+    const {page,errors}=await openSettings(traveler,{beforeSettings:async page=>{
+      const profileHome=page.getByRole('region',{name:'Perfil e garagem'});
+      await profileHome.getByRole('button',{name:/editar/i}).first().click();
+      await page.getByText('Conectado: Viajante').waitFor();
+      assert.equal(await page.locator('.rdv-profile-details').getByRole('button',{name:/^Sair/}).count(),0,'no sign-out while editing the profile');
+      await page.screenshot({path:'test-results/profile-edit-no-logout.png'});
+      await page.getByRole('button',{name:'Voltar ao perfil'}).click();
+      await page.getByRole('button',{name:'Abrir menu'}).click();
+      const menu=page.getByRole('dialog',{name:'Menu do RUAVO'});
+      const signOut=menu.getByRole('button',{name:'Sair da conta'});
+      await signOut.waitFor();
+      await page.waitForTimeout(500);
+      await page.screenshot({path:'test-results/menu-logout.png'});
+      await page.evaluate(()=>{document.documentElement.dataset.roleTheme='dark';});
+      await page.screenshot({path:'test-results/menu-logout-dark.png'});
+      await page.evaluate(()=>{delete document.documentElement.dataset.roleTheme;});
+      await signOut.click();
+      await menu.getByRole('status').getByText('Você saiu da conta.').waitFor({timeout:2000});
+      await menu.getByText('Entrar ou criar conta').waitFor({timeout:2000});
+      assert.equal(await signOut.count(),0,'signed-out travelers have nothing to sign out of');
+      assert.equal(await page.evaluate(()=>localStorage.getItem('rdv_auth_cache_v1')),null);
+      await menu.getByRole('button',{name:'Fechar menu'}).click();
+    }});
+    assert.deepEqual(errors,[]);
+    await page.close();
+  }
+  {
     // Voz e som: RUAVO's own recorded voice (Dora) is the default and plays the bundled clip.
     const {page,errors}=await openSettings({id:'u1',displayName:'Viajante',role:'user'});
     const clips:string[]=[];

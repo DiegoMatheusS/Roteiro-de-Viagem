@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { BookOpen, Bookmark, ChevronRight, Compass, Map, Menu, Navigation2, UserRound, X, MoreHorizontal } from 'lucide-react';
+import { BookOpen, Bookmark, ChevronRight, Compass, LogOut, Map, Menu, Navigation2, UserRound, X, MoreHorizontal } from 'lucide-react';
 
 export type MainTabType = 'inicio' | 'mapa' | 'passeios' | 'salvos' | 'ajustes';
 interface NavigationTabBarProps {
@@ -8,6 +8,7 @@ interface NavigationTabBarProps {
   hasActiveConvoy?: boolean;
   userName?: string | null;
   signedIn?: boolean;
+  onLogout?: () => void;
 }
 const sections: { id: MainTabType; label: string; icon: React.ElementType; detail: string }[] = [
   { id: 'inicio', label: 'Início', icon: Compass, detail: 'Buscar destino ou criar um novo rolê' },
@@ -16,8 +17,9 @@ const sections: { id: MainTabType; label: string; icon: React.ElementType; detai
   { id: 'salvos', label: 'Minhas viagens', icon: Bookmark, detail: 'Roteiros salvos e histórico' },
   { id: 'ajustes', label: 'Perfil', icon: UserRound, detail: 'Conta, garagem e preferências' }
 ];
-export function NavigationTabBar({ activeTab, onTabChange, hasActiveConvoy = false, userName, signedIn = false }: NavigationTabBarProps) {
+export function NavigationTabBar({ activeTab, onTabChange, hasActiveConvoy = false, userName, signedIn = false, onLogout }: NavigationTabBarProps) {
   const [open, setOpen] = useState(false);
+  const [signedOutNotice, setSignedOutNotice] = useState(false);
   useEffect(() => {
     if (!open) return;
     const dismiss = (event: KeyboardEvent) => { if (event.key === 'Escape') setOpen(false); };
@@ -54,7 +56,7 @@ export function NavigationTabBar({ activeTab, onTabChange, hasActiveConvoy = fal
       })}
     </nav>}
     {activeTab!=='inicio' && <button type="button" aria-label="Abrir menu" aria-expanded={open} aria-controls="role-menu"
-      onClick={() => setOpen(true)}
+      onClick={() => { setSignedOutNotice(false); setOpen(true); }}
       className={(activeTab==='passeios'||activeTab==='salvos'||activeTab==='ajustes') ? "fixed right-3 top-[63px] z-[61] w-10 h-10 rounded-full flex items-center justify-center bg-transparent text-slate-700 active:scale-95 transition-transform" : "fixed left-4 top-5 z-[61] w-12 h-12 rounded-full bg-white border border-slate-200/80 shadow-[0_4px_20px_rgba(15,23,42,.13)] flex items-center justify-center text-slate-900 active:scale-95 transition-transform"}>
       {(activeTab==='passeios'||activeTab==='salvos'||activeTab==='ajustes')?<MoreHorizontal size={23} strokeWidth={2}/>:<Menu size={22} strokeWidth={2.1}/>}
     </button>}
@@ -113,6 +115,13 @@ export function NavigationTabBar({ activeTab, onTabChange, hasActiveConvoy = fal
             })}
           </div>
         </div>
+        {signedIn && onLogout && <div className="px-5 pt-4">
+          <button type="button" onClick={() => { setSignedOutNotice(true); onLogout(); }}
+            className="w-full min-h-[52px] flex items-center justify-center gap-2 rounded-[18px] border border-rose-200 bg-white text-rose-700 text-sm font-bold active:bg-rose-50">
+            <LogOut size={18} strokeWidth={2}/> Sair da conta
+          </button>
+        </div>}
+        {signedOutNotice && !signedIn && <p role="status" className="mx-6 mt-4 text-center text-xs font-semibold text-emerald-800">Você saiu da conta.</p>}
         {hasActiveConvoy && <p role="status" className="mx-6 mt-4 px-3 py-2.5 bg-emerald-50 text-emerald-900 rounded-xl text-xs">Você participa de um comboio ativo.</p>}
       </nav>
     </div>

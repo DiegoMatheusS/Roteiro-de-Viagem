@@ -721,6 +721,7 @@ export default function App() {
             hasActiveConvoy={!!convoyService.getActiveConvoy()}
             signedIn={Boolean(auth.user)}
             userName={auth.user?.displayName || profile.name}
+            onLogout={() => auth.logout().catch(error => setAppError(error.message))}
           />}
         </>
       )}
